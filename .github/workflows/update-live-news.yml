@@ -1,8 +1,10 @@
 name: Update Live News Data
 
+# 깃허브 스케줄러는 부하가 큰 시각(정각)과 5분 단위처럼 잦은 주기를 지연·누락시키는 일이 있어
+# 30분 간격을 정각을 피한 분(:10, :40)으로 돌린다. 이력상 */10 은 실제로는 50~60분 간격으로 밀렸다.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '10,40 * * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -21,7 +23,7 @@ jobs:
   update:
     name: Refresh news-data.json
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout gh-pages branch
@@ -35,13 +37,15 @@ jobs:
         run: |
           echo "Branch: $(git rev-parse --abbrev-ref HEAD)  Commit: $(git rev-parse --short HEAD)"
           python3 - <<'PY'
-          import json, os
+          import json, os, collections
           p = 'news-data.json'
           if not os.path.exists(p):
               print('news-data.json: 없음 (새로 생성됩니다)')
           else:
               d = json.load(open(p, encoding='utf-8'))
+              arts = d.get('articles') or []
               print('이전 데이터:', d.get('updatedAtDisplay'), '| 기사', d.get('count'), '건')
+              print('이전 분포:', dict(collections.Counter(a.get('category') for a in arts)))
           PY
 
       - name: Set up Python
@@ -50,22 +54,70 @@ jobs:
           python-version: '3.12'
 
       - name: Regenerate news-data.json from RSS
-        run: python3 generate_live_news.py
+        id: generate
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            echo "::group::수집 시도 ${attempt}/3"
+            python3 generate_live_news.py
+            status=$?
+            echo "::endgroup::"
+            if [ $status -eq 0 ] && [ -f news-data.json ]; then
+              COUNT=$(python3 -c "import json;print(json.load(open('news-data.json',encoding='utf-8')).get('count') or 0)")
+              echo "수집된 기사: ${COUNT}건"
+              if [ "${COUNT:-0}" -ge 200 ]; then
+                echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "기사 수가 기준(200건)에 못 미칩니다. 재시도합니다."
+            else
+              echo "수집 스크립트가 실패했습니다(exit ${status}). 재시도합니다."
+            fi
+            sleep $((attempt * 10))
+          done
+          # 마지막 시도 결과로 계속 진행하고, 실제 배포 여부는 아래 검증 단계에서 판단한다.
+          COUNT=$(python3 -c "import json;print(json.load(open('news-data.json',encoding='utf-8')).get('count') or 0)" 2>/dev/null || echo 0)
+          echo "count=${COUNT}" >> "$GITHUB_OUTPUT"
+          echo "3회 시도 후 기사 ${COUNT}건"
 
       - name: Validate generated data
         run: |
           python3 - <<'PY'
-          import json, sys
+          import json, sys, collections
           d = json.load(open('news-data.json', encoding='utf-8'))
           arts = d.get('articles') or []
-          bad = [a for a in arts if not a.get('title') or not a.get('link')]
+          counts = collections.Counter(a.get('category') for a in arts)
+
           print('updatedAt       :', d.get('updatedAt'))
           print('updatedAtDisplay:', d.get('updatedAtDisplay'))
           print('count           :', d.get('count'), '/ 실제 기사', len(arts), '건')
-          if not d.get('updatedAtDisplay') or len(arts) < 50:
-              sys.exit('생성된 기사가 너무 적습니다 (%d건). 배포를 중단합니다.' % len(arts))
+          for cat in ['headlines', 'politics', 'economy', 'tech', 'sports', 'entertainment', 'world']:
+              print(f'  - {cat:14s} {counts.get(cat, 0):3d}건')
+
+          problems = []
+          bad = [a for a in arts if not a.get('title') or not str(a.get('link', '')).startswith('http')]
           if bad:
-              sys.exit('제목/링크가 비어 있는 기사 %d건이 있어 배포를 중단합니다.' % len(bad))
+              problems.append('제목/링크가 비어 있는 기사 %d건' % len(bad))
+          nondate = [a for a in arts if not a.get('pubDate')]
+          if nondate:
+              problems.append('pubDate가 없는 기사 %d건' % len(nondate))
+          dupes = [t for t, c in collections.Counter(a.get('title') for a in arts).items() if c > 1]
+          if dupes:
+              problems.append('중복 제목 %d건' % len(dupes))
+          links = [a.get('link') for a in arts]
+          if len(set(links)) != len(links):
+              problems.append('중복 링크가 있습니다')
+          empty_cats = [c for c in ['headlines', 'politics', 'economy', 'tech', 'sports', 'entertainment', 'world'] if counts.get(c, 0) < 5]
+          if empty_cats:
+              problems.append('기사가 거의 없는 카테고리: %s' % ', '.join(empty_cats))
+
+          if len(arts) < 150:
+              problems.append('기사가 너무 적습니다 (%d건)' % len(arts))
+          if not d.get('updatedAtDisplay'):
+              problems.append('updatedAtDisplay가 없습니다')
+
+          if problems:
+              sys.exit('배포를 중단합니다: ' + ' / '.join(problems))
           print('검증 통과')
           PY
 
@@ -105,7 +157,8 @@ jobs:
               exit 0
             fi
             echo "푸시 실패, ${attempt}번째 재시도 전에 원격 변경사항을 반영합니다."
-            git pull --rebase --autostash origin gh-pages || true
+            git fetch --unshallow origin gh-pages || git fetch origin gh-pages || true
+            git rebase --autostash FETCH_HEAD || true
             sleep 5
           done
 
