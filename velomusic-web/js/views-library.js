@@ -87,8 +87,9 @@
 
   Views.liked = async function (el) {
     const list = window.Store.state.favorites;
-    el.innerHTML = `<div class="page">
-      <div class="pl-hero"><div class="blurband">${(list.slice(0, 3).map((t, i) => t.thumbnail ? `<i style="left:${i * 28 - 10}%;background:url('${U.attr(t.thumbnail)}') center/cover"></i>` : '').join(''))}</div>
+    el.innerHTML = `<div class="page has-wash">
+      <div class="pl-wash">${(list.slice(0, 4).map((t) => t.thumbnail).concat([null, null, null, null]).slice(0, 4)).map((c, i) => `<i style="left:${i * 24 - 6}%;background:${c ? `url('${U.attr(c)}') center/cover` : 'linear-gradient(135deg,#d5d5dc,#eeeef1)'}"></i>`).join('')}</div>
+      <div class="pl-hero"><div class="blurband"></div>
         <div class="pl-in"><div class="cover4" style="display:block">${list[0] && list[0].thumbnail ? `<img src="${U.attr(list[0].thumbnail)}" alt="">` : `<span style="display:grid;place-items:center;height:100%;color:var(--muted-2)">${window.Icon('heart', 46)}</span>`}</div>
           <div class="pl-info"><div class="label">PLAYLIST</div><h1>좋아요 표시한 곡</h1>
             <div class="desc">마음에 든 곡을 모아 둡니다. 폰과 LK 계정으로 함께 이어집니다.</div>
@@ -114,10 +115,11 @@
     const covers = p.tracks.map((t) => t.thumbnail).filter(Boolean).slice(0, 4);
     const dur = p.tracks.reduce((s, t) => s + (t.duration || 0), 0);
     el._playlistId = p.id;
-    el.innerHTML = `<div class="page">
+    el.innerHTML = `<div class="page has-wash">
+      <div class="pl-wash">${(covers.length ? covers : [null]).map((c, i) => `<i style="left:${i * 24 - 6}%;background:${c ? `url('${U.attr(c)}') center/cover` : 'linear-gradient(135deg,#d5d5dc,#eeeef1)'}"></i>`).join('')}</div>
       ${libTop('all', 'all')}
       <div class="pl-hero">
-        <div class="blurband">${covers.length ? covers.map((c, i) => `<i style="left:${i * 27 - 8}%;background:url('${U.attr(c)}') center/cover"></i>`).join('') : `<i style="left:10%;background:linear-gradient(135deg,#c9c9d2,#e9e9ee)"></i>`}</div>
+        <div class="blurband"></div>
         <div class="pl-in">
           <div class="cover4">${covers.length ? covers.map((c) => `<img src="${U.attr(c)}" alt="">`).join('') : `<span style="display:grid;place-items:center;height:100%;grid-column:span 2;grid-row:span 2;color:var(--muted-2)">${window.Icon('list', 48)}</span>`}</div>
           <div class="pl-info">
