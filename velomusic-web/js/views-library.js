@@ -28,33 +28,36 @@
     el.innerHTML = `<div class="page">
       <h1 class="h1" style="margin-bottom:20px">보관함</h1>
       ${libTop(tab, tab)}
-      ${tab !== 'video' ? `<button class="moment mt12" data-act="go" data-to="#/stats" style="width:100%;text-align:left;display:block">
-        <div class="mwash" style="background:${(likes[0] && likes[0].thumbnail) ? `url('${U.attr(likes[0].thumbnail)}') center/cover` : 'linear-gradient(135deg,#d9d9e0,#efeff2)'}"></div>
-        <div class="eyebrow">나의 청취 통계 &amp; RECAP</div>
-        <h2 class="h2 mt8" style="font-size:24px">${U.num(Math.round(stats.totalMs / 60000))}분을 들었습니다</h2>
-        <div class="stat-grid mt16">
-          <div class="stat" style="background:transparent;padding:0"><b>${U.num(stats.count)}</b><span>재생</span></div>
-          <div class="stat" style="background:transparent;padding:0"><b>${U.num(stats.distinct)}</b><span>고유 곡</span></div>
-          <div class="stat" style="background:transparent;padding:0"><b>${stats.streak}일</b><span>연속</span></div>
-        </div>
-        <span class="linkbtn mt16" style="display:inline-flex">Recap 보기 ${window.Icon('chevron')}</span>
-      </button>` : ''}
 
-      ${playlists.length ? `<section class="sec">
-        <div class="sec-head"><h2 class="h2">내 재생목록</h2><button class="linkbtn" data-act="go" data-to="#/playlists">모두 보기 ${window.Icon('chevron')}</button></div>
+      ${playlists.length ? `<section class="sec" style="margin-top:22px">
+        <div class="sec-head"><h2 class="h2">내 플레이리스트</h2><button class="linkbtn" data-act="go" data-to="#/playlists">모두 보기 ${window.Icon('chevron')}</button></div>
         <div class="grid">${playlists.slice(0, 4).map((p) => UI.tile(p)).join('')}</div>
-      </section>` : `<section class="sec"><div class="sec-head"><h2 class="h2">내 재생목록</h2><button class="linkbtn" data-act="new-playlist">새로 만들기 ${window.Icon('plus')}</button></div>${UI.empty('list', '아직 재생목록이 없습니다', '곡을 모아 나만의 재생목록을 만들어 보세요.', { act: 'new-playlist', label: '재생목록 만들기' })}</section>`}
+      </section>` : `<section class="sec" style="margin-top:22px"><div class="sec-head"><h2 class="h2">내 플레이리스트</h2><button class="linkbtn" data-act="new-playlist">새로 만들기 ${window.Icon('plus')}</button></div>${UI.empty('list', '아직 재생목록이 없습니다', '곡을 모아 나만의 재생목록을 만들어 보세요.', { act: 'new-playlist', label: '재생목록 만들기' })}</section>`}
 
       <section class="sec">
         <div class="sec-head"><h2 class="h2">좋아요</h2><button class="linkbtn" data-act="go" data-to="#/liked">모두 보기 ${window.Icon('chevron')}</button></div>
-        ${likes.length ? `<div class="rows">${likes.slice(0, 6).map((t) => UI.row(t)).join('')}</div>` : UI.empty('heart', tab === 'video' ? '좋아요한 영상이 없습니다' : '좋아요한 음악이 없습니다', '플레이어에서 하트를 누르면 여기에 모입니다.')}
+        ${likes.length ? `<div class="rows">${likes.slice(0, 5).map((t) => UI.row(t)).join('')}</div>` : UI.empty('heart', tab === 'video' ? '좋아요한 영상이 없습니다' : '좋아요한 음악이 없습니다', '플레이어에서 하트를 누르면 여기에 모입니다.')}
       </section>
 
       <section class="sec">
         <div class="sec-head"><h2 class="h2">최근 기록</h2><button class="linkbtn" data-act="go" data-to="#/recent">모두 보기 ${window.Icon('chevron')}</button></div>
-        ${recents.length ? `<div class="rows">${recents.slice(0, 6).map((t) => UI.row(t)).join('')}</div>`
+        ${recents.length ? `<div class="rows">${recents.slice(0, 5).map((t) => UI.row(t)).join('')}</div>`
           : (tab === 'video' ? UI.empty('youtube', '최근 본 동영상이 없습니다', '유튜브 탭에서 영상이나 쇼츠를 열어 보세요.') : UI.empty('clock', '최근 들은 음악이 없습니다', '홈이나 검색에서 곡을 재생해 보세요.'))}
       </section>
+
+      ${tab !== 'video' ? `<section class="sec">
+        <button class="moment" data-act="go" data-to="#/stats" style="width:100%;text-align:left;display:block">
+          <div class="mwash" style="background:${(likes[0] && likes[0].thumbnail) ? `url('${U.attr(likes[0].thumbnail)}') center/cover` : 'linear-gradient(135deg,#e2e2e7,#f2f2f5)'}"></div>
+          <div class="eyebrow">나의 청취 통계 &amp; RECAP</div>
+          <h2 class="h2 mt8" style="font-size:24px">${U.num(Math.round(stats.totalMs / 60000))}분을 들었습니다</h2>
+          <div class="stat-grid mt16">
+            <div class="stat" style="background:transparent;padding:0"><b>${U.num(stats.count)}</b><span>재생</span></div>
+            <div class="stat" style="background:transparent;padding:0"><b>${U.num(stats.distinct)}</b><span>고유 곡</span></div>
+            <div class="stat" style="background:transparent;padding:0"><b>${stats.streak}일</b><span>연속</span></div>
+          </div>
+          <span class="linkbtn mt16" style="display:inline-flex">Recap 보기 ${window.Icon('chevron')}</span>
+        </button>
+      </section>` : ''}
     </div>`;
   };
 
