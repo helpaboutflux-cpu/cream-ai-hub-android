@@ -92,19 +92,36 @@
     if (!t) return t;
     if (t.preview && t.duration && t.album) return t;
     const m = /^(?:chart-|itunes:?)(\d+)$/.exec(String(t.id || ''));
-    if (!m) return t;
-    try {
-      const d = await j('https://itunes.apple.com/lookup?id=' + m[1] + '&entity=song');
-      const r = (d.results || [])[0];
-      if (r) {
-        t.preview = t.preview || r.previewUrl || null;
-        t.duration = t.duration || Math.round((r.trackTimeMillis || 0) / 1000);
-        t.album = t.album || r.collectionName || null;
-        t.thumbnail = t.thumbnail || big(r.artworkUrl100);
-        t.title = t.title || r.trackName || '';
-        t.artist = t.artist || r.artistName || '';
-      }
-    } catch {}
+    if (m) {
+      try {
+        const d = await j('https://itunes.apple.com/lookup?id=' + m[1] + '&entity=song');
+        const r = (d.results || [])[0];
+        if (r) {
+          t.preview = t.preview || r.previewUrl || null;
+          t.duration = t.duration || Math.round((r.trackTimeMillis || 0) / 1000);
+          t.album = t.album || r.collectionName || null;
+          t.thumbnail = t.thumbnail || big(r.artworkUrl100);
+          t.title = t.title || r.trackName || '';
+          t.artist = t.artist || r.artistName || '';
+        }
+      } catch {}
+    }
+    // Chart tracks (Melon/Genie ids) carry no preview: ask the catalogue so a
+    // blocked YouTube still falls back to a 30s preview instead of silence.
+    if (!t.preview && t.title) {
+      try {
+        const list = await API.itunes.search(`${t.title} ${t.artist || ''}`.trim(), { limit: 5 });
+        const want = String(t.title).toLowerCase();
+        const hit = list.find((x) => x.title && x.title.toLowerCase().includes(want.slice(0, 8))) || list[0];
+        if (hit) {
+          t.preview = hit.preview || null;
+          if (!t.duration) t.duration = hit.duration || 0;
+          if (!t.album) t.album = hit.album || null;
+          if (!t.thumbnail) t.thumbnail = hit.thumbnail || null;
+          t.itunesId = hit.itunesId || null;
+        }
+      } catch {}
+    }
     return t;
   };
 

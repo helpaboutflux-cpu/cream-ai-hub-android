@@ -541,11 +541,15 @@
           if (vd && vd.errorCode === 'auth') { P._authChecked = true; fallbackPreview('유튜브가 이 네트워크에서 재생을 확인하지 못했습니다'); return; }
         } catch {}
       }
-      if (P.buffering && P.playing) {
-        P._stall = (P._stall || 0) + 1;
-        if (P._stall > 36) { P._stall = 0; P._authChecked = true; fallbackPreview('유튜브 응답이 없습니다'); return; }
-      } else { P._stall = 0; }
       const t = safe(pl.getCurrentTime), d = safe(pl.getDuration);
+      if (P.buffering && P.playing) {
+        // An ad inside the player moves its clock too, so only a clock that does
+        // not advance counts as a stall.
+        if (t <= (P._lastPos || 0) + 0.05) P._stall = (P._stall || 0) + 1;
+        else P._stall = 0;
+        if (P._stall > 72) { P._stall = 0; P._authChecked = true; fallbackPreview('유튜브 응답이 없습니다'); return; }
+      } else { P._stall = 0; }
+      P._lastPos = t;
       if (d) P.duration = d;
       if (P.playing) {
         const now = performance.now();
