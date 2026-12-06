@@ -137,7 +137,7 @@
       P.playing = true; P.buffering = false;
       if (!P.currentEvent || P.currentEvent.trackId !== currentTrack()?.id) startListen();
       P.lastTick = performance.now();
-      if (isAudio && P.mode === 'audio') P.position = safe(player.getCurrentTime);
+      if (isAudio && P.mode === 'audio') P.position = safe(() => player.getCurrentTime());
       emit(); updateMediaSession();
       // A search-based playback tells us the real video id — remember it on the track.
       const track = currentTrack();
@@ -541,7 +541,7 @@
           if (vd && vd.errorCode === 'auth') { P._authChecked = true; fallbackPreview('유튜브가 이 네트워크에서 재생을 확인하지 못했습니다'); return; }
         } catch {}
       }
-      const t = safe(pl.getCurrentTime), d = safe(pl.getDuration);
+      const t = safe(() => pl.getCurrentTime()), d = safe(() => pl.getDuration());
       // No stall timeout here: a pre-roll ad keeps the clock at 0 for a while and
       // is not a failure. Network walls surface through the player's error events.
       P._stall = 0;
