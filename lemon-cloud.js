@@ -1761,6 +1761,11 @@
     saveConfigRow: saveConfigRow,
     listAccounts: listAccounts,
 
+    /* 표 한 줄 읽기·쓰기 — RLS가 허용한 행만 오간다.
+       (예: VeloMusic의 user_sync_data 'velomusic:v1'·'velomusic:settings') */
+    tableGet: function (table, query) { return rest('/rest/v1/' + String(table || '') + (query || '')); },
+    tableUpsert: function (table, rows, conflict) { return upsert(String(table || ''), rows, conflict); },
+
     listApprovedCommunityApps: listApprovedCommunityApps,
     getApprovedCommunityApp: getApprovedCommunityApp,
     getDiscoverBanner: getDiscoverBanner,
