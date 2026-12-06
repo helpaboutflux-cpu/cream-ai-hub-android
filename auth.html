@@ -1179,6 +1179,7 @@
             <div class="lks-actions">
               <button class="lk-btn lk-btn--solid lk-btn--sm" type="button" data-act="velo-save" id="veloSaveBtn">계정에 저장</button>
               <button class="lk-btn lk-btn--line lk-btn--sm" type="button" data-act="velo-reset" id="veloResetBtn">되돌리기</button>
+              <button class="lk-btn lk-btn--line lk-btn--sm hidden" type="button" data-act="velo-clear" id="veloClearBtn">계정에서 지우기</button>
             </div>
             <p class="lks-state" id="veloMsg"></p>
             <p class="lks-note">저장한 값은 이 LK 계정에 보관됩니다. 앱은 계정 설정을 읽는 버전부터 이 값을 따릅니다. 라이브러리(좋아요·재생목록·감상 기록)는 앱과 웹이 같은 계정으로 이어서 씁니다.</p>
@@ -1285,7 +1286,7 @@
   </div>
 </div>
 
-<script src="lemon-cloud.js?v=20261206a"></script>
+<script src="lemon-cloud.js?v=20261206b"></script>
 <script src="lemon-gdrive.js?v=20261121d"></script>
 <script src="lemon-site.js"></script>
 <script src="lemon-ui.js"></script>
@@ -2749,7 +2750,7 @@
     var p = $('veloPanel');
     if (!p) return;
     [].forEach.call(p.querySelectorAll('[data-velo]'), function (el) { el.disabled = !!on; });
-    [].forEach.call(p.querySelectorAll('#segVeloTheme button, #veloSaveBtn, #veloResetBtn'), function (el) { el.disabled = !!on; });
+    [].forEach.call(p.querySelectorAll('#segVeloTheme button, #veloSaveBtn, #veloResetBtn, #veloClearBtn'), function (el) { el.disabled = !!on; });
   }
   function veloPaintTheme() {
     var seg = $('segVeloTheme');
@@ -2799,6 +2800,8 @@
       ['veloSynced', u && velo.libAt ? when(velo.libAt) : '-']
     ];
     pairs.forEach(function (p) { var el = $(p[0]); if (el) el.textContent = p[1]; });
+    var clearBtn = $('veloClearBtn');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !(u && velo.hasRow));
     veloLock(!u || velo.busy);
   }
 
@@ -2880,6 +2883,34 @@
       velo.busy = false;
       veloPaint();
       veloMsg(e && e.status === 401 ? '로그인이 만료되었습니다. 다시 로그인해 주세요' : ('저장하지 못했습니다' + (e && e.message ? ' · ' + e.message : '')), 'err');
+    });
+  }
+
+  /* 계정에 저장한 설정을 지우면 앱은 기기의 값을 그대로 쓴다. 되돌리기 어려운 동작이라
+     창 없이 화면 안에서 한 번 더 묻는다. */
+  function veloClear() {
+    ask('VeloMusic 계정에 저장한 설정을 지울까요? 지우면 앱과 웹은 각 기기에 저장된 값을 씁니다.', '지우기', veloClearNow);
+  }
+  function veloClearNow() {
+    var lc = veloApi();
+    if (!lc || !lc.tableDelete) { veloMsg('지금은 지울 수 없습니다.', 'err'); return; }
+    var s = lc.session ? lc.session() : null;
+    if (!s || !s.user_id) { veloMsg('로그인이 만료되었습니다. 다시 로그인해 주세요', 'err'); return; }
+    velo.busy = true;
+    veloLock(true);
+    veloMsg('계정에서 지우는 중…');
+    lc.tableDelete('user_sync_data', '?key=eq.' + encodeURIComponent(VELO_KEY) + '&user_id=eq.' + encodeURIComponent(s.user_id)).then(function () {
+      velo.busy = false;
+      velo.hasRow = false;
+      velo.base = veloNorm(null);
+      velo.at = 0;
+      veloFillInputs();
+      veloPaint();
+      veloMsg('계정에 저장한 설정을 지웠습니다. 앱은 기기에 저장된 값을 그대로 씁니다.', 'ok');
+    }, function (e) {
+      velo.busy = false;
+      veloPaint();
+      veloMsg(e && e.status === 401 ? '로그인이 만료되었습니다. 다시 로그인해 주세요' : ('지우지 못했습니다' + (e && e.message ? ' · ' + e.message : '')), 'err');
     });
   }
 
@@ -3308,6 +3339,7 @@
     'velo-toggle': function () { veloToggle(); },
     'velo-save': function () { veloSave(); },
     'velo-reset': function () { veloReset(); },
+    'velo-clear': function () { veloClear(); },
     'velo-theme': function (el, val) { velo.theme = val; veloPaintTheme(); veloHintDirty(); },
     'clear-token': function () { clearToken(); },
     'vault-reset': function () { vaultReset(); },

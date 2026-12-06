@@ -1765,6 +1765,9 @@
        (예: VeloMusic의 user_sync_data 'velomusic:v1'·'velomusic:settings') */
     tableGet: function (table, query) { return rest('/rest/v1/' + String(table || '') + (query || '')); },
     tableUpsert: function (table, rows, conflict) { return upsert(String(table || ''), rows, conflict); },
+    tableDelete: function (table, query) {
+      return rest('/rest/v1/' + String(table || '') + (query || ''), { method: 'DELETE' });
+    },
 
     listApprovedCommunityApps: listApprovedCommunityApps,
     getApprovedCommunityApp: getApprovedCommunityApp,
