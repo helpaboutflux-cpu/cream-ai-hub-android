@@ -256,8 +256,13 @@
     _searchKeyword(q, near) {
       return new Promise((resolve, reject) => {
         if (!this.places) return reject(new Error('카카오 검색을 사용할 수 없습니다'));
-        const opts = { size: 10, sort: 'accuracy' };
-        if (near) opts.location = new window.kakao.maps.LatLng(near.lat, near.lng);
+        const opts = { size: 15 };
+        if (near) {
+          opts.location = new window.kakao.maps.LatLng(near.lat, near.lng);
+          opts.sort = window.kakao.maps.services.SortBy.DISTANCE;
+        } else {
+          opts.sort = window.kakao.maps.services.SortBy.ACCURACY;
+        }
         this.places.keywordSearch(q, (data, status) => {
           if (status === window.kakao.maps.services.Status.OK) resolve(data.map(placeItem));
           else if (status === window.kakao.maps.services.Status.ZERO_RESULT) resolve([]);

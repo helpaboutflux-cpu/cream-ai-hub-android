@@ -428,7 +428,9 @@
     markChips(null);
     setResultsShell(q, '장소와 주소를 찾는 중…');
     try {
-      const list = await Geo.search(q, nearPoint());
+      const list = App.engineName === 'kakao' && App.engine.search
+        ? await App.engine.search(q, nearPoint())
+        : await Geo.search(q, nearPoint());
       if (seq !== App.searchSeq) return;
       showResults(list, { query: q });
       if (list.length) S.pushRecent({ text: q, lat: list[0].lat, lng: list[0].lng, address: list[0].address });
@@ -857,7 +859,12 @@
     box.hidden = false;
     box.innerHTML = '<div class="loading-row"><span class="spinner"></span>찾는 중…</div>';
     let list = [];
-    try { list = await Geo.suggest(q, nearPoint()); } catch (e) { list = []; }
+    let list = [];
+    try {
+      list = App.engineName === 'kakao' && App.engine.suggest
+        ? await App.engine.suggest(q, nearPoint())
+        : await Geo.suggest(q, nearPoint());
+    } catch (e) { list = []; }
     if (!list.length) { box.innerHTML = '<div class="hint">제안이 없어요. Enter로 검색해 보세요.</div>'; return; }
     box.innerHTML = list.slice(0, 5).map((it) => '<button type="button" class="sug" data-act="sug" data-lat="' + it.lat + '" data-lng="' + it.lng + '" data-name="' + U.esc(it.name) + '" data-addr="' + U.esc(it.address || '') + '">' +
       '<span class="sug-ico">' + I.cat(it.kind || 'point') + '</span><span class="sug-main"><b>' + U.esc(it.name) + '</b><small>' + U.esc(it.address || '') + '</small></span></button>').join('');
@@ -869,7 +876,9 @@
     const box = $('#rtSuggest');
     if (box) { box.innerHTML = '<div class="loading-row"><span class="spinner"></span>검색 중…</div>'; box.hidden = false; }
     try {
-      const list = await Geo.search(q, nearPoint());
+      const list = App.engineName === 'kakao' && App.engine.search
+        ? await App.engine.search(q, nearPoint())
+        : await Geo.search(q, nearPoint());
       if (!list.length) { if (box) box.innerHTML = '<div class="hint">결과가 없어요</div>'; return; }
       setRoutePoint(which, { lat: list[0].lat, lng: list[0].lng, label: q, name: list[0].name, address: list[0].address });
     } catch (e) { toast('검색에 실패했습니다'); }

@@ -101,26 +101,35 @@ window.Geo = (function () {
   async function search(q, near) {
     const query = (q || '').trim();
     if (!query) return [];
-    const params = new URLSearchParams({
-      q: query, format: 'jsonv2', limit: '12', 'accept-language': 'ko', addressdetails: '1', dedupe: '1',
-    });
-    if (near) {
-      const d = 0.6;
-      params.set('viewbox', [near.lng - d, near.lat + d, near.lng + d, near.lat - d].join(','));
-      params.set('bounded', '0');
-    }
+    const fetchNom = async (boxDelta, bounded) => {
+      const params = new URLSearchParams({
+        q: query, format: 'jsonv2', limit: '12', 'accept-language': 'ko', addressdetails: '1', dedupe: '1',
+      });
+      if (near) {
+        params.set('viewbox', [near.lng - boxDelta, near.lat + boxDelta, near.lng + boxDelta, near.lat - boxDelta].join(','));
+        params.set('bounded', bounded ? '1' : '0');
+      }
+      try {
+        const data = await U.fetchJSON(NOMINATIM + '/search?' + params.toString(), null, 10000);
+        return (Array.isArray(data) ? data : []).map(nominatimItem).filter(Boolean);
+      } catch (e) { return []; }
+    };
     let list = [];
-    try {
-      const data = await U.fetchJSON(NOMINATIM + '/search?' + params.toString(), null, 12000);
-      list = (Array.isArray(data) ? data : []).map(nominatimItem).filter(Boolean);
-    } catch (e) {
-      list = [];
-    }
-    if (!list.length) {
-      try { list = await suggest(query, near); } catch (e) {}
+    if (near) {
+      const [localNom, sug] = await Promise.all([fetchNom(0.15, true), suggest(query, near)]);
+      list = localNom.concat(sug);
+      if (list.length < 5) {
+        const wide = await fetchNom(0.6, false);
+        list = list.concat(wide);
+      }
+    } else {
+      list = await fetchNom(0.6, false);
+      if (!list.length) {
+        try { list = await suggest(query, near); } catch (e) {}
+      }
     }
     if (near) list.sort((a, b) => U.haversine(near, a) - U.haversine(near, b));
-    return dedupe(list).slice(0, 14);
+    return dedupe(list).slice(0, 15);
   }
 
   async function reverse(lat, lng) {
