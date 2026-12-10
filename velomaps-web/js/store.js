@@ -48,7 +48,10 @@ window.Store = (function () {
     state.recent = Array.isArray(raw.recent) ? raw.recent.filter((r) => r && isFinite(r.lat) && isFinite(r.lng)).slice(0, 16) : [];
     state.routeHistory = Array.isArray(raw.routeHistory) ? raw.routeHistory.filter((r) => r && r.from && r.to).slice(0, 12) : [];
     state.settings = Object.assign({}, DEFAULT_SETTINGS, raw.settings || {});
-    if (!state.settings.kakaoJs) state.settings.kakaoJs = DEFAULT_SETTINGS.kakaoJs;
+    if (!state.settings.kakaoJs) {
+      state.settings.kakaoJs = DEFAULT_SETTINGS.kakaoJs;
+      state.settings.engine = 'kakao';
+    }
     state.camera = raw.camera && isFinite(raw.camera.lat) ? raw.camera : null;
     state.updatedAt = Number(raw.updatedAt) || 0;
   }

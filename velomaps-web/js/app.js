@@ -859,7 +859,6 @@
     box.hidden = false;
     box.innerHTML = '<div class="loading-row"><span class="spinner"></span>찾는 중…</div>';
     let list = [];
-    let list = [];
     try {
       list = App.engineName === 'kakao' && App.engine.suggest
         ? await App.engine.suggest(q, nearPoint())
