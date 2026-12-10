@@ -304,16 +304,51 @@
       return new Promise((resolve) => {
         if (!this.geocoder) return resolve(Geo.reverse(lat, lng));
         this.geocoder.coord2Address(lng, lat, (result, status) => {
-          if (status === window.kakao.maps.services.Status.OK && result && result[0]) {
-            const road = result[0].road_address;
-            const addr = result[0].address;
-            resolve({
-              name: (road && road.building_name) || (addr && addr.address_name) || '지도 위치',
-              address: (road && road.address_name) || (addr && addr.address_name) || '',
+          const kakao = window.kakao;
+          const road = status === kakao.maps.services.Status.OK && result && result[0] ? result[0].road_address : null;
+          const addr = status === kakao.maps.services.Status.OK && result && result[0] ? result[0].address : null;
+          const bName = road && road.building_name ? road.building_name.trim() : '';
+          const fullAddr = (road && road.address_name) || (addr && addr.address_name) || '';
+          const fallback = {
+            name: bName || fullAddr || '지도 위치',
+            address: fullAddr || (lat.toFixed(5) + ', ' + lng.toFixed(5)),
+            kind: 'point',
+            lat: lat,
+            lng: lng,
+          };
+          if (!this.places) return resolve(fallback);
+
+          const pos = new kakao.maps.LatLng(lat, lng);
+          const pickBest = (list) => {
+            if (!list || !list.length) return null;
+            let best = null, bestD = 55;
+            list.forEach((p) => {
+              const d = U.haversine({ lat: lat, lng: lng }, { lat: Number(p.y), lng: Number(p.x) });
+              if (d < bestD) { bestD = d; best = p; }
             });
-          } else {
-            resolve({ name: '지도 위치', address: lat.toFixed(5) + ', ' + lng.toFixed(5) });
+            return best ? placeItem(best) : null;
+          };
+
+          if (bName) {
+            this.places.keywordSearch(bName, (data, st) => {
+              const hit = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
+              if (hit) return resolve(hit);
+              resolve(fallback);
+            }, { location: pos, radius: 100, sort: kakao.maps.services.SortBy.DISTANCE, size: 5 });
+            return;
           }
+
+          const cats = ['SW8', 'AT4', 'CT1', 'FD6', 'CE7', 'CS2'];
+          let idx = 0;
+          const tryNextCat = () => {
+            if (idx >= cats.length) return resolve(fallback);
+            this.places.categorySearch(cats[idx++], (data, st) => {
+              const hit = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
+              if (hit) return resolve(hit);
+              tryNextCat();
+            }, { location: pos, radius: 45, sort: kakao.maps.services.SortBy.DISTANCE, size: 3 });
+          };
+          tryNextCat();
         });
       });
     }

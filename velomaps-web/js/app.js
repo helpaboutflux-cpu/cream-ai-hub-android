@@ -1783,8 +1783,21 @@
     if (App.measure.active) { addMeasurePoint(p); return; }
     clearTimeout(clickTimer);
     clickTimer = setTimeout(() => {
-      Geo.reverse(p.lat, p.lng).then((rev) => {
-        openPlace({ id: 'map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6), name: rev.name, lat: p.lat, lng: p.lng, address: rev.address, kind: 'point' }, { from: 'map' });
+      const revPromise = App.engineName === 'kakao' && App.engine.reverse
+        ? App.engine.reverse(p.lat, p.lng)
+        : Geo.reverse(p.lat, p.lng);
+      revPromise.then((rev) => {
+        openPlace({
+          id: rev.id || ('map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6)),
+          name: rev.name,
+          lat: rev.lat || p.lat,
+          lng: rev.lng || p.lng,
+          address: rev.address,
+          kind: rev.kind || 'point',
+          source: rev.source,
+          phone: rev.phone,
+          url: rev.url,
+        }, { from: 'map' });
       });
     }, 180);
   }
