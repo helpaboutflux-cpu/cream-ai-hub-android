@@ -1,0 +1,309 @@
+/* Velo Maps — optional Kakao Maps adapter. Turns on from 설정 when a Kakao
+   JavaScript key is saved. Falls back cleanly; routing stays on the free engine. */
+(function () {
+  const U = window.U;
+
+  const CAT_CODE = { cafe: 'CE7', food: 'FD6', store: 'CS2', subway: 'SW8', parking: 'PK6' };
+  const MAP_TYPE = {
+    light: 'ROADMAP', dark: 'ROADMAP', satellite: 'HYBRID', terrain: 'TERRAIN',
+  };
+
+  let sdkPromise = null;
+  function loadSdk(key) {
+    if (window.kakao && window.kakao.maps && window.kakao.maps.Map) return Promise.resolve();
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&autoload=false&libraries=services,clusterer';
+      s.onload = () => {
+        if (!window.kakao || !window.kakao.maps) {
+          reject(new Error('카카오 SDK를 사용할 수 없습니다. JavaScript 키를 확인해 주세요'));
+          return;
+        }
+        window.kakao.maps.load(() => resolve());
+      };
+      s.onerror = () => {
+        sdkPromise = null;
+        reject(new Error('카카오 SDK를 불러오지 못했습니다. 키와 등록된 사이트 도메인을 확인해 주세요'));
+      };
+      document.head.appendChild(s);
+    });
+    return sdkPromise;
+  }
+
+  function placeItem(p) {
+    return {
+      id: 'kakao:' + p.id,
+      name: p.place_name || '장소',
+      lat: Number(p.y),
+      lng: Number(p.x),
+      address: p.road_address_name || p.address_name || '',
+      kind: p.category_group_code || 'place',
+      source: 'kakao',
+      phone: p.phone || '',
+      url: p.place_url || '',
+    };
+  }
+
+  class KakaoEngine {
+    constructor(container, opts) {
+      this.container = container;
+      this.opts = opts || {};
+      this.styleName = this.opts.style || 'light';
+      this.key = this.opts.key || '';
+      this.map = null;
+      this.places = null;
+      this.geocoder = null;
+      this.markers = new Map();
+      this.savedMarkers = new Map();
+      this.endpointMarkers = [];
+      this.userMarker = null;
+      this.polyline = null;
+      this.measureLine = null;
+      this.measureMarkers = [];
+      this.routeCoords = null;
+      this.ready = false;
+      this.caps = { rotate: false, dark: false, pick: true };
+      this.onMarkerClick = this.opts.onMarkerClick || function () {};
+    }
+
+    async init() {
+      await loadSdk(this.key);
+      const kakao = window.kakao;
+      const center = this.opts.center || { lat: 37.5665, lng: 126.978 };
+      this.map = new kakao.maps.Map(this.container, {
+        center: new kakao.maps.LatLng(center.lat, center.lng),
+        level: this.opts.zoom ? Math.max(1, Math.min(14, 20 - Math.round(this.opts.zoom))) : 6,
+        draggable: true,
+      });
+      this.map.setMapTypeId(kakao.maps.MapTypeId[MAP_TYPE[this.styleName] || 'ROADMAP']);
+      this.places = new kakao.maps.services.Places();
+      this.geocoder = new kakao.maps.services.Geocoder();
+      kakao.maps.event.addListener(this.map, 'idle', () => {
+        if (this.opts.onMove) this.opts.onMove(this.getCenter());
+      });
+      kakao.maps.event.addListener(this.map, 'click', (e) => {
+        if (this.opts.onClick) this.opts.onClick({ lat: e.latLng.getLat(), lng: e.latLng.getLng() });
+      });
+      this.ready = true;
+      return this;
+    }
+
+    setStyle(name) {
+      if (!this.map || !window.kakao) return;
+      this.styleName = name;
+      const id = window.kakao.maps.MapTypeId[MAP_TYPE[name] || 'ROADMAP'];
+      this.map.setMapTypeId(id);
+    }
+
+    getCenter() {
+      if (!this.map) return { lat: 37.5665, lng: 126.978, zoom: 14 };
+      const c = this.map.getCenter();
+      return { lat: c.getLat(), lng: c.getLng(), zoom: 20 - this.map.getLevel(), bearing: 0, pitch: 0 };
+    }
+
+    flyTo(lat, lng, zoom) {
+      if (!this.map || !window.kakao) return;
+      this.map.panTo(new window.kakao.maps.LatLng(lat, lng));
+      if (zoom != null) this.map.setLevel(Math.max(1, Math.min(14, 20 - Math.round(zoom))), { animate: true });
+    }
+
+    easeTo(lat, lng, zoom) { this.flyTo(lat, lng, zoom); }
+
+    fitCoords(coords, padding) {
+      if (!this.map || !window.kakao || !coords || !coords.length) return;
+      const kakao = window.kakao;
+      const b = new kakao.maps.LatLngBounds();
+      coords.forEach((c) => b.extend(new kakao.maps.LatLng(c[1], c[0])));
+      this.map.setBounds(b, padding ? 40 : 20, 40, 40);
+    }
+
+    navPose(lat, lng, bearing, pitch, zoom) {
+      this.flyTo(lat, lng, zoom || 17);
+    }
+
+    zoomBy(d) {
+      if (this.map) this.map.setLevel(Math.max(1, Math.min(14, this.map.getLevel() - d)), { animate: true });
+    }
+    resetBearing() {}
+    getBearing() { return 0; }
+    resize() { if (this.map && window.kakao) this.map.relayout(); }
+    destroy() { if (this.map) { this.map = null; } }
+
+    // ---------- markers ----------
+    _overlay(item, cls, html, anchorY) {
+      const kakao = window.kakao;
+      const el = document.createElement('div');
+      el.className = cls;
+      el.innerHTML = html;
+      el.addEventListener('click', (ev) => { ev.stopPropagation(); this.onMarkerClick(item); });
+      return new kakao.maps.CustomOverlay({
+        position: new kakao.maps.LatLng(item.lat, item.lng),
+        content: el,
+        yAnchor: anchorY == null ? 1 : anchorY,
+        zIndex: 3,
+      });
+    }
+
+    _sync(list, store, cls, numbered) {
+      const keep = new Set((list || []).map((i) => String(i.id)));
+      store.forEach((ov, key) => {
+        if (!keep.has(key)) { ov.setMap(null); store.delete(key); }
+      });
+      (list || []).forEach((item, idx) => {
+        const key = String(item.id);
+        if (store.has(key)) return;
+        const html = numbered
+          ? '<i>' + (idx + 1) + '</i><span class="mk-label">' + U.esc(item.name) + '</span>'
+          : '<i>' + I.cat(item.cat) + '</i><span class="mk-label">' + U.esc(item.name) + '</span>';
+        const ov = this._overlay(item, cls, html, 1);
+        ov.setMap(this.map);
+        store.set(key, ov);
+      });
+    }
+
+    showResults(items) { this._sync(items, this.markers, 'mk num', true); }
+    showSaved(places) { this._sync(places, this.savedMarkers, 'mk saved', false); }
+
+    setActive(id) {
+      this.markers.forEach((ov, key) => {
+        const el = ov.getContent();
+        const on = id != null && key === String(id);
+        el.classList.toggle('active', on);
+        el.classList.toggle('show-label', on);
+      });
+    }
+
+    setEndpoints(from, to) {
+      if (!this.map) return;
+      this.endpointMarkers.forEach((o) => o.setMap(null));
+      this.endpointMarkers = [];
+      if (from) {
+        const o = this._overlay(from, 'mk-end', '', 0.5);
+        o.setMap(this.map); this.endpointMarkers.push(o);
+      }
+      if (to) {
+        const o = this._overlay(to, 'mk-end to', '', 0.5);
+        o.setMap(this.map); this.endpointMarkers.push(o);
+      }
+    }
+
+    setUser(fix, follow) {
+      if (!this.map || !window.kakao || !fix) return;
+      if (!this.userMarker) {
+        this.userMarker = this._overlay(fix, 'mk-me', '', 0.5);
+        this.userMarker.setMap(this.map);
+      } else {
+        this.userMarker.setPosition(new window.kakao.maps.LatLng(fix.lat, fix.lng));
+      }
+      if (follow) this.flyTo(fix.lat, fix.lng, 16);
+    }
+
+    removeUser() {
+      if (this.userMarker) { this.userMarker.setMap(null); this.userMarker = null; }
+    }
+
+    drawRoute(coords, mode) {
+      if (!this.map || !window.kakao) return;
+      this.routeCoords = coords || [];
+      if (this.polyline) this.polyline.setMap(null);
+      if (!this.routeCoords.length) return;
+      const path = this.routeCoords.map((c) => new window.kakao.maps.LatLng(c[1], c[0]));
+      this.polyline = new window.kakao.maps.Polyline({
+        path: path,
+        strokeWeight: 5,
+        strokeColor: mode === 'walk' ? '#1f7a4d' : '#7c5cf0',
+        strokeOpacity: 0.95,
+        strokeStyle: mode === 'walk' ? 'dashed' : 'solid',
+        strokeStyle: mode === 'walk' ? 'shortdash' : 'solid',
+      });
+      this.polyline.setMap(this.map);
+    }
+
+    clearRoute() {
+      this.routeCoords = null;
+      if (this.polyline) { this.polyline.setMap(null); this.polyline = null; }
+    }
+
+    setMeasure(points) {
+      if (!this.map || !window.kakao) return;
+      this.measureMarkers.forEach((o) => o.setMap(null));
+      this.measureMarkers = [];
+      if (this.measureLine) { this.measureLine.setMap(null); this.measureLine = null; }
+      const pts = points || [];
+      if (pts.length > 1) {
+        this.measureLine = new window.kakao.maps.Polyline({
+          path: pts.map((p) => new window.kakao.maps.LatLng(p.lat, p.lng)),
+          strokeWeight: 4, strokeColor: '#7c5cf0', strokeOpacity: 0.95, strokeStyle: 'shortdash',
+        });
+        this.measureLine.setMap(this.map);
+      }
+      pts.forEach((p, i) => {
+        const ov = this._overlay(p, 'mk-measure', String(i + 1), 0.5);
+        ov.setMap(this.map);
+        this.measureMarkers.push(ov);
+      });
+    }
+
+    clearMeasure() {
+      this.measureMarkers.forEach((o) => o.setMap(null));
+      this.measureMarkers = [];
+      if (this.measureLine) { this.measureLine.setMap(null); this.measureLine = null; }
+    }
+
+    // ---------- search ----------
+    _searchKeyword(q, near) {
+      return new Promise((resolve, reject) => {
+        if (!this.places) return reject(new Error('카카오 검색을 사용할 수 없습니다'));
+        const opts = { size: 10, sort: 'accuracy' };
+        if (near) opts.location = new window.kakao.maps.LatLng(near.lat, near.lng);
+        this.places.keywordSearch(q, (data, status) => {
+          if (status === window.kakao.maps.services.Status.OK) resolve(data.map(placeItem));
+          else if (status === window.kakao.maps.services.Status.ZERO_RESULT) resolve([]);
+          else reject(new Error('카카오 검색 오류'));
+        }, opts);
+      });
+    }
+
+    search(q, near) { return this._searchKeyword(q, near); }
+    suggest(q, near) { return this._searchKeyword(q, near); }
+
+    category(key, center) {
+      return new Promise((resolve, reject) => {
+        const code = CAT_CODE[key];
+        if (!code) return resolve([]);
+        this.places.categorySearch(code, (data, status) => {
+          if (status === window.kakao.maps.services.Status.OK) resolve(data.map(placeItem));
+          else if (status === window.kakao.maps.services.Status.ZERO_RESULT) resolve([]);
+          else reject(new Error('카카오 주변 검색 오류'));
+        }, {
+          location: new window.kakao.maps.LatLng(center.lat, center.lng),
+          radius: 2000,
+          sort: 'distance',
+          size: 15,
+        });
+      });
+    }
+
+    reverse(lat, lng) {
+      return new Promise((resolve) => {
+        if (!this.geocoder) return resolve(Geo.reverse(lat, lng));
+        this.geocoder.coord2Address(lng, lat, (result, status) => {
+          if (status === window.kakao.maps.services.Status.OK && result && result[0]) {
+            const road = result[0].road_address;
+            const addr = result[0].address;
+            resolve({
+              name: (road && road.building_name) || (addr && addr.address_name) || '지도 위치',
+              address: (road && road.address_name) || (addr && addr.address_name) || '',
+            });
+          } else {
+            resolve({ name: '지도 위치', address: lat.toFixed(5) + ', ' + lng.toFixed(5) });
+          }
+        });
+      });
+    }
+  }
+
+  window.KakaoEngine = KakaoEngine;
+})();
