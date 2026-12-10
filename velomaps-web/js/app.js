@@ -88,12 +88,12 @@
   function startEngine(name) {
     App.engineName = name === 'kakao' && S.settings.kakaoJs ? 'kakao' : 'osm';
     if (App.engine && App.engine.destroy) App.engine.destroy();
-    const cam = App.engine ? App.engine.getCenter() : (S.state.camera || { lat: 37.5665, lng: 126.978, zoom: 13 });
+    const cam = App.engine ? App.engine.getCenter() : (S.state.camera || { lat: 37.5665, lng: 126.978, zoom: 15 });
     const mapEl = $('#map');
     mapEl.innerHTML = '';
     const opts = {
       style: S.settings.style || 'light',
-      center: cam, zoom: cam.zoom || 13,
+      center: cam, zoom: cam.zoom || 15,
       key: S.settings.kakaoJs,
       onMove: (c) => { S.setCamera(c); syncCompass(); scheduleWeather(); },
       onRotate: () => syncCompass(),

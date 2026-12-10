@@ -106,7 +106,7 @@
         container: this.container,
         style: style,
         center: this.opts.center ? [this.opts.center.lng, this.opts.center.lat] : [126.978, 37.5665],
-        zoom: this.opts.zoom || 13,
+        zoom: this.opts.zoom || 15,
         maxZoom: 19.5,
         minZoom: 2,
         pitchWithRotate: true,
@@ -276,7 +276,7 @@
     }
 
     getCenter() {
-      if (!this.map) return { lat: 37.5665, lng: 126.978, zoom: 13 };
+      if (!this.map) return { lat: 37.5665, lng: 126.978, zoom: 15 };
       const c = this.map.getCenter();
       return { lat: c.lat, lng: c.lng, zoom: this.map.getZoom(), bearing: this.map.getBearing(), pitch: this.map.getPitch() };
     }
