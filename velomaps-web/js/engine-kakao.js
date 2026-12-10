@@ -256,15 +256,24 @@
     _searchKeyword(q, near) {
       return new Promise((resolve, reject) => {
         if (!this.places) return reject(new Error('카카오 검색을 사용할 수 없습니다'));
-        const opts = { size: 15 };
+        const opts = { size: 15, sort: window.kakao.maps.services.SortBy.ACCURACY };
         if (near) {
           opts.location = new window.kakao.maps.LatLng(near.lat, near.lng);
-          opts.sort = window.kakao.maps.services.SortBy.DISTANCE;
-        } else {
-          opts.sort = window.kakao.maps.services.SortBy.ACCURACY;
         }
         this.places.keywordSearch(q, (data, status) => {
-          if (status === window.kakao.maps.services.Status.OK) resolve(data.map(placeItem));
+          if (status === window.kakao.maps.services.Status.OK) {
+            const items = data.map(placeItem);
+            const ql = (q || '').trim().toLowerCase().replace(/\s+/g, '');
+            items.sort((a, b) => {
+              const an = (a.name || '').toLowerCase().replace(/\s+/g, '');
+              const bn = (b.name || '').toLowerCase().replace(/\s+/g, '');
+              const aExact = an === ql ? 2 : (an.startsWith(ql) ? 1 : 0);
+              const bExact = bn === ql ? 2 : (bn.startsWith(ql) ? 1 : 0);
+              if (aExact !== bExact) return bExact - aExact;
+              return 0;
+            });
+            resolve(items);
+          }
           else if (status === window.kakao.maps.services.Status.ZERO_RESULT) resolve([]);
           else reject(new Error('카카오 검색 오류'));
         }, opts);
