@@ -161,7 +161,10 @@
       qClear.hidden = !qInput.value;
       onType();
     });
-    qInput.addEventListener('focus', () => { if (qInput.value.trim().length >= 2) runSuggest(); });
+    qInput.addEventListener('focus', () => {
+      if (qInput.value.trim().length >= 2) runSuggest();
+      else showView('explore');
+    });
     $('#searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const q = qInput.value.trim();
