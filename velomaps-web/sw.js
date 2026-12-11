@@ -1,26 +1,26 @@
 /* Velo Maps service worker — app shell cache only.
    Map tiles, search and routing always go to the network. */
-const VERSION = 'velomaps-v8';
+const VERSION = 'velomaps-v9';
 const SHELL = [
   './',
   'index.html',
-  'css/app.css?v=8',
-  'js/util.js?v=8',
-  'js/icons.js?v=8',
-  'js/store.js?v=8',
-  'js/sync.js?v=8',
-  'js/geo.js?v=8',
-  'js/photo.js?v=8',
-  'js/map-osm.js?v=8',
-  'js/engine-kakao.js?v=8',
-  'js/app.js?v=8',
+  'css/app.css?v=9',
+  'js/util.js?v=9',
+  'js/icons.js?v=9',
+  'js/store.js?v=9',
+  'js/sync.js?v=9',
+  'js/geo.js?v=9',
+  'js/photo.js?v=9',
+  'js/map-osm.js?v=9',
+  'js/engine-kakao.js?v=9',
+  'js/app.js?v=9',
   'vendor/maplibre-gl.js',
   'vendor/maplibre-gl.css',
   'assets/logo.svg',
   'assets/app-icon.svg',
   'assets/icon-192.png',
   'assets/icon-512.png',
-  'manifest.webmanifest?v=8'
+  'manifest.webmanifest?v=9'
 ];
 
 self.addEventListener('install', (e) => {

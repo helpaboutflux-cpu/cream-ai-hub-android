@@ -379,8 +379,8 @@
 
     html += '<div class="card tip">' +
       '<div class="card-ico">' + I.svg('sparkle') + '</div>' +
-      '<div><b>설치 없이 바로 쓰는 지도</b><p>검색·주변 탐색·장소 저장·길찾기·내비게이션까지 무료 OpenStreetMap 데이터 위에서 동작해요. 카카오 JavaScript 키를 넣으면 카카오맵으로 바로 전환됩니다.</p>' +
-      '<button type="button" class="btn tint" data-act="open-settings">카카오맵 연결</button></div></div>';
+      '<div><b>설치 없이 바로 쓰는 지도</b><p>검색·주변 탐색·장소 저장·길찾기·내비게이션까지 바로 쓸 수 있어요. 카카오맵과 한국 장소 검색도 기본으로 연결돼 있습니다.</p>' +
+      '<button type="button" class="btn tint" data-act="open-settings">지도 설정</button></div></div>';
 
     body.innerHTML = html;
     I.mount(body);
@@ -1009,18 +1009,7 @@
     html += '<div class="set-block"><div class="set-h"><b>지도 엔진</b><span>engine</span></div>' +
       '<div class="seg"><button type="button" data-act="engine" data-v="osm" class="' + (s.engine !== 'kakao' ? 'on' : '') + '">' + I.svg('map') + '기본 지도</button>' +
       '<button type="button" data-act="engine" data-v="kakao" class="' + (s.engine === 'kakao' ? 'on' : '') + '">' + I.svg('pin') + '카카오맵</button></div>' +
-      '<p class="set-note">기본 엔진은 키 없이 바로 동작합니다. 카카오 JavaScript 키를 저장하면 지도·장소 검색·주변 탐색이 카카오 데이터로 바뀝니다.</p>' +
-      '<label class="field" style="margin-top:8px"><span>카카오 JavaScript 키</span><input class="input" id="kJs" value="' + U.esc(s.kakaoJs || '') + '" placeholder="예: 1a2b3c4d5e..."></label>' +
-      '<label class="field" style="margin-top:8px"><span>카카오 REST API 키 (선택)</span><input class="input" id="kRest" value="' + U.esc(s.kakaoRest || '') + '" placeholder="주소·길찾기 확장용"></label>' +
-      '<p class="set-note">키는 이 기기에만 저장되고 LK 계정에는 올라가지 않아요. <a href="https://developers.kakao.com/console/app" target="_blank" rel="noopener">카카오디벨로퍼스</a>에서 앱을 만들고, 플랫폼 → Web 사이트 도메인에 <b>' + U.esc(location.origin) + '</b>를 등록해 주세요.</p>' +
-      '<div class="sheet-actions"><button class="btn solid wide" data-act="save-keys">키 저장</button></div></div>';
-
-    html += '<div class="set-block"><div class="set-h"><b>장소 사진</b><span>photos</span></div>' +
-      '<p class="set-note" style="margin-top:0">키를 넣으면 세부정보 화면에 실제 매장·거리 사진이 먼저 표시되고, 없으면 지도 미리보기가 나옵니다. 키는 이 기기에만 저장돼요.</p>' +
-      '<label class="field" style="margin-top:8px"><span>Foursquare API 키</span><input class="input" id="fsqKey" value="' + U.esc(s.foursquareKey || '') + '" placeholder="fsq3..."></label>' +
-      '<label class="field" style="margin-top:8px"><span>Mapillary 토큰</span><input class="input" id="mlyToken" value="' + U.esc(s.mapillaryToken || '') + '" placeholder="MLY|..."></label>' +
-      '<div class="sheet-actions"><button class="btn solid wide" data-act="save-photo-keys">사진 키 저장</button></div>' +
-      '<p class="set-note"><a href="https://foursquare.com/developers/apps" target="_blank" rel="noopener">Foursquare 개발자</a> · <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noopener">Mapillary 토큰</a></p></div>';
+      '<p class="set-note">카카오맵으로 바로 쓸 수 있게 설정돼 있어요. 지도나 검색이 안 뜨면 기본 지도로 바꿔 보세요.</p></div>';
 
     html += '<div class="set-block"><div class="set-h"><b>지도 스타일</b><span>style</span></div><div class="seg four">' +
       styles.map((x) => '<button type="button" data-act="style" data-v="' + x[0] + '" class="' + (s.style === x[0] ? 'on' : '') + '">' + I.svg(x[2]) + x[1] + '</button>').join('') + '</div>' +
@@ -1227,29 +1216,9 @@
 
       // settings
       case 'engine': {
-        if (v === 'kakao' && !S.settings.kakaoJs) { toast('먼저 카카오 JavaScript 키를 저장해 주세요'); const el = $('#kJs'); if (el) el.focus(); break; }
+        if (v === S.settings.engine) break;
         S.setSettings({ engine: v }, { immediate: true });
         startEngine(v).then(() => { toast(v === 'kakao' ? '카카오맵으로 전환했어요' : '기본 지도로 전환했어요'); renderSettings(); });
-        break;
-      }
-      case 'save-photo-keys': {
-        const f = ($('#fsqKey') && $('#fsqKey').value.trim()) || '';
-        const m = ($('#mlyToken') && $('#mlyToken').value.trim()) || '';
-        S.setSettings({ foursquareKey: f, mapillaryToken: m }, { immediate: true });
-        toast(f || m ? '사진 키를 저장했어요' : '사진 키를 비웠어요');
-        if (App.detail) loadDetailPhoto(App.detail);
-        break;
-      }
-      case 'save-keys': {
-        const js = ($('#kJs') && $('#kJs').value.trim()) || '';
-        const rest = ($('#kRest') && $('#kRest').value.trim()) || '';
-        S.setSettings({ kakaoJs: js, kakaoRest: rest }, { immediate: true });
-        if (js && S.settings.engine === 'kakao') {
-          startEngine('kakao').then(() => { toast('카카오 키를 저장했어요'); renderSettings(); });
-        } else {
-          toast('키를 저장했어요');
-          renderSettings();
-        }
         break;
       }
       case 'style': {

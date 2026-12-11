@@ -1,5 +1,5 @@
-/* Velo Maps — optional Kakao Maps adapter. Turns on from 설정 when a Kakao
-   JavaScript key is saved. Falls back cleanly; routing stays on the free engine. */
+/* Velo Maps — Kakao Maps adapter, on by default (key is built in).
+   Falls back cleanly; routing stays on the free engine. */
 (function () {
   const U = window.U;
 
@@ -18,14 +18,14 @@
       s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(key) + '&autoload=false&libraries=services,clusterer';
       s.onload = () => {
         if (!window.kakao || !window.kakao.maps) {
-          reject(new Error('카카오 SDK를 사용할 수 없습니다. JavaScript 키를 확인해 주세요'));
+          reject(new Error('카카오맵을 불러오지 못했어요. 기본 지도로 바꿔 주세요'));
           return;
         }
         window.kakao.maps.load(() => resolve());
       };
       s.onerror = () => {
         sdkPromise = null;
-        reject(new Error('카카오 SDK를 불러오지 못했습니다. 키와 등록된 사이트 도메인을 확인해 주세요'));
+        reject(new Error('카카오맵을 불러오지 못했어요. 기본 지도로 바꿔 주세요'));
       };
       document.head.appendChild(s);
     });

@@ -3,6 +3,7 @@ window.Store = (function () {
   const KEY = 'velomaps:v1';
   const U = window.U;
 
+  // 빌트인 기본값 — API 키는 설정 화면에 노출하지 않고 여기서만 관리한다.
   const DEFAULT_SETTINGS = {
     engine: 'kakao',
     style: 'light',
