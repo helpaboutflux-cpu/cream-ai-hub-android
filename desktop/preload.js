@@ -80,6 +80,13 @@ const fullBridge = {
   shell: {
     external: function (url) { return ipcRenderer.invoke('shell:external', url); }
   },
+  permissions: {
+    respond: function (id, allow, remember) { return ipcRenderer.invoke('perm:respond', id, allow === true, remember === true); },
+    list: function () { return ipcRenderer.invoke('perm:list'); },
+    clear: function (origin) { return ipcRenderer.invoke('perm:clear', origin || ''); },
+    onRequest: function (cb) { on('perm:request', cb); },
+    onResolve: function (cb) { on('perm:resolved', cb); }
+  },
   sync: {
     getState: function () { return ipcRenderer.invoke('sync:get-state'); },
     startAuth: function () { return ipcRenderer.invoke('sync:start-auth'); },

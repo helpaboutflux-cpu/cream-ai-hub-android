@@ -156,6 +156,8 @@
   }
 
   function activateTab(id) {
+    // 탭이 바뀌면 주소창 자동완성은 의미가 없다. 남아 있으면 즉시 닫는다.
+    hideSuggest();
     state.activeTabId = id;
     state.tabs.forEach(function (tab) {
       if (tab.id === id) {
@@ -177,6 +179,7 @@
 
   function navigateTab(tab, url) {
     if (!tab) return;
+    hideSuggest();
     tab.url = url;
     try { tab.webview.loadURL(url); } catch (err) { /* ignore */ }
   }
@@ -187,6 +190,7 @@
     webview.addEventListener('did-navigate', function (e) {
       tab.url = e.url;
       tab.loading = false;
+      if (tab.id === state.activeTabId) hideSuggest();
       addHistory(e.url, tab.title);
       if (tab.id === state.activeTabId) { updateToolbar(); updateMediaChip(e.url); }
       renderTabs();
@@ -204,6 +208,8 @@
 
     webview.addEventListener('did-start-loading', function () {
       tab.loading = true;
+      // 페이지 이동·새로고침이 시작되면 주소창 제안은 닫는다.
+      if (tab.id === state.activeTabId) hideSuggest();
       renderTabs();
     });
 
@@ -317,6 +323,8 @@
 
   function renderTabs() {
     var container = $('#tabs');
+    // 탭을 다시 그릴 때마다 스크롤이 0으로 튀지 않도록 위치를 기억했다가 되돌린다.
+    var prevScroll = container.scrollLeft;
     container.innerHTML = '';
     var renderedGroups = {};
     state.tabs.forEach(function (tab) {
@@ -330,6 +338,38 @@
       }
       container.appendChild(buildTabEl(tab));
     });
+    container.scrollLeft = prevScroll;
+    keepActiveTabVisible(container);
+  }
+
+  // 활성 탭이 스크롤 영역 밖에 있으면 최소한으로 끌어온다.
+  function keepActiveTabVisible(container) {
+    var active = container.querySelector('.tab.active');
+    if (!active) return;
+    var listRect = container.getBoundingClientRect();
+    var tabRect = active.getBoundingClientRect();
+    if (tabRect.left < listRect.left) {
+      container.scrollLeft = container.scrollLeft - (listRect.left - tabRect.left);
+    } else if (tabRect.right > listRect.right) {
+      container.scrollLeft = container.scrollLeft + (tabRect.right - listRect.right);
+    }
+  }
+
+  // 탭 목록 위에서 마우스 휠을 굴리면 가로로 스크롤한다.
+  function initTabScrollWheel() {
+    var container = $('#tabs');
+    if (!container || container.__creamyWheel) return;
+    container.__creamyWheel = true;
+    container.addEventListener('wheel', function (e) {
+      if (e.ctrlKey) return;
+      var overflow = container.scrollWidth - container.clientWidth;
+      if (overflow <= 1) return;
+      var delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+      if (delta === 0) return;
+      var before = container.scrollLeft;
+      container.scrollLeft = before + delta;
+      if (container.scrollLeft !== before) e.preventDefault();
+    }, { passive: false });
   }
 
   function buildGroupPill(group) {
@@ -425,7 +465,7 @@
 
   function navigateInput(text) {
     text = text.trim();
-    if (text.length === 0) return;
+    if (text.length === 0) { hideSuggest(); return; }
     var tab = activeTab();
     if (!tab) return;
     var url;
@@ -436,23 +476,42 @@
       var engine = SEARCH_ENGINES[state.settings.searchEngine] || SEARCH_ENGINES.google;
       url = engine.search.replace('{q}', encodeURIComponent(text));
     }
+    // 이동하기 전에 자동완성을 먼저 닫는다. (늦게 도착하는 제안 응답도 아래 seq 검사로 버려진다)
+    hideSuggest();
     navigateTab(tab, url);
-    $('#omni-suggest').classList.add('hidden');
     $('#omni-input').blur();
   }
 
   var suggestTimer = null;
   var suggestSelected = -1;
   var suggestItems = [];
+  // 입력·이동이 일어날 때마다 증가한다. 늦게 도착한 제안 응답은 이 값이 달라져 버려진다.
+  var suggestSeq = 0;
 
   function onOmniInput() {
     var q = $('#omni-input').value.trim();
-    if (suggestTimer) clearTimeout(suggestTimer);
-    if (q.length === 0) { $('#omni-suggest').classList.add('hidden'); return; }
-    suggestTimer = setTimeout(function () { renderSuggestions(q); }, 180);
+    if (suggestTimer) { clearTimeout(suggestTimer); suggestTimer = null; }
+    suggestSeq = suggestSeq + 1;
+    if (q.length === 0) { closeSuggestBox(); return; }
+    var seq = suggestSeq;
+    suggestTimer = setTimeout(function () {
+      suggestTimer = null;
+      renderSuggestions(q, seq);
+    }, 180);
   }
 
-  function renderSuggestions(q) {
+  // 주소창이 지금 이 입력값으로 활성 상태인지. 포커스가 떠났거나 값이 바뀌었으면 false.
+  function isOmniActive(q) {
+    var input = $('#omni-input');
+    if (!input) return false;
+    if (document.activeElement !== input) return false;
+    if (q !== undefined && input.value.trim() !== q) return false;
+    return true;
+  }
+
+  function renderSuggestions(q, seq) {
+    if (seq !== undefined && seq !== suggestSeq) return;
+    if (!isOmniActive(q)) return;
     var lower = q.toLowerCase();
     var local = [];
     state.history.forEach(function (h) {
@@ -468,6 +527,9 @@
       }
     });
     Promise.resolve(bridgeCall('net', 'suggest', q) || []).then(function (remote) {
+      // 응답이 돌아오는 사이 Enter·이동·포커스 이동이 있었으면 다시 띄우지 않는다.
+      if (seq !== undefined && seq !== suggestSeq) return;
+      if (!isOmniActive(q)) return;
       var items = local.slice();
       (remote || []).forEach(function (s) {
         if (items.length >= 8) return;
@@ -477,6 +539,7 @@
       suggestItems = items;
       suggestSelected = -1;
       var box = $('#omni-suggest');
+      if (!box) return;
       box.innerHTML = '';
       items.forEach(function (item, index) {
         var el = document.createElement('div');
@@ -486,19 +549,29 @@
           : '<svg viewBox="0 0 16 16" width="13" height="13"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
         el.innerHTML = icon + '<span class="s-text">' + escapeHtml(item.text) + '</span><span class="s-kind">' + item.kind + '</span>';
         el.addEventListener('click', function () {
-          if (item.url) { navigateTab(activeTab(), item.url); $('#omni-suggest').classList.add('hidden'); $('#omni-input').blur(); }
+          hideSuggest();
+          if (item.url) { navigateTab(activeTab(), item.url); $('#omni-input').blur(); }
           else { $('#omni-input').value = item.text; navigateInput(item.text); }
         });
         box.appendChild(el);
       });
       if (items.length > 0) box.classList.remove('hidden');
       else box.classList.add('hidden');
-    });
+    }, function () { /* 제안 실패는 무시한다 */ });
   }
 
-  function hideSuggest() {
-    $('#omni-suggest').classList.add('hidden');
+  // 목록만 숨긴다(늦은 응답을 무효화하지는 않음).
+  function closeSuggestBox() {
+    var box = $('#omni-suggest');
     suggestSelected = -1;
+    if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+  }
+
+  // 자동완성을 즉시·확실하게 닫는다. 대기 중인 타이머와 진행 중인 요청 결과를 모두 버린다.
+  function hideSuggest() {
+    if (suggestTimer) { clearTimeout(suggestTimer); suggestTimer = null; }
+    suggestSeq = suggestSeq + 1;
+    closeSuggestBox();
   }
 
   /* ---------- History ---------- */
@@ -1952,6 +2025,14 @@
       });
     });
 
+    var gPerm = group();
+    var permRow = row(gPerm, '사이트 권한', '카메라·마이크·위치·알림처럼 사이트가 요청한 권한을 기억한 목록입니다.');
+    permRow.classList.add('column');
+    var permListBox = document.createElement('div');
+    permListBox.id = 'permList';
+    permRow.appendChild(permListBox);
+    renderPermissionList(permListBox);
+
     var gCity = group();
     var cityRow = row(gCity, '시작 페이지 도시', '날씨 위젯의 기준 도시.');
     var cityInput = document.createElement('input');
@@ -2645,6 +2726,143 @@
     });
   }
 
+  /* ---------- 사이트 권한 배너 ---------- */
+
+  var permQueue = [];
+  var permCurrent = null;
+
+  function permissionBannerText(req) {
+    var labels = (req.labels && req.labels.length ? req.labels : ['권한']).join('·');
+    return (req.host || '이 사이트') + '에서 ' + labels + ' 사용을 요청했습니다.';
+  }
+
+  function permissionBannerSub(req) {
+    var extra = permQueue.length > 0 ? ' · 대기 ' + permQueue.length + '건' : '';
+    return (req.origin || '') + extra;
+  }
+
+  function showNextPermission() {
+    var banner = $('#perm-banner');
+    if (!banner || permCurrent) return;
+    var req = permQueue.shift();
+    if (!req) { banner.classList.add('hidden'); return; }
+    permCurrent = req;
+    var remember = $('#pb-remember');
+    if (remember) remember.checked = false;
+    var text = $('#pb-text');
+    if (text) text.textContent = permissionBannerText(req);
+    var sub = $('#pb-sub');
+    if (sub) sub.textContent = permissionBannerSub(req);
+    banner.classList.remove('hidden');
+  }
+
+  function hidePermissionBanner() {
+    permCurrent = null;
+    var banner = $('#perm-banner');
+    if (banner) banner.classList.add('hidden');
+  }
+
+  function answerPermission(allow) {
+    var req = permCurrent;
+    if (!req) return;
+    var remember = $('#pb-remember');
+    var keep = !!(remember && remember.checked);
+    hidePermissionBanner();
+    var api = bridgeGroup('permissions', ['respond']);
+    if (api) {
+      try {
+        Promise.resolve(api.respond(req.id, allow === true, keep)).then(null, function () { /* ignore */ });
+      } catch (err) { /* ignore */ }
+    }
+    showNextPermission();
+  }
+
+  function initPermissions() {
+    var banner = $('#perm-banner');
+    if (!banner) return;
+    var api = bridgeGroup('permissions', ['onRequest', 'respond']);
+    if (!api) return;
+    api.onRequest(function (req) {
+      if (!req || !req.id) return;
+      permQueue.push(req);
+      if (permCurrent) {
+        // 배너가 떠 있는 동안 들어온 요청은 대기 건수만 갱신한다.
+        var sub = $('#pb-sub');
+        if (sub) sub.textContent = permissionBannerSub(permCurrent);
+      } else {
+        showNextPermission();
+      }
+    });
+    if (typeof api.onResolve === 'function') {
+      api.onResolve(function (res) {
+        if (!res || !permCurrent || res.id !== permCurrent.id) return;
+        var timedOut = res.timedOut === true;
+        hidePermissionBanner();
+        if (timedOut) showToast('권한 요청이 30초 동안 응답이 없어 차단되었습니다.');
+        showNextPermission();
+      });
+    }
+    var allowBtn = $('#pb-allow');
+    if (allowBtn) allowBtn.addEventListener('click', function () { answerPermission(true); });
+    var blockBtn = $('#pb-block');
+    if (blockBtn) blockBtn.addEventListener('click', function () { answerPermission(false); });
+    document.addEventListener('keydown', function (e) {
+      if (!permCurrent) return;
+      if (e.key === 'Escape') { e.preventDefault(); answerPermission(false); }
+    });
+  }
+
+  function renderPermissionList(box) {
+    if (!box) return;
+    box.innerHTML = '';
+    var api = bridgeGroup('permissions', ['list']);
+    if (!api) {
+      var blocked = document.createElement('div');
+      blocked.className = 'perm-empty';
+      blocked.textContent = '이 환경에서는 사이트 권한을 관리할 수 없습니다.';
+      box.appendChild(blocked);
+      return;
+    }
+    Promise.resolve(api.list()).then(function (list) {
+      box.innerHTML = '';
+      if (!list || list.length === 0) {
+        var empty = document.createElement('div');
+        empty.className = 'perm-empty';
+        empty.textContent = '아직 기억된 권한이 없습니다. 사이트가 권한을 요청하면 위쪽 배너에서 허용 또는 차단을 고르고, 기억을 켜면 그 선택이 저장됩니다.';
+        box.appendChild(empty);
+        return;
+      }
+      list.forEach(function (entry) {
+        var item = document.createElement('div');
+        item.className = 'perm-item';
+        var host = document.createElement('span');
+        host.className = 'perm-host';
+        host.textContent = entry.host || entry.origin;
+        host.title = entry.origin || '';
+        item.appendChild(host);
+        (entry.items || []).forEach(function (it) {
+          var badge = document.createElement('span');
+          badge.className = it.allow ? 'perm-allow' : 'perm-deny';
+          badge.textContent = it.label + (it.allow ? ' 허용' : ' 차단');
+          item.appendChild(badge);
+        });
+        var reset = document.createElement('button');
+        reset.className = 'btn ghost';
+        reset.textContent = '해제';
+        reset.addEventListener('click', function () {
+          var clearApi = bridgeGroup('permissions', ['clear']);
+          if (!clearApi) return;
+          Promise.resolve(clearApi.clear(entry.origin)).then(function () {
+            renderPermissionList(box);
+            showToast('기억된 권한을 지웠습니다.');
+          }, function () { /* ignore */ });
+        });
+        item.appendChild(reset);
+        box.appendChild(item);
+      });
+    }, function () { /* ignore */ });
+  }
+
   function requestUpdateCheck(btn) {
     var api = bridgeGroup('updates', ['check']);
     if (!api) { showToast(BRIDGE_GONE_TEXT); return; }
@@ -3283,8 +3501,11 @@
       onEl('#btn-newtab', 'click', function () { createTab(startPageUrl()); });
     });
 
+    safeRun('탭 스크롤', function () { initTabScrollWheel(); });
+
     safeRun('LK 프로필 버튼', function () { initProfileButton(); });
     safeRun('업데이트 배너', function () { initUpdateBanner(); });
+    safeRun('사이트 권한 배너', function () { initPermissions(); });
 
     safeRun('탐색 버튼', function () {
       onEl('#nav-back', 'click', function () {
@@ -3328,8 +3549,14 @@
         }
       });
       omniInput.addEventListener('blur', function () {
-        setTimeout(hideSuggest, 180);
+        // 포커스가 떠나는 순간 바로 닫는다. 180ms 지연은 늦게 도착한 제안이
+        // 다시 목록을 띄우는 빌미가 됐다. 목록 클릭은 mousedown preventDefault 로 보호한다.
+        hideSuggest();
       });
+      var suggestBox = document.querySelector('#omni-suggest');
+      if (suggestBox) {
+        suggestBox.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      }
     });
 
     safeRun('툴바 칩', function () {
@@ -3355,7 +3582,11 @@
         if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) hideMenus();
         var mm = document.querySelector('#media-menu');
         if (mm && !mm.classList.contains('hidden') && !mm.contains(e.target) && e.target.id !== 'chip-media') mm.classList.add('hidden');
+        // 주소창·제안 목록 바깥을 누르면 자동완성을 닫는다.
+        if (!e.target.closest || (!e.target.closest('#omnibox') && !e.target.closest('#omni-suggest'))) hideSuggest();
       });
+      // 창이 포커스를 잃어도 남기지 않는다.
+      window.addEventListener('blur', function () { hideSuggest(); });
     });
 
     safeRun('단축키', function () {

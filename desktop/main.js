@@ -29,7 +29,8 @@ let settings = {
   city: 'Seoul',
   cityLat: 37.5665,
   cityLon: 126.978,
-  startBackground: ''
+  startBackground: '',
+  sitePermissions: {}
 };
 
 function loadSettings() {
@@ -509,6 +510,201 @@ function chromeUserAgent() {
   return raw.replace(/Electron\/[\d.]+\s*/i, '').replace(/creamy-browser\/[\d.]+\s*/i, '');
 }
 
+/* ---------- 사이트 권한 (카메라·마이크·위치·알림·클립보드) ---------- */
+
+/* Electron 기본값은 권한을 묻지 않고 거부하거나(위치 등) 무조건 허용하는 식이라
+   사이트 입장에서 기능이 조용히 망가진다. 웹뷰가 요청하면 앱 안 배너로 물어보고,
+   사용자가 고른 결과를 origin 단위로 기억한다(creamy-settings.json 의 sitePermissions). */
+
+const PERMISSION_TIMEOUT_MS = 30000;
+
+const PERMISSION_LABELS = {
+  camera: '카메라',
+  microphone: '마이크',
+  geolocation: '위치',
+  'geolocation-approximate': '대략적 위치',
+  notifications: '알림',
+  'clipboard-read': '클립보드 읽기',
+  'clipboard-sanitized-write': '클립보드 쓰기',
+  midi: 'MIDI 장치',
+  midiSysex: 'MIDI 장치',
+  pointerLock: '마우스 잠금',
+  keyboardLock: '키보드 잠금',
+  fullscreen: '전체 화면',
+  openExternal: '외부 앱 열기',
+  'display-capture': '화면 공유',
+  'captured-surface-control': '탭 공유',
+  'speaker-selection': '스피커 선택',
+  'idle-detection': '유휴 상태 감지',
+  'window-management': '창 배치',
+  'storage-access': '저장소 접근',
+  'top-level-storage-access': '저장소 접근',
+  'mediaKeySystem': 'DRM 콘텐츠 재생',
+  'screen-wake-lock': '화면 켜짐 유지',
+  'local-network-access': '로컬 네트워크 접근',
+  media: '카메라·마이크'
+};
+
+/* 묻지 않고 허용해도 위험하지 않은 권한. 나머지는 반드시 사용자에게 묻는다.
+   Electron 45 는 mediaKeySystem·keyboardLock 처럼 이름이 바뀐 권한이 있어 둘 다 둔다. */
+const PERMISSION_ALWAYS_ALLOWED = [
+  'fullscreen',
+  'pointerLock',
+  'keyboardLock',
+  'clipboard-sanitized-write',
+  'mediaKeySystem',
+  'media-key-system',
+  'screen-wake-lock'
+];
+
+let permissionSeq = 0;
+const pendingPermissions = new Map();
+
+function sitePermissions() {
+  if (!settings.sitePermissions || typeof settings.sitePermissions !== 'object') settings.sitePermissions = {};
+  return settings.sitePermissions;
+}
+
+function urlOrigin(url) {
+  try { return new URL(String(url || '')).origin; } catch (err) { return ''; }
+}
+
+function originHost(origin) {
+  try { return new URL(String(origin || '')).host || origin; } catch (err) { return String(origin || ''); }
+}
+
+/* 'media' 는 카메라·마이크를 함께 묶어 오므로 실제 장치 단위로 나눠 저장한다. */
+function permissionKeys(permission, details) {
+  if (permission === 'media') {
+    const types = details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+    const keys = [];
+    if (types.indexOf('video') !== -1) keys.push('camera');
+    if (types.indexOf('audio') !== -1) keys.push('microphone');
+    return keys.length ? keys : ['camera', 'microphone'];
+  }
+  return [permission];
+}
+
+function permissionLabel(key) {
+  return PERMISSION_LABELS[key] || '권한';
+}
+
+function permissionDecision(origin, keys) {
+  const stored = sitePermissions()[origin];
+  if (!stored) return null;
+  const known = keys.every(function (k) { return typeof stored[k] === 'boolean'; });
+  if (!known) return null;
+  return keys.every(function (k) { return stored[k] === true; });
+}
+
+function resolvePermission(id, allow, remember, timedOut) {
+  const req = pendingPermissions.get(String(id));
+  if (!req) return false;
+  pendingPermissions.delete(String(id));
+  clearTimeout(req.timer);
+  if (remember && req.origin) {
+    const map = sitePermissions();
+    const entry = Object.assign({}, map[req.origin] || {});
+    req.keys.forEach(function (k) { entry[k] = allow === true; });
+    entry.updatedAt = Date.now();
+    map[req.origin] = entry;
+    saveSettings();
+  }
+  try { req.callback(allow === true); } catch (err) { /* 요청자가 이미 사라졌다 */ }
+  sendToRenderer('perm:resolved', {
+    id: req.id,
+    allow: allow === true,
+    remember: remember === true,
+    timedOut: timedOut === true,
+    origin: req.origin
+  });
+  return true;
+}
+
+function askPermission(wc, permission, keys, origin, callback) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    try { callback(false); } catch (err) { /* ignore */ }
+    return;
+  }
+  permissionSeq = permissionSeq + 1;
+  const id = 'perm_' + Date.now().toString(36) + '_' + permissionSeq;
+  const timer = setTimeout(function () { resolvePermission(id, false, false, true); }, PERMISSION_TIMEOUT_MS);
+  pendingPermissions.set(id, {
+    id: id,
+    callback: callback,
+    timer: timer,
+    permission: permission,
+    keys: keys,
+    origin: origin,
+    wcId: safeRead(function () { return wc.getId(); }, 0)
+  });
+  sendToRenderer('perm:request', {
+    id: id,
+    permission: permission,
+    keys: keys,
+    origin: origin,
+    host: originHost(origin),
+    labels: keys.map(permissionLabel)
+  });
+}
+
+function permissionRequestHandler(wc, permission, callback, details) {
+  const info = details || {};
+  const requestingUrl = String(info.requestingUrl || info.securityOrigin || safeRead(function () { return wc.getURL(); }, '') || '');
+  const origin = urlOrigin(requestingUrl);
+  const keys = permissionKeys(permission, info);
+
+  // 앱 셸과 로컬 시작 페이지는 우리 UI 이므로 파일 출처를 신뢰한다.
+  if (wc === shellContents || requestingUrl.indexOf('file://') === 0) {
+    const localOk = PERMISSION_ALWAYS_ALLOWED.indexOf(permission) !== -1 || permission === 'notifications' || permission === 'clipboard-read';
+    try { callback(localOk); } catch (err) { /* ignore */ }
+    return;
+  }
+
+  if (PERMISSION_ALWAYS_ALLOWED.indexOf(permission) !== -1) {
+    try { callback(true); } catch (err) { /* ignore */ }
+    return;
+  }
+
+  const decided = permissionDecision(origin, keys);
+  if (decided !== null) {
+    try { callback(decided); } catch (err) { /* ignore */ }
+    return;
+  }
+
+  askPermission(wc, permission, keys, origin, callback);
+}
+
+function permissionCheckHandler(wc, permission, requestingOrigin) {
+  if (PERMISSION_ALWAYS_ALLOWED.indexOf(permission) !== -1) return true;
+  if (wc === shellContents) return permission === 'notifications' || permission === 'clipboard-read';
+  const origin = urlOrigin(requestingOrigin);
+  if (!origin) return false;
+  return permissionDecision(origin, permissionKeys(permission, null)) === true;
+}
+
+function cancelPermissionsForWebContents(wcId) {
+  Array.from(pendingPermissions.keys()).forEach(function (id) {
+    const req = pendingPermissions.get(id);
+    if (req && req.wcId === wcId) resolvePermission(id, false, false, false);
+  });
+}
+
+function registerPermissions() {
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler(permissionRequestHandler);
+  if (typeof ses.setPermissionCheckHandler === 'function') {
+    ses.setPermissionCheckHandler(permissionCheckHandler);
+  }
+  if (typeof ses.setDevicePermissionHandler === 'function') {
+    ses.setDevicePermissionHandler(function () {
+      // 이 핸들러는 HID·시리얼·USB 장치 선택용이다(카메라·마이크는 media 권한으로 처리).
+      // 장치 단위 허용 UI 는 아직 없으므로 명시적으로 거부한다.
+      return false;
+    });
+  }
+}
+
 /* 웹뷰 탭과 팝업 창 모두에 같은 정책을 건다: Electron 토큰이 없는 Chrome UA,
    팝업/새 탭 라우팅, 컨텍스트 메뉴, 그리고 팝업 안에서 또 열리는 창까지 이어서 적용. */
 function attachWindowPolicy(wc) {
@@ -527,7 +723,12 @@ function attachWindowPolicy(wc) {
   });
   wc.on('did-create-window', function (win) {
     if (win && win.webContents) attachWindowPolicy(win.webContents);
+    if (win) {
+      try { win.setMenuBarVisibility(false); } catch (err) { /* ignore */ }
+    }
   });
+  /* 탭이 닫히면 남아 있던 권한 요청은 즉시 거부한다. */
+  wc.on('destroyed', function () { cancelPermissionsForWebContents(safeRead(function () { return wc.getId(); }, 0)); });
 }
 
 function registerWebviewContents() {
@@ -1057,7 +1258,8 @@ function registerIpc() {
 
   // webview의 preload 속성에 쓸 경로. 샌드박스 프리로드는 __filename을 쓸 수 없어 여기서 넘긴다.
   ipcMain.handle('env:preload-path', function () {
-    return path.join(__dirname, 'preload.js');
+    // Electron 45 의 <webview preload> 는 file: URL 형식을 권장한다.
+    try { return require('url').pathToFileURL(path.join(__dirname, 'preload.js')).href; } catch (err) { return path.join(__dirname, 'preload.js'); }
   });
 
   ipcMain.on('win:min', function () { if (mainWindow) mainWindow.minimize(); });
@@ -1241,6 +1443,38 @@ function registerIpc() {
     return settings;
   });
 
+  /* 사이트 권한: 배너에서 온 응답을 처리하고, 설정 패널에 기억된 목록을 보여준다. */
+  ipcMain.handle('perm:respond', function (event, id, allow, remember) {
+    const ok = resolvePermission(String(id || ''), allow === true, remember === true, false);
+    return { ok: ok };
+  });
+
+  ipcMain.handle('perm:list', function () {
+    const map = sitePermissions();
+    return Object.keys(map).map(function (origin) {
+      const entry = map[origin] || {};
+      return {
+        origin: origin,
+        host: originHost(origin),
+        updatedAt: entry.updatedAt || 0,
+        items: Object.keys(entry)
+          .filter(function (k) { return typeof entry[k] === 'boolean' && PERMISSION_LABELS[k]; })
+          .map(function (k) { return { key: k, label: permissionLabel(k), allow: entry[k] === true }; })
+      };
+    }).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  });
+
+  ipcMain.handle('perm:clear', function (event, origin) {
+    if (origin) {
+      const map = sitePermissions();
+      delete map[String(origin)];
+    } else {
+      settings.sitePermissions = {};
+    }
+    saveSettings();
+    return { ok: true, items: [] };
+  });
+
   ipcMain.handle('settings:pick-background', async function () {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: '배경 이미지 선택',
@@ -1369,11 +1603,11 @@ function registerIpc() {
     if (result.canceled || !result.filePath) return { ok: false, canceled: true };
     const pdfData = await wc.printToPDF({
       landscape: false,
-      printHeader: false,
-      printFooter: false,
+      displayHeaderFooter: false,
       printBackground: true,
       pageSize: 'A4',
-      scaleFactor: 1.58
+      scale: 1.58,
+      preferCSSPageSize: false
     });
     fs.writeFileSync(result.filePath, pdfData);
     return { ok: true, path: result.filePath };
@@ -1454,10 +1688,7 @@ app.whenReady().then(function () {
   loadLockStore();
   const ua = chromeUserAgent();
   if (ua) session.defaultSession.setUserAgent(ua, 'ko-KR');
-  session.defaultSession.setPermissionRequestHandler(function (wc, permission, callback) {
-    const allowed = ['media', 'audio', 'video', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen', 'pointerLock'];
-    callback(allowed.indexOf(permission) !== -1);
-  });
+  registerPermissions();
 
   registerWebviewContents();
   registerDownloads();
