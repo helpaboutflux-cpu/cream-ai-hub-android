@@ -149,13 +149,40 @@ function hostnameMatches(hostname, domain) {
   return hostname === domain || hostname.slice(-1 * (domain.length + 1)) === '.' + domain;
 }
 
+/* Cloudflare 보안 챌린지(Turnstile·managed challenge)는 광고가 아니다.
+   challenges.cloudflare.com 의 위젯과 사이트의 /cdn-cgi/challenge-platform/* 요청을
+   차단하면 로그인이 영원히 끝나지 않으므로 어떤 규칙보다 먼저 예외로 둔다. */
+const ADBLOCK_EXEMPT_HOSTS = [
+  'cloudflare.com',
+  'cloudflarechallenge.com',
+  'cloudflareclient.com'
+];
+
+function isAdblockExempt(hostname, pathname) {
+  if (!hostname) return false;
+  const host = String(hostname).toLowerCase();
+  for (let i = 0; i < ADBLOCK_EXEMPT_HOSTS.length; i++) {
+    if (hostnameMatches(host, ADBLOCK_EXEMPT_HOSTS[i])) return true;
+  }
+  /* 사이트 자기 도메인으로 오는 챌린지 플랫폼(cf-chl, chl_page, turnstile) */
+  const path = String(pathname || '').toLowerCase();
+  if (path.indexOf('/cdn-cgi/') !== -1) return true;
+  if (path.indexOf('/cdn-cgi/challenge-platform') !== -1) return true;
+  return false;
+}
+
 function setupAdblock(targetSession) {
   targetSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, function (details, callback) {
     let blocked = false;
     try {
       const url = details.url;
       if (url.indexOf('http') === 0) {
-        const hostname = new URL(url).hostname;
+        const parsed = new URL(url);
+        const hostname = parsed.hostname;
+        if (isAdblockExempt(hostname, parsed.pathname)) {
+          callback({ cancel: false });
+          return;
+        }
         for (let i = 0; i < AD_DOMAINS.length; i++) {
           if (hostnameMatches(hostname, AD_DOMAINS[i])) {
             blocked = true;
@@ -173,4 +200,4 @@ function setupAdblock(targetSession) {
   });
 }
 
-module.exports = { setupAdblock: setupAdblock, AD_DOMAINS: AD_DOMAINS };
+module.exports = { setupAdblock: setupAdblock, AD_DOMAINS: AD_DOMAINS, isAdblockExempt: isAdblockExempt };

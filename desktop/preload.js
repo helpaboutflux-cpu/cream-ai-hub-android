@@ -95,7 +95,7 @@ const fullBridge = {
     logout: function () { return ipcRenderer.invoke('sync:logout'); },
     setPassSync: function (enabled) { return ipcRenderer.invoke('sync:set-pass-sync', enabled === true); },
     getAuthUrl: function () { return ipcRenderer.invoke('sync:get-auth-url'); },
-    openAuthExternal: function () { return ipcRenderer.invoke('sync:open-auth-external'); },
+    authTabReady: function (wcId) { return ipcRenderer.invoke('sync:auth-tab-ready', wcId); },
     onUpdate: function (cb) { on('sync:updated', cb); },
     onAuthUrl: function (cb) { on('sync:auth-url', cb); }
   },

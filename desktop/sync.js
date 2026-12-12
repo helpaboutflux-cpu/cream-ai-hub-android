@@ -2,8 +2,10 @@
    Creamy Browser for Windows — LK 계정 · Google Drive 동기화 (sync.js)
    ------------------------------------------------------------
    · 인증 브리지 : 127.0.0.1 의 1회성 HTTP 서버(랜덤 포트 · 1회성 state · 5분 제한)를
-                   열고 시스템 브라우저로 desktop-auth.html 을 띄운다. 그 페이지가
-                   LK 세션과 Google Drive 토큰을 POST 하면 저장하고 브리지를 닫는다.
+                   열고 크리미 브라우저 안의 인증 탭에 desktop-auth.html 을 띄운다. 그
+                   페이지가 LK 세션과 Google Drive 토큰을 POST 하면 저장하고 브리지를
+                   닫는다. 외부(시스템) 브라우저로 여는 경로는 두지 않는다 — 로그인은
+                   크리미 브라우저 안에서만 끝난다.
    · Drive       : REST v3 + drive.file 범위. Soft Hub Backup 폴더 안의
                      creamy-browser-sync.json  — 북마크 · 방문기록 병합본
                      soft-hub-snapshot.json    — Lemon Pass 금고(암호문)만 갱신,
@@ -79,10 +81,9 @@ function createSync(opts) {
   var userDataPath = typeof opts.userDataPath === 'function'
     ? opts.userDataPath
     : function () { return opts.userDataPathDir || ''; };
-  var openExternal = opts.openExternal || function () { };
-  // 인증 페이지는 기본적으로 크리미 브라우저 안의 새 탭에서 연다.
-  // openAuthUrl 이 없을 때만 시스템 브라우저로 연다.
-  var openAuthUrl = opts.openAuthUrl || openExternal;
+  // 인증 페이지는 크리미 브라우저 안의 전용 탭에서만 연다.
+  // openAuthUrl 이 없으면 시스템 브라우저로 대신 열지 않고 실패로 알린다.
+  var openAuthUrl = typeof opts.openAuthUrl === 'function' ? opts.openAuthUrl : null;
   var focusWindow = opts.focusWindow || function () { };
   var onUpdate = opts.onUpdate || function () { };
   var authUrl = opts.authUrl || DEFAULT_AUTH_URL;
@@ -93,6 +94,7 @@ function createSync(opts) {
   var authServer = null;
   var authPromise = null;
   var authState = '';
+  var authTarget = '';
   var pendingAuthFinish = null;
 
   var store = {
@@ -203,6 +205,7 @@ function createSync(opts) {
 
   function startAuth() {
     if (authServer) return Promise.reject(gerr('busy', '이미 연결 창이 열려 있습니다.'));
+    if (!openAuthUrl) return Promise.reject(gerr('no-auth-opener', '인증 탭을 열 수 없습니다.'));
     var seq = crypto.randomBytes(16).toString('hex');
     authState = seq;
 
@@ -216,6 +219,7 @@ function createSync(opts) {
         if (pendingAuthFinish === finish) pendingAuthFinish = null;
         if (timer) { clearTimeout(timer); timer = null; }
         closeAuthServer();
+        authTarget = '';
         emit();
         resolve(result);
       }
@@ -299,11 +303,19 @@ function createSync(opts) {
         }
         var sep = authUrl.indexOf('?') >= 0 ? '&' : '?';
         var target = authUrl + sep + 'port=' + port + '&state=' + seq;
+        authTarget = target;
+        var opened = false;
         try {
-          openAuthUrl(target);
+          opened = openAuthUrl(target);
         } catch (e) {
           closeAuthServer();
           finish({ ok: false, error: 'open-failed', detail: String((e && e.message) || e) });
+          return;
+        }
+        if (opened === false) {
+          /* 열어 줄 탭이 없다고 알려 왔으면 브리지를 유지하지 않는다(외부 브라우저로 대체하지 않음). */
+          closeAuthServer();
+          finish({ ok: false, error: 'open-failed' });
           return;
         }
         emit();
@@ -642,9 +654,15 @@ function createSync(opts) {
     var finish = pendingAuthFinish;
     pendingAuthFinish = null;
     closeAuthServer();
+    authTarget = '';
     if (finish) finish({ ok: false, error: 'canceled' });
     emit();
     return { ok: true };
+  }
+
+  /* 진행 중인 인증 탭의 주소(없으면 ''). 인증 탭을 닫았다가 다시 열 때 쓴다. */
+  function pendingAuthTarget() {
+    return authServer ? authTarget : '';
   }
 
   return {
@@ -652,6 +670,7 @@ function createSync(opts) {
     state: stateSnapshot,
     startAuth: startAuth,
     cancelAuth: cancelAuth,
+    pendingAuthTarget: pendingAuthTarget,
     run: run,
     logout: logout,
     setPassSync: setPassSync,
@@ -663,6 +682,7 @@ function createSync(opts) {
 
 module.exports = {
   createSync: createSync,
+  DEFAULT_AUTH_URL: DEFAULT_AUTH_URL,
   FOLDER_NAME: FOLDER_NAME,
   SYNC_NAME: SYNC_NAME,
   SNAP_NAME: SNAP_NAME,

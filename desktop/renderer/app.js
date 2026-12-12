@@ -112,11 +112,16 @@
       favicon: '',
       groupId: opts.groupId || null,
       loading: false,
-      restored: true
+      restored: true,
+      fresh: true,
+      bornAt: Date.now()
     };
     state.tabSeq = state.tabSeq + 1;
     var webview = document.createElement('webview');
     webview.setAttribute('src', tab.url);
+    // 로그인·연동 팝업(window.open)을 사이트가 쓸 수 있게 한다. 실제 허용 여부는
+    // 메인 프로세스의 창 열기 정책(windowOpenHandler)이 URL·크기로 판단한다.
+    try { webview.setAttribute('allowpopups', ''); } catch (err) { /* ignore */ }
     // 프리로드 경로는 부팅 때 메인 프로세스에서 받아 둔다. 아직 없으면 속성 없이 그대로 연다.
     var tabPreload = state.preloadPath || (bridge && bridge.env && bridge.env.preloadPath) || '';
     if (tabPreload) {
@@ -133,9 +138,11 @@
     return tab;
   }
 
-  function closeTab(id) {
+  var TAB_EXIT_MS = 180;
+
+  function closeTab(id, opts) {
     var tab = tabById(id);
-    if (!tab) return;
+    if (!tab || tab.closing) return;
     if (state.authTab.id !== null && state.authTab.id === id) {
       // 사용자가 인증 탭을 닫으면 대기 중인 연결도 취소한다.
       state.authTab.id = null;
@@ -143,16 +150,31 @@
       if (authApi) { try { authApi.cancelAuth(); } catch (err) { /* ignore */ } }
     }
     var index = state.tabs.indexOf(tab);
-    state.tabs.splice(index, 1);
-    if (tab.webview && tab.webview.parentNode) tab.webview.parentNode.removeChild(tab.webview);
-    try { tab.webview.close(); } catch (err) { /* already gone */ }
-    if (state.activeTabId === id) {
-      var next = state.tabs[index] || state.tabs[index - 1] || null;
-      if (next) activateTab(next.id);
-      else { state.activeTabId = null; createTab(START_URL); return; }
+
+    function finish() {
+      var at = state.tabs.indexOf(tab);
+      if (at === -1) return;
+      state.tabs.splice(at, 1);
+      if (tab.webview && tab.webview.parentNode) tab.webview.parentNode.removeChild(tab.webview);
+      try { tab.webview.close(); } catch (err) { /* already gone */ }
+      if (state.activeTabId === id) {
+        var next = state.tabs[at] || state.tabs[at - 1] || null;
+        if (next) activateTab(next.id);
+        else { state.activeTabId = null; createTab(START_URL); return; }
+      }
+      renderTabs();
+      saveSession();
     }
+
+    // 탭을 곧바로 지우지 않고 접어서 사라지는 동안 기다린다(감속 애니메이션).
+    var instant = (opts && opts.instant === true) || typeof window.matchMedia !== 'function' || !!(window.matchMedia('(prefers-reduced-motion: reduce)') || {}).matches;
+    tab.closing = true;
+    if (instant) { finish(); return; }
+    var el = document.querySelector('#tabs .tab[data-id="' + id + '"]');
+    if (el) el.classList.add('closing');
+    if (tab.webview) tab.webview.classList.add('closing');
     renderTabs();
-    saveSession();
+    setTimeout(finish, TAB_EXIT_MS);
   }
 
   function activateTab(id) {
@@ -280,12 +302,13 @@
   }
 
   function saveSession() {
+    var live = state.tabs.filter(function (tab) { return !tab.closing; });
     var data = {
-      tabs: state.tabs.map(function (tab) {
+      tabs: live.map(function (tab) {
         return { url: tab.url, title: tab.title, favicon: tab.favicon, groupId: tab.groupId };
       }),
       groups: state.groups,
-      activeIndex: state.tabs.indexOf(activeTab()),
+      activeIndex: live.indexOf(activeTab()),
       settings: state.settings
     };
     lsSet('session', data);
@@ -397,7 +420,13 @@
 
   function buildTabEl(tab) {
     var el = document.createElement('div');
-    el.className = 'tab' + (tab.id === state.activeTabId ? ' active' : '');
+    // 새로 생긴 탭은 짧은 동안만 들어오는 애니메이션을 단다(다시 그려도 처음 0.4초 안에서만).
+    var entering = tab.bornAt && (Date.now() - tab.bornAt) < 420;
+    el.className = 'tab' + (tab.id === state.activeTabId ? ' active' : '') +
+      (tab.closing ? ' closing' : '') +
+      (entering ? ' tab-enter' : '');
+    el.dataset.id = String(tab.id);
+    tab.fresh = false;
     if (tab.groupId !== null) {
       var group = state.groups.filter(function (g) { return g.id === tab.groupId; })[0];
       if (group) el.style.borderTop = '2px solid ' + group.color;
@@ -780,7 +809,12 @@
 
   function openPanel(name) {
     state.activePanel = name;
-    $('#sidebar').classList.remove('hidden');
+    var sidebar = $('#sidebar');
+    if (sidebar) {
+      sidebar.classList.remove('hidden');
+      // sb-closed 를 떼면 폭·투명도가 부드럽게 돌아온다(display:none 으로 끊지 않는다).
+      sidebar.classList.remove('sb-closed');
+    }
     document.querySelectorAll('.rail-btn').forEach(function (btn) {
       btn.classList.toggle('active', btn.getAttribute('data-panel') === name);
     });
@@ -792,7 +826,8 @@
 
   function closePanel() {
     state.activePanel = null;
-    $('#sidebar').classList.add('hidden');
+    var sidebar = $('#sidebar');
+    if (sidebar) sidebar.classList.add('sb-closed');
     document.querySelectorAll('.rail-btn').forEach(function (btn) {
       btn.classList.remove('active');
     });
@@ -1251,7 +1286,8 @@
       'rate-limit': 'Google 요청이 잠시 제한되었습니다. 잠시 뒤 다시 시도하세요.',
       'folder-create-failed': 'Drive에 백업 폴더를 만들지 못했습니다.',
       'server-error': 'Google 서버가 잠시 응답하지 않습니다.',
-      'open-failed': '브라우저를 열지 못했습니다. 기본 브라우저 설정을 확인해 주세요.',
+      'open-failed': '인증 탭을 열지 못했습니다. 계정 연결을 다시 눌러 주세요.',
+      'no-auth-opener': '인증 탭을 열지 못했습니다. 계정 연결을 다시 눌러 주세요.',
       'bad-state': '연결 요청이 만료되었습니다. 계정 연결을 다시 눌러 주세요.',
       'canceled': '계정 연결을 취소했습니다.',
       'cancel-failed': '계정 연결 요청을 닫지 못했습니다.'
@@ -1296,8 +1332,8 @@
     var api = bridgeGroup('sync', ['startAuth']);
     if (!api) { showToast(BRIDGE_GONE_TEXT); return; }
     var label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = '브라우저에서 연결 중'; }
-    showToast('기본 브라우저에서 계정 연결을 마쳐 주세요.');
+    if (btn) { btn.disabled = true; btn.textContent = '탭 여는 중'; }
+    showToast('크리미 브라우저 안의 인증 탭에서 계정 연결을 마쳐 주세요.');
     api.startAuth().then(function (res) {
       if (btn) { btn.disabled = false; btn.textContent = label; }
       if (res && res.ok) {
@@ -1308,6 +1344,10 @@
         safeRun('연결 후 동기화', function () {
           if (state.sync && state.sync.drive && state.sync.drive.connected) syncRunNow(null, { silent: false });
         });
+      } else if (res && res.error === 'busy' && res.url) {
+        // 이미 열려 있는 인증 탭을 다시 보여 준다.
+        openAuthTab(res.url);
+        showToast('이미 열린 인증 탭에서 계정 연결을 마쳐 주세요.');
       } else {
         if (!res || res.error !== 'busy') closeAuthTab();
         showToast(syncErrorText(res && res.error));
@@ -3039,7 +3079,9 @@
     accountBtn.textContent = 'LK 계정 열기';
     accountBtn.addEventListener('click', function () {
       closeProfileMenu();
-      bridgeCall('shell', 'external', LK_ACCOUNT_URL);
+      // 계정 페이지도 크리미 브라우저 안의 새 탭에서 연다(외부 브라우저를 열지 않는다).
+      var tab = createTab(LK_ACCOUNT_URL, { title: 'LK 계정' });
+      if (!tab) showToast('새 탭을 열지 못했습니다.');
     });
     actions.appendChild(accountBtn);
 
@@ -3060,34 +3102,34 @@
     note.textContent = '세션과 동기화 토큰은 이 PC의 creamy-sync.json에만 저장됩니다.';
     menu.appendChild(note);
 
-    var fallback = document.createElement('button');
-    fallback.className = 'pm-link';
-    fallback.id = 'profileExternalAuth';
-    fallback.textContent = '인증 화면이 열리지 않으면 시스템 브라우저에서 열기';
-    fallback.addEventListener('click', function () {
-      var api = bridgeGroup('sync', ['openAuthExternal']);
-      if (!api) { showToast(BRIDGE_GONE_TEXT); return; }
-      Promise.resolve(api.openAuthExternal()).then(function (res) {
-        if (!res || !res.ok) showToast('다시 로그인을 눌러 인증 주소를 새로 만들어 주세요.');
-        else showToast('시스템 브라우저에서 인증 화면을 열었습니다.');
-      }, function () { showToast(BRIDGE_GONE_TEXT); });
-    });
-    menu.appendChild(fallback);
-
     menu.classList.remove('hidden');
   }
 
   function openAuthTab(url) {
-    if (!url) return;
+    if (!url) return null;
     if (state.authTab.id !== null && tabById(state.authTab.id)) {
       var existing = tabById(state.authTab.id);
       navigateTab(existing, url);
       activateTab(existing.id);
-      return;
+      authTabOpened(existing);
+      return existing;
     }
     state.authTab.returnTabId = state.activeTabId;
     var tab = createTab(url, { title: 'LK 계정 연결' });
     state.authTab.id = tab.id;
+    authTabOpened(tab);
+    return tab;
+  }
+
+  /* 인증 탭이 실제로 열렸음을 메인 프로세스에 알린다(메인이 주소를 다시 보내는 것을 멈춘다). */
+  function authTabOpened(tab) {
+    var api = bridgeGroup('sync', ['authTabReady']);
+    if (!api) return;
+    var wcId = 0;
+    try {
+      if (tab && tab.webview && typeof tab.webview.getWebContentsId === 'function') wcId = tab.webview.getWebContentsId();
+    } catch (err) { wcId = 0; }
+    try { api.authTabReady(wcId); } catch (err) { /* ignore */ }
   }
 
   function closeAuthTab() {
@@ -3106,7 +3148,7 @@
     if (btn) btn.disabled = true;
     state.profileBusy = true;
     refreshProfileButton();
-    showToast('크리미 브라우저 새 탭에서 LK 계정 연결을 마쳐 주세요.');
+    showToast('크리미 브라우저 안의 인증 탭에서 LK 계정 연결을 마쳐 주세요.');
     api.startAuth().then(function (res) {
       state.profileBusy = false;
       if (btn) btn.disabled = false;
@@ -3116,6 +3158,9 @@
         showToast('LK 계정과 Google Drive를 연결했습니다.');
         refreshProfileButton();
         if (state.sync && state.sync.drive && state.sync.drive.connected) syncRunNow(null, { silent: false });
+      } else if (res && res.error === 'busy' && res.url) {
+        openAuthTab(res.url);
+        showToast('이미 열린 인증 탭에서 계정 연결을 마쳐 주세요.');
       } else {
         if (!res || res.error !== 'busy') closeAuthTab();
         showToast(syncErrorText(res && res.error));

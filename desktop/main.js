@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, dialog, webContents, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, session, dialog, webContents, Menu, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -7,12 +7,23 @@ const http = require('http');
 const { execFile, spawn } = require('child_process');
 const { setupAdblock } = require('./adblock');
 const { translateTexts } = require('./translate');
-const { createSync } = require('./sync');
+const { createSync, DEFAULT_AUTH_URL } = require('./sync');
 
 let mainWindow = null;
 let shellContents = null;
 let sync = null;
 let pendingAuthUrl = '';
+/* 인증 탭이 실제로 열렸는지 확인하기 위한 값. 렌더러가 탭을 만들면 wcId 를 알려 준다. */
+let authTabReady = false;
+let authTabWcId = 0;
+let authTabRetryTimer = null;
+let authTabRetryCount = 0;
+/* LK 인증 페이지의 출처. 이 출처만 127.0.0.1 브리지 접근(로컬 네트워크)을 묻지 않고 허용한다. */
+let authPageOrigin = '';
+
+const AUTH_TAB_RETRY_MS = 4000;
+const AUTH_TAB_RETRIES = 2;
+const LOCAL_NETWORK_PERMISSIONS = ['local-network-access', 'private-network-access', 'local-network'];
 
 function userDataPath() {
   return app.getPath('userData');
@@ -461,11 +472,13 @@ function looksLikePopupUrl(url) {
 function shouldOpenPopupWindow(details) {
   if (!details) return false;
   const features = parseWindowFeatures(details.features);
-  if (details.disposition === 'new-window') return true;
   if (features.hasSize || features.wantsPopup) return true;
   if (looksLikePopupUrl(details.url)) return true;
   const name = String(details.frameName || '');
   if (name && name !== '_blank' && name !== '_self' && POPUP_FRAME_NAME.test(name)) return true;
+  /* 크기·이름·로그인 URL 이 없는 새 창 요청(target="_blank" 링크, window.open(url))은
+     Chrome 처럼 새 탭으로 연다. 주소 표시줄 없는 팝업 창으로 띄우면 카드·링크가 열린 뒤
+     돌아올 길이 없어 오히려 막힌 것처럼 보인다. */
   return false;
 }
 
@@ -505,9 +518,33 @@ function windowOpenHandlerFor(wc) {
   };
 }
 
+/* Electron 기본 UA 에는 앱 이름과 Electron 버전이 들어간다("Creamy Browser/1.3.0 ...
+   Chrome/143.0.7499.40 Electron/45.7.0"). Cloudflare Turnstile 같은 봇 검사는 이 토큰과
+   워커(shared/service worker)의 UA 불일치를 보고 챌린지를 실패시키므로, 앱을 시작할 때
+   한 번만 표준 Windows Chrome UA 로 바꾸고 세션·웹뷰·워커가 모두 같은 값을 쓰게 한다. */
+let chromeUaValue = '';
+
+function reduceChromeVersion(ua) {
+  // Chrome 은 UA 에 주 버전만 줄여서 보낸다(143.0.7499.40 → 143.0.0.0).
+  return String(ua || '').replace(/Chrome\/(\d+)\.\d+\.\d+\.\d+/, 'Chrome/$1.0.0.0');
+}
+
+function buildChromeUserAgent() {
+  const raw = safeRead(function () { return app.userAgentFallback; }, '')
+    || safeRead(function () { return session.defaultSession.getUserAgent(); }, '')
+    || '';
+  const stripped = String(raw)
+    .replace(/Electron\/[\d.]+\s*/i, '')
+    .replace(/creamy-browser\/[\d.]+\s*/i, '')
+    .replace(/Creamy Browser\/[\d.]+\s*/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return reduceChromeVersion(stripped);
+}
+
 function chromeUserAgent() {
-  const raw = safeRead(function () { return session.defaultSession.getUserAgent(); }, '') || '';
-  return raw.replace(/Electron\/[\d.]+\s*/i, '').replace(/creamy-browser\/[\d.]+\s*/i, '');
+  if (!chromeUaValue) chromeUaValue = buildChromeUserAgent();
+  return chromeUaValue;
 }
 
 /* ---------- 사이트 권한 (카메라·마이크·위치·알림·클립보드) ---------- */
@@ -571,6 +608,40 @@ function urlOrigin(url) {
 
 function originHost(origin) {
   try { return new URL(String(origin || '')).host || origin; } catch (err) { return String(origin || ''); }
+}
+
+/* LK 인증 페이지(우리 Soft Hub 페이지)가 127.0.0.1 연결 브리지로 세션을 보내려면
+   Chromium 의 로컬 네트워크 접근 권한이 필요하다. 이 출처에 한해 묻지 않고 허용한다.
+   다른 사이트는 지금처럼 배너로 물어본다(로컬 네트워크 스캔 방지). */
+function isAuthBridgeOrigin(origin) {
+  const host = originHost(origin);
+  if (!host || !authPageOrigin) return false;
+  return host === authPageOrigin;
+}
+
+function isAuthBridgePermission(permission) {
+  return LOCAL_NETWORK_PERMISSIONS.indexOf(permission) !== -1;
+}
+
+/* Cloudflare 보안 챌린지(Turnstile)는 iframe 안에서 3자 쿠키(cf_clearance 등)를 쓰기 위해
+   저장소 접근을 요청한다. 이 출처는 묻지 않고 허용해 챌린지가 막히지 않게 한다. */
+const CHALLENGE_STORAGE_PERMISSIONS = ['storage-access', 'top-level-storage-access'];
+const CHALLENGE_HOSTS = ['challenges.cloudflare.com', 'cloudflare.com'];
+
+function hostMatchesDomain(host, domain) {
+  const h = String(host || '').toLowerCase();
+  const d = String(domain || '').toLowerCase();
+  if (!h || !d) return false;
+  return h === d || h.slice(-1 * (d.length + 1)) === '.' + d;
+}
+
+function isChallengeStorageRequest(permission, origin) {
+  if (CHALLENGE_STORAGE_PERMISSIONS.indexOf(permission) === -1) return false;
+  const host = originHost(origin);
+  for (let i = 0; i < CHALLENGE_HOSTS.length; i++) {
+    if (hostMatchesDomain(host, CHALLENGE_HOSTS[i])) return true;
+  }
+  return false;
 }
 
 /* 'media' 는 카메라·마이크를 함께 묶어 오므로 실제 장치 단위로 나눠 저장한다. */
@@ -666,6 +737,18 @@ function permissionRequestHandler(wc, permission, callback, details) {
     return;
   }
 
+  // LK 인증 페이지 → 127.0.0.1 연결 브리지
+  if (isAuthBridgePermission(permission) && isAuthBridgeOrigin(origin)) {
+    try { callback(true); } catch (err) { /* ignore */ }
+    return;
+  }
+
+  // Cloudflare 챌린지 iframe 의 3자 쿠키 접근
+  if (isChallengeStorageRequest(permission, origin)) {
+    try { callback(true); } catch (err) { /* ignore */ }
+    return;
+  }
+
   const decided = permissionDecision(origin, keys);
   if (decided !== null) {
     try { callback(decided); } catch (err) { /* ignore */ }
@@ -678,6 +761,8 @@ function permissionRequestHandler(wc, permission, callback, details) {
 function permissionCheckHandler(wc, permission, requestingOrigin) {
   if (PERMISSION_ALWAYS_ALLOWED.indexOf(permission) !== -1) return true;
   if (wc === shellContents) return permission === 'notifications' || permission === 'clipboard-read';
+  if (isAuthBridgePermission(permission) && isAuthBridgeOrigin(requestingOrigin)) return true;
+  if (isChallengeStorageRequest(permission, requestingOrigin)) return true;
   const origin = urlOrigin(requestingOrigin);
   if (!origin) return false;
   return permissionDecision(origin, permissionKeys(permission, null)) === true;
@@ -752,11 +837,36 @@ function registerWebviewContents() {
 }
 
 function buildContextMenu(wc, params) {
+  try {
+    buildContextMenuItems(wc, params);
+  } catch (err) {
+    /* 메뉴 하나를 만들다 실패해도 오른쪽 클릭 메뉴 자체가 사라지지 않게 최소 메뉴로 대신한다. */
+    try {
+      const items = [];
+      if (params && params.linkURL) {
+        items.push({ label: '새 탭에서 링크 열기', click: function () { sendToRenderer('cb:open-url', { url: params.linkURL }); } });
+        items.push({ type: 'separator' });
+      }
+      items.push({ label: '뒤로', click: function () { wc.goBack(); } });
+      items.push({ label: '앞으로', click: function () { wc.goForward(); } });
+      items.push({ label: '새로고침', click: function () { wc.reload(); } });
+      Menu.buildFromTemplate(items).popup({ window: mainWindow || undefined });
+    } catch (inner) { /* ignore */ }
+  }
+}
+
+function buildContextMenuItems(wc, params) {
   const items = [];
   if (params.linkURL) {
     items.push({
       label: '새 탭에서 링크 열기',
       click: function () { sendToRenderer('cb:open-url', { url: params.linkURL }); }
+    });
+    items.push({
+      label: '링크 주소 복사',
+      click: function () {
+        try { clipboard.writeText(String(params.linkURL)); } catch (err) { /* ignore */ }
+      }
     });
     items.push({ type: 'separator' });
   }
@@ -790,12 +900,12 @@ function buildContextMenu(wc, params) {
     items.push({ type: 'separator' });
     items.push({
       label: '뒤로',
-      enabled: wc.navigationHistory.canGoBack(),
+      enabled: !!(safeRead(function () { return wc.navigationHistory.canGoBack(); }, false)),
       click: function () { wc.goBack(); }
     });
     items.push({
       label: '앞으로',
-      enabled: wc.navigationHistory.canGoForward(),
+      enabled: !!(safeRead(function () { return wc.navigationHistory.canGoForward(); }, false)),
       click: function () { wc.goForward(); }
     });
     items.push({
@@ -804,10 +914,11 @@ function buildContextMenu(wc, params) {
     });
   }
   if (params.editable) {
+    const flags = params.editFlags || {};
     items.push({ type: 'separator' });
-    items.push({ label: '잘라내기', role: 'cut', enabled: params.editFlags.canCut });
-    items.push({ label: '복사', role: 'copy', enabled: params.editFlags.canCopy });
-    items.push({ label: '붙여넣기', role: 'paste', enabled: params.editFlags.canPaste });
+    items.push({ label: '잘라내기', role: 'cut', enabled: flags.canCut !== false });
+    items.push({ label: '복사', role: 'copy', enabled: flags.canCopy !== false });
+    items.push({ label: '붙여넣기', role: 'paste', enabled: flags.canPaste !== false });
     items.push({ label: '모두 선택', role: 'selectAll' });
   } else if (params.selectionText && params.selectionText.length > 0) {
     items.push({ type: 'separator' });
@@ -1348,12 +1459,20 @@ function registerIpc() {
   /* ---------- LK 계정 · Google Drive 동기화 ---------- */
 
   function initSync() {
+    const configuredAuthUrl = process.env.CREAMY_AUTH_URL || DEFAULT_AUTH_URL;
+    authPageOrigin = originHost(urlOrigin(configuredAuthUrl));
     sync = createSync({
       userDataPath: userDataPath,
-      openExternal: function (url) { shell.openExternal(url); },
+      /* 인증 페이지는 오직 크리미 브라우저 안의 전용 탭에서만 연다.
+         시스템 브라우저(shell.openExternal)로 여는 경로는 두지 않는다. */
       openAuthUrl: function (url) {
         pendingAuthUrl = url;
-        sendToRenderer('sync:auth-url', { url: url });
+        authTabReady = false;
+        authTabWcId = 0;
+        authTabRetryCount = 0;
+        sendToRenderer('sync:auth-url', { url: url, inApp: true });
+        scheduleAuthTabRetry();
+        return true;
       },
       focusWindow: function () {
         if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -1363,10 +1482,30 @@ function registerIpc() {
       },
       onUpdate: function (snapshot) { sendToRenderer('sync:updated', snapshot); },
       apiBase: process.env.CREAMY_DRIVE_API_BASE || undefined,
-      authUrl: process.env.CREAMY_AUTH_URL || undefined,
+      authUrl: configuredAuthUrl,
       timeoutMs: process.env.CREAMY_AUTH_TIMEOUT_MS ? Number(process.env.CREAMY_AUTH_TIMEOUT_MS) : undefined
     });
     sync.load();
+  }
+
+  /* 렌더러가 인증 탭을 실제로 만들었는지 확인한다. 화면이 아직 준비되지 않아
+     sync:auth-url 을 놓쳤다면 몇 번 더 보낸다(외부 브라우저로 대신 열지 않는다). */
+  function clearAuthTabRetry() {
+    if (authTabRetryTimer) { clearTimeout(authTabRetryTimer); authTabRetryTimer = null; }
+  }
+
+  function scheduleAuthTabRetry() {
+    clearAuthTabRetry();
+    if (!pendingAuthUrl || authTabReady) return;
+    if (authTabRetryCount > AUTH_TAB_RETRIES) return;
+    authTabRetryTimer = setTimeout(function () {
+      authTabRetryTimer = null;
+      if (!pendingAuthUrl || authTabReady) return;
+      authTabRetryCount = authTabRetryCount + 1;
+      sendToRenderer('sync:auth-url', { url: pendingAuthUrl, inApp: true, retry: authTabRetryCount });
+      scheduleAuthTabRetry();
+    }, AUTH_TAB_RETRY_MS);
+    if (authTabRetryTimer && typeof authTabRetryTimer.unref === 'function') authTabRetryTimer.unref();
   }
 
   ipcMain.handle('sync:get-state', function () {
@@ -1386,27 +1525,39 @@ function registerIpc() {
     try {
       const result = await sync.startAuth();
       pendingAuthUrl = '';
+      clearAuthTabRetry();
       return result;
     } catch (err) {
       const code = (err && err.code) || 'start-failed';
-      if (code !== 'busy') pendingAuthUrl = '';
+      if (code === 'busy') {
+        /* 이미 진행 중인 연결은 같은 탭을 다시 보여 주면 이어진다. */
+        return { ok: false, error: code, url: pendingAuthUrl };
+      }
+      pendingAuthUrl = '';
+      clearAuthTabRetry();
       return { ok: false, error: code };
     }
   });
 
+  /* 렌더러가 인증 탭을 만들었음을 알린다 — 재전송을 멈추고 그 탭을 기억한다. */
+  ipcMain.handle('sync:auth-tab-ready', function (event, wcId) {
+    authTabReady = true;
+    authTabWcId = Number(wcId) || 0;
+    clearAuthTabRetry();
+    return { ok: true };
+  });
+
   ipcMain.handle('sync:cancel-auth', function () {
     if (!sync) return { ok: false, error: 'sync-unavailable' };
+    pendingAuthUrl = '';
+    authTabReady = false;
+    authTabWcId = 0;
+    clearAuthTabRetry();
     return sync.cancelAuth();
   });
 
   ipcMain.handle('sync:get-auth-url', function () {
-    return { url: pendingAuthUrl };
-  });
-
-  ipcMain.handle('sync:open-auth-external', function () {
-    if (!pendingAuthUrl) return { ok: false, error: 'no-auth-url' };
-    shell.openExternal(pendingAuthUrl);
-    return { ok: true, url: pendingAuthUrl };
+    return { url: pendingAuthUrl, inApp: true };
   });
 
   ipcMain.handle('sync:run', function (event, input) {
@@ -1687,7 +1838,11 @@ app.whenReady().then(function () {
   loadSettings();
   loadLockStore();
   const ua = chromeUserAgent();
-  if (ua) session.defaultSession.setUserAgent(ua, 'ko-KR');
+  if (ua) {
+    /* 워커 컨텍스트는 세션 UA 가 아니라 이 값으로 요청을 보낸다 — 챌린지 통과를 위해 함께 맞춘다. */
+    safeRead(function () { app.userAgentFallback = ua; }, null);
+    session.defaultSession.setUserAgent(ua, 'ko-KR');
+  }
   registerPermissions();
 
   registerWebviewContents();
