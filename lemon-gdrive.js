@@ -94,6 +94,9 @@
   };
   var PASS_KEY = 'lemon_pass_vault';
   var PREFIX = /^(lemon_|flux_)/i;
+  /* Web Launcher 는 접두사 없는 키를 쓴다 — 배포한 HTML 원본·통계 설정·삭제 표시.
+     (목록 자체는 flux_unified_projects 라 PREFIX 에 이미 들어간다) */
+  var PREFIX_LAUNCHER = /^launcher_(src_|stats_|deleted_)/i;
   var KEY_MAX = 4 * 1024 * 1024;            /* 항목 하나 4MB 까지 (그 이상은 건너뛴다) */
 
   /* lemon_/flux_ 접두사가 없지만 함께 백업해야 하는 프로젝트 키 */
@@ -1386,7 +1389,7 @@
       k = String(k === null || k === undefined ? '' : k);
       if (!k || seen['#' + k]) return;
       if (SKIP[k] && !passIncluded(k)) return;
-      if (!PREFIX.test(k) && !EXPLICIT_KEYS[k]) return;
+      if (!PREFIX.test(k) && !PREFIX_LAUNCHER.test(k) && !EXPLICIT_KEYS[k]) return;
       seen['#' + k] = 1;
       out.push(k);
     }
@@ -1863,7 +1866,7 @@
     typing: 'Lemon Typing', wallet: 'Lemon Wallet', weather: 'Lemon Weather',
     zip: 'Lemon Zip', kv: '공통 저장소', pass: 'Lemon Pass',
     theme: '테마 설정', anim: '모션 설정', short: '짧은 공유 링크',
-    apk: 'APK 프로젝트', web: '웹런처 사이트', qr: 'Flux QR', pdf: 'Flux PDF',
+    apk: 'APK 프로젝트', web: '웹런처 사이트', launcher: 'Web Launcher', qr: 'Flux QR', pdf: 'Flux PDF',
     focus: 'Flux Focus', voice: 'Flux Voice', secret: 'Flux Secret', frames: 'Flux Frames',
     forms: 'Flux Forms', drop: 'Flux Drop', docs: 'Flux Docs', compress: 'Lemon Compress',
     board: 'Flux Board', money: 'Lemon Money', finance: 'Lemon Finance', news: 'Flux News',
@@ -2117,7 +2120,7 @@
     if (/^lemon_gdrive_/i.test(k)) return false;      /* 이 엔진의 상태·토큰 */
     if (/^lemon_ui_/i.test(k)) return false;          /* 화면 임시 상태 */
     if (SKIP[k]) return false;                         /* 테마·세션·민감 키 */
-    return PREFIX.test(k) || EXPLICIT_KEYS[k] || /^cream_/i.test(k);
+    return PREFIX.test(k) || PREFIX_LAUNCHER.test(k) || EXPLICIT_KEYS[k] || /^cream_/i.test(k);
   }
   function isBackupDb(store) {
     try {
