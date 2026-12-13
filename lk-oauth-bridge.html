@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex,nofollow" />
+<title>LK 계정 로그인 · Stone Arena</title>
+<meta name="theme-color" content="#F7F8FA" />
+<style>
+  :root{
+    --bg:#F7F8FA;--surface:#fff;--line:rgba(15,23,42,.08);--ink:#0F172A;--ink2:#475569;--ink3:#94A3B8;
+    --accent:#2563EB;--good:#0E9F6E;--danger:#E11D48;
+    --font:"Pretendard","Pretendard Variable","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0A101C;--surface:#111A2A;--line:rgba(148,178,225,.16);--ink:#EEF3FB;--ink2:#C3CFE2;--ink3:#7C8CA6}
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);
+    font-family:var(--font);font-weight:500;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;
+    word-break:keep-all;
+  }
+  main{
+    width:100%;max-width:360px;background:var(--surface);border:1px solid var(--line);border-radius:20px;
+    padding:26px 24px 22px;text-align:center;box-shadow:0 26px 60px -40px rgba(15,23,42,.5);
+  }
+  .mark{
+    width:44px;height:44px;margin:0 auto 14px;border-radius:13px;display:grid;place-items:center;
+    background:conic-gradient(from -45deg,#EA4335 0 25%,#FBBC05 0 50%,#34A853 0 75%,#4285F4 0);
+    color:#fff;font-weight:800;font-size:19px;
+  }
+  .mark.is-done{background:rgba(14,159,110,.14);color:var(--good)}
+  .mark.is-bad{background:rgba(225,29,72,.12);color:var(--danger)}
+  h1{margin:0 0 8px;font-size:16px;font-weight:700;letter-spacing:-.03em}
+  p{margin:0;font-size:12.5px;line-height:1.65;color:var(--ink2);font-weight:500}
+  button{
+    margin-top:18px;width:100%;height:42px;border:1px solid var(--line);border-radius:12px;
+    background:var(--bg);color:var(--ink);font:inherit;font-weight:600;font-size:12.5px;cursor:pointer;
+  }
+  button[hidden]{display:none}
+  .dot{display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--accent);vertical-align:1px;animation:pulse 1.1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}
+  @media (prefers-reduced-motion: reduce){.dot{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <div class="mark" id="mark">G</div>
+  <h1 id="title">LK 계정으로 로그인 중</h1>
+  <p id="note"><span class="dot"></span>Google 로그인을 마치면 이 창이 자동으로 닫힙니다.</p>
+  <button id="close" type="button" hidden>창 닫기</button>
+</main>
+<script>
+/*
+ * LK OAuth 콜백 브리지.
+ *
+ * Supabase는 프로젝트에 등록된 Redirect URL로만 로그인 결과를 돌려준다. 이 페이지는 그
+ * 등록된 LK 호스트(github.io)에 있어 어떤 배포 도메인에서 시작한 Google 로그인이든 결과를
+ * 받을 수 있다. 받은 토큰은 아래 순서로만 넘긴다.
+ *   1) 토큰을 연 창(window.opener)이 있어야 한다(팝업 로그인).
+ *   2) 그 창이 스스로 오리진을 알려 주면, 허용 목록(스톤 아레나 배포 도메인)에 있는지 확인한다.
+ *   3) 허용된 오리진에만 postMessage로 토큰을 보내고 창을 닫는다.
+ * 목록에 없는 사이트에는 토큰을 절대 넘기지 않는다.
+ */
+(function () {
+  var ALLOWED_SUFFIX = ['.manus.space', '.pages.dev']
+  var ALLOWED_HOST = ['helpaboutflux-cpu.github.io']
+  var LOCAL = ['localhost', '127.0.0.1', '::1']
+
+  var mark = document.getElementById('mark')
+  var title = document.getElementById('title')
+  var note = document.getElementById('note')
+  var closeBtn = document.getElementById('close')
+
+  function show(kind, heading, text) {
+    mark.className = 'mark' + (kind === 'done' ? ' is-done' : kind === 'bad' ? ' is-bad' : '')
+    mark.textContent = kind === 'done' ? '✓' : kind === 'bad' ? '!' : 'G'
+    title.textContent = heading
+    note.textContent = text
+    closeBtn.hidden = false
+  }
+
+  function allowed(origin) {
+    try {
+      var url = new URL(origin)
+      if (LOCAL.indexOf(url.hostname) >= 0) return true
+      if (url.protocol !== 'https:') return false
+      if (ALLOWED_HOST.indexOf(url.hostname) >= 0) return true
+      for (var i = 0; i < ALLOWED_SUFFIX.length; i++) {
+        var suffix = ALLOWED_SUFFIX[i]
+        if (url.hostname.length > suffix.length && url.hostname.slice(-suffix.length) === suffix) return true
+      }
+      return false
+    } catch (error) {
+      return false
+    }
+  }
+
+  var params = new URLSearchParams((location.hash || '').replace(/^#/, ''))
+  var accessToken = params.get('access_token') || ''
+  var error = params.get('error') || ''
+  var errorText = params.get('error_description') || error
+  // The token never stays in this page's address bar.
+  if (location.hash) window.history.replaceState(null, '', location.pathname + location.search)
+
+  if (!accessToken && !error) {
+    show('bad', '로그인 결과가 없습니다', '스톤 아레나 화면에서 Google 로그인을 다시 눌러 주세요.')
+    return
+  }
+
+  var opener = window.opener
+  if (!opener) {
+    show('bad', '스톤 아레나에서 로그인해 주세요', '이 창은 로그인 결과를 넘겨줄 게임 화면이 없어 그대로 닫아도 됩니다. 게임 화면의 Google 로그인 버튼을 눌러 주세요.')
+    return
+  }
+
+  var delivered = false
+  function deliver(targetOrigin) {
+    if (delivered) return
+    delivered = true
+    var payload = error
+      ? { type: 'lk-oauth', error: error, error_description: errorText }
+      : {
+          type: 'lk-oauth',
+          access_token: accessToken,
+          refresh_token: params.get('refresh_token') || '',
+          expires_in: params.get('expires_in') || '',
+        }
+    try {
+      opener.postMessage(payload, targetOrigin)
+    } catch (failure) {
+      show('bad', '토큰을 전달하지 못했습니다', '스톤 아레나 화면에서 다시 로그인해 주세요.')
+      return
+    }
+    if (error) show('bad', '로그인을 마치지 못했습니다', String(errorText || 'Google 계정 선택이 취소되었습니다.'))
+    else show('done', '로그인 완료', '스톤 아레나로 돌아갑니다. 이 창은 자동으로 닫힙니다.')
+    window.setTimeout(function () {
+      try { window.close() } catch (ignored) { /* the user can close it by hand */ }
+    }, 700)
+  }
+
+  // The game identifies itself first; only then does the token leave this page.
+  window.addEventListener('message', function (event) {
+    if (event.source !== opener) return
+    if (!event.data || event.data.type !== 'lk-oauth-identify') return
+    if (!allowed(event.origin)) {
+      show('bad', '허용되지 않은 사이트입니다', '이 로그인 창을 스톤 아레나가 아닌 다른 곳에서 열었습니다. 창을 닫아 주세요.')
+      return
+    }
+    deliver(event.origin)
+  })
+
+  // Ask the waiting game window to identify itself.
+  try { opener.postMessage({ type: 'lk-oauth-ready' }, '*') } catch (failure) { /* nothing to ask */ }
+  window.setTimeout(function () {
+    if (!delivered) show('bad', '연결을 기다리는 중입니다', '게임 화면이 응답하지 않으면 이 창을 닫고 게임에서 다시 시도해 주세요.')
+  }, 4000)
+
+  closeBtn.addEventListener('click', function () { window.close() })
+})()
+</script>
+</body>
+</html>
