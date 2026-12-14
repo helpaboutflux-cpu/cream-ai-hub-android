@@ -4248,8 +4248,8 @@ void main() {
           <span class="fs-meter"><i data-pass-meter></i></span>
         </button>
 
-        <button class="pod pod-id" data-tab="account">
-          <span class="id-crest" data-account-btn aria-label="LK 계정 로그인">${Ip}</span>
+        <button class="pod pod-id" data-tab="account" aria-label="LK 계정">
+          <span class="id-crest" data-account-btn aria-hidden="true">${Ip}</span>
           <span class="id-copy">
             <b data-player-name>YOU</b>
             <small>FIELD <b data-id-field>1</b><span class="id-suffix"> · CERAMIC</span></small>
