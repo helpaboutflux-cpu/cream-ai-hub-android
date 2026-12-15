@@ -1451,8 +1451,54 @@ if (capture) document.body.classList.add('capture');
 
 document.getElementById('tDur').textContent = fmt(DUR);
 
+/* An inline @font-face can occasionally land in an 'error' state, and then every text
+   draw silently falls back. If that happens, rebuild the broken faces from the same
+   base64 payload (decoded to bytes, so no URL parse or MIME sniffing is involved) and
+   retry a few times before the first frame is drawn. */
+function b64ToBuffer(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+async function ensureFonts() {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const faces = [...document.styleSheets]
+    .flatMap(s => { try { return [...s.cssRules]; } catch (e) { return []; } })
+    .filter(r => r.constructor.name === 'CSSFontFaceRule')
+    .map(r => ({
+      family: r.style.fontFamily.replace(/['"]/g, ''),
+      weight: r.style.fontWeight || 'normal',
+      style: r.style.fontStyle || 'normal',
+      b64: (r.style.src.match(/base64,([A-Za-z0-9+/=]+)/) || [])[1]
+    }))
+    .filter(f => f.b64);
+  if (!faces.length) return;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const broken = [...document.fonts].filter(f => f.status === 'error');
+    if (!broken.length) return;
+    const targets = faces.filter(f => broken.some(b => b.family === f.family));
+    for (const b of broken) { try { document.fonts.delete(b); } catch (e) {} }
+    const fixes = [];
+    for (const f of targets) {
+      try {
+        const ff = new FontFace(f.family, b64ToBuffer(f.b64), {
+          weight: f.weight, style: f.style, display: 'block'
+        });
+        document.fonts.add(ff);
+        fixes.push(ff);
+      } catch (e) {}
+    }
+    await Promise.all(fixes.map(f => f.load().catch(() => {})));
+    await sleep(150);
+  }
+}
+
 async function boot() {
   try {
+    await ensureFonts();
     await Promise.all([
       document.fonts.load('900 100px Inter'),
       document.fonts.load('400 100px Inter'),
