@@ -4786,7 +4786,7 @@ void main() {
         <div class="upgrade-meter"><i style="transform:scaleX(${d.toFixed(3)})"></i></div>
         <p class="upgrade-note">${f}</p>
         <button class="gold-btn upgrade-btn" data-upgrade="${e}" ${s||!l||!u?`disabled`:``}>업그레이드</button>
-      </div>`}upgradeSelected(e){let t=Hf(this.progress.score),n=Of(this.wallet,e,t);if(!n.ok){this.showToast(n.reason??`업그레이드할 수 없습니다`),this.updateUi();return}this.wallet=n.wallet,this.saveWallet(),this.updateUi(),this.renderDetail(),this.blip(`win`),this.showToast(`${Tu(e).name} Lv.${n.level} 업그레이드 완료 · 무게 +5% · 속도 +4% · 탄성 +1.5%`)}productCard(e){let t=this.wallet.tokens<e.price,n=e.icon===`chest`?Pm((e.boxStars??0)>=4?`box-chest-premium.png`:`box-chest.png`):e.icon===`pack`?Pm(e.premium?`stone-cards.png`:`stone-card.png`):e.icon===`stone`?Pm(e.special?`stone-card-gold.png`:`stone-card.png`):``,r=n||Wm(e.icon);return`
+      </div>`}upgradeSelected(e){let t=Hf(this.progress.score),n=Of(this.wallet,e,t);if(!n.ok){this.showToast(n.reason??`업그레이드할 수 없습니다`),this.updateUi();return}this.wallet=n.wallet,this.saveWallet(),this.updateUi(),this.renderDetail(),this.blip(`win`),this.showToast(`${Tu(e).name} Lv.${n.level} 업그레이드 완료 · 무게 +5% · 속도 +4% · 탄성 +1.5%`)}productCard(e){let t=this.wallet.tokens<e.price,n=e.icon===`chest`?Pm((e.boxStars??0)>=4?`box-chest-premium.png`:`box-chest.png`):e.icon===`pack`?Pm(`stone-cards.png`):e.icon===`stone`?Pm(e.special?`stone-card-gold.png`:`stone-card.png`):``,r=n||Wm(e.icon);return`
       <article class="product plate${t?` is-short`:``}">
         <img class="product-icon${n?` is-art`:``}" src="${r}" alt="" onerror='${Km}' />
         <div class="product-info">
