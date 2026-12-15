@@ -1452,9 +1452,9 @@ if (capture) document.body.classList.add('capture');
 document.getElementById('tDur').textContent = fmt(DUR);
 
 /* An inline @font-face can occasionally land in an 'error' state, and then every text
-   draw silently falls back. If that happens, rebuild the broken faces from the same
-   base64 payload (decoded to bytes, so no URL parse or MIME sniffing is involved) and
-   retry a few times before the first frame is drawn. */
+   draw silently falls back. When that happens, rebuild the payload as bytes (no URL
+   parse, no MIME sniffing) in a detached FontFace and retry until a copy loads; only a
+   successfully loaded copy is added to the document, so failures leave no residue. */
 function b64ToBuffer(b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -1464,6 +1464,8 @@ function b64ToBuffer(b64) {
 
 async function ensureFonts() {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const loaded = fam => [...document.fonts].some(f => f.family === fam && f.status === 'loaded');
+  try { await Promise.race([document.fonts.ready, sleep(1500)]); } catch (e) {}
   const faces = [...document.styleSheets]
     .flatMap(s => { try { return [...s.cssRules]; } catch (e) { return []; } })
     .filter(r => r.constructor.name === 'CSSFontFaceRule')
@@ -1474,25 +1476,19 @@ async function ensureFonts() {
       b64: (r.style.src.match(/base64,([A-Za-z0-9+/=]+)/) || [])[1]
     }))
     .filter(f => f.b64);
-  if (!faces.length) return;
 
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const broken = [...document.fonts].filter(f => f.status === 'error');
-    if (!broken.length) return;
-    const targets = faces.filter(f => broken.some(b => b.family === f.family));
-    for (const b of broken) { try { document.fonts.delete(b); } catch (e) {} }
-    const fixes = [];
-    for (const f of targets) {
+  for (const face of faces) {
+    if (loaded(face.family)) continue;
+    for (let attempt = 0; attempt < 8; attempt++) {
       try {
-        const ff = new FontFace(f.family, b64ToBuffer(f.b64), {
-          weight: f.weight, style: f.style, display: 'block'
+        const ff = new FontFace(face.family, b64ToBuffer(face.b64), {
+          weight: face.weight, style: face.style, display: 'block'
         });
+        await ff.load();
         document.fonts.add(ff);
-        fixes.push(ff);
-      } catch (e) {}
+        break;
+      } catch (e) { await sleep(80); }
     }
-    await Promise.all(fixes.map(f => f.load().catch(() => {})));
-    await sleep(150);
   }
 }
 
