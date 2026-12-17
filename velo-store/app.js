@@ -2005,7 +2005,6 @@
   }
 
   function openPortal() {
-    statsHit('velo-portal', 'open');
     try {
       if (state.native && window.VeloStore.openExternalUrl) { window.VeloStore.openExternalUrl(PORTAL_URL); return; }
     } catch (e) { /* fall through to a new tab */ }
