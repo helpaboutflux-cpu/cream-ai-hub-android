@@ -367,6 +367,7 @@
     (rows || []).forEach(function (r) {
       var parts = String(r.site_id || '').split('.');
       if (parts.length < 4 || parts[0] !== 'vs') return;
+      if (parts[1] === 'portal') return;   // the portal's own visits are not app traffic
       var appId = parts[1] === 'store' ? 'velo-store' : parts[2];
       var ev = parts[3];
       if (['view', 'install', 'download', 'open'].indexOf(ev) < 0) return;
@@ -409,7 +410,7 @@
           'Content-Type': 'application/json',
           Prefer: 'return=minimal'
         },
-        body: JSON.stringify([{ site_id: 'vs.app.' + slug + '.' + event, device_type: deviceType(), referrer: 'portal' }]),
+        body: JSON.stringify([{ site_id: 'vs.portal.' + slug + '.' + event, device_type: deviceType(), referrer: 'portal' }]),
         keepalive: true
       }).catch(function () { });
     } catch (e) { /* ignore */ }
