@@ -1,0 +1,2683 @@
+/* Velo Store — editorial storefront for LK Group APKs.
+   Pure white, tonal surfaces, one Velo purple accent. */
+(function () {
+  'use strict';
+
+  var REMOTE_CATALOG = 'https://helpaboutflux-cpu.github.io/cream-ai-hub-android/velo-store/apps.json';
+  var REMOTE_BASE = 'https://helpaboutflux-cpu.github.io/cream-ai-hub-android/velo-store/';
+
+  /* ---- LK ID (soft-hub Supabase) ---------------------------------- */
+  /* The same account every Lemon soft page and app uses: the store only reads and
+     writes one row of `user_sync_data` underneath it (`velostore:devices`). */
+  var SB_URL = 'https://dgqagaiaykmrmmyxqtol.supabase.co';
+  var SB_KEY = 'sb_publishable_RJ0U_IQwByuK-3Sqa9j0uQ_l_7AmZEY';
+  var SYNC_TABLE = 'user_sync_data';
+  var SYNC_ROW_KEY = 'velostore:devices';
+  /* The portal keeps one row of its own: the apps and developer pages the owner
+     edits on the web, which the store merges over the public catalogue. */
+  var PORTAL_ROW_KEY = 'velostore:portal';
+  /* Views and installs land in the shared `launcher_views` table, one row per
+     event, under ids that start with `vs.` — the portal reads the same rows. */
+  var STATS_TABLE = 'launcher_views';
+  var PORTAL_URL = 'https://helpaboutflux-cpu.github.io/cream-ai-hub-android/velo-portal.html';
+  /* Not linked anywhere in the UI: five taps on the store version open it. */
+  var ADMIN_URL = 'https://helpaboutflux-cpu.github.io/cream-ai-hub-android/velo-portal-admin.html';
+  var LK_PAGE = 'https://helpaboutflux-cpu.github.io/cream-ai-hub-android/auth.html';
+  var LK_BRIDGE = 'velo-store-auth.html';
+  var STORE_WEB_PAGE = 'velo-store/index.html';
+  var K_SESSION = 'velostore_session';
+  var K_LEMON = 'lemon_cloud_session';
+  var K_DEVICE = 'velostore_device';
+  var REFRESH_MARGIN = 90000;
+
+  var ICONS = {
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.6V20h13V9.6"/><path d="M9.5 20v-5.6h5V20"/>',
+    person: '<circle cx="12" cy="8.2" r="4"/><path d="M4.5 20.2c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+    code: '<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m13.5 4.5-3 15"/>',
+    grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.7"/>',
+    update: '<path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M18 3.5v4h-4"/><path d="M6 20.5v-4h4"/>',
+    gamepad: '<path d="M8.2 8.6h7.6a4.6 4.6 0 0 1 4.5 3.7l.7 3.4a2.6 2.6 0 0 1-4.6 2.2l-1.2-1.5H9.8l-1.2 1.5a2.6 2.6 0 0 1-4.6-2.2l.7-3.4a4.6 4.6 0 0 1 3.5-3.7z"/><path d="M9.3 11.4v3M7.8 12.9h3"/><circle cx="15.6" cy="12.2" r="0.9" fill="currentColor" stroke="none"/><circle cx="17.6" cy="14.4" r="0.9" fill="currentColor" stroke="none"/>',
+    music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+    tool: '<path d="M4 7h9M18.5 7H20M4 17h1.5M11 17h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8" cy="17" r="2.3"/>',
+    document: '<path d="M6.5 3.5h7l5 5v12h-12z"/><path d="M13.5 3.5v5h5"/><path d="M9.2 13h5.6M9.2 16.5h5.6"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.6 3.8 5.5 3.8 8.5s-1.3 5.9-3.8 8.5c-2.5-2.6-3.8-5.5-3.8-8.5S9.5 6.1 12 3.5z"/>',
+    back: '<path d="M15 5 8 12l7 7"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    download: '<path d="M12 4.5v10.5"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 20h15"/>',
+    launch: '<path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M19 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10"/>',
+    upload: '<path d="M12 16V5"/><path d="m7.5 9 4.5-4.5L16.5 9"/><path d="M4.5 20h15"/>',
+    box: '<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4"/><path d="M12 11v10"/>',
+    shield: '<path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z"/><path d="m8.8 12.2 2.3 2.3 4.2-4.4"/>',
+    refresh: '<path d="M19.5 12a7.5 7.5 0 0 1-13 5.1"/><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.5 3.5v3.6h-3.6"/><path d="M6.5 20.5v-3.6h3.6"/>',
+    phone: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18.6h2"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r="1.05" fill="currentColor" stroke="none"/>',
+    spark: '<path d="M12 3.6 13.6 9 19 10.6 13.6 12.2 12 17.6 10.4 12.2 5 10.6 10.4 9z"/>',
+    chev: '<path d="m9 5 7 7-7 7"/>'
+  };
+
+  var CATS = [
+    { id: 'all', label: '전체', icon: 'grid' },
+    { id: 'updates', label: '업데이트', icon: 'update' },
+    { id: 'games', label: '게임', icon: 'gamepad' },
+    { id: 'media', label: '미디어', icon: 'music' },
+    { id: 'docs', label: '문서', icon: 'document' },
+    { id: 'utility', label: '유틸리티', icon: 'tool' },
+    { id: 'internet', label: '인터넷', icon: 'globe' }
+  ];
+
+  var DEMO_INSTALLED = [
+    { packageName: 'com.velomusic.app', versionName: '2.14.8', versionCode: 53, label: 'VeloMusic' },
+    { packageName: 'com.lkgroup.folio', versionName: '1.0.2', versionCode: 3, label: 'Folio' },
+    { packageName: 'com.cream.browser.debug', versionName: '2.4.2', versionCode: 21, label: 'Creamy Browser' }
+  ];
+
+  var params = new URLSearchParams(location.search);
+  var state = {
+    native: false,
+    demo: params.has('demo'),
+    offline: params.has('offline'),
+    apps: [],
+    byId: new Map(),
+    updatedAt: '',
+    installed: {},
+    demoInstalled: null,
+    canInstall: true,
+    device: null,
+    storeVersion: '1.0.1',
+    storeVersionCode: 2,
+    storeRelease: null,
+    storeInstall: null,
+    tab: 'home',
+    detailId: null,
+    detailOpen: false,
+    category: 'all',
+    query: '',
+    spot: 0,
+    sliding: false,
+    installs: {},
+    lastChecked: null,
+    simTimers: {},
+
+    /* account + cloud sync */
+    auth: { session: null, busy: false, syncing: false, error: '', lastSyncAt: null, pulledAt: null },
+    deviceId: '',
+    sync: { devices: [], installRequests: [], updatedAt: '', loaded: false },
+    /* the owner's portal row, merged over the catalogue when signed in */
+    portal: { value: null, loaded: false, at: '' },
+    /* view / install counts from launcher_views */
+    stats: { rows: [], loaded: false, loading: false, error: '', at: 0 },
+    sheet: { open: false, appId: null, sendingTo: '' },
+    viewStack: [],
+    devName: '',
+    remoteLaunch: null,
+    developers: {}
+  };
+
+  if (params.has('store')) {
+    state.storeVersion = params.get('store') || state.storeVersion;
+    state.storeVersionCode = Number(params.get('storeCode')) || storeCodeFromName(state.storeVersion);
+  }
+
+  var appEl = document.getElementById('app');
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function ic(name) {
+    return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function fmtSize(bytes) {
+    if (!bytes) return '';
+    var mb = bytes / 1000000;
+    return (mb >= 100 ? Math.round(mb) : mb.toFixed(1)) + 'MB';
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return '';
+    var p = String(iso).split('-');
+    if (p.length !== 3) return iso;
+    return p[0] + '. ' + Number(p[1]) + '. ' + Number(p[2]);
+  }
+
+  function versionLabel(app) {
+    if (app.type === 'web') return app.versionName || '웹 앱';
+    return 'v' + app.versionName;
+  }
+
+  function catLabel(id) {
+    var c = CATS.filter(function (x) { return x.id === id; })[0];
+    return c ? c.label : id;
+  }
+
+  function resolveAsset(base, path) {
+    if (!path) return '';
+    if (/^https?:\/\//.test(path)) return path;
+    if (!base) return path;
+    return base.replace(/\/?$/, '/') + path.replace(/^\//, '');
+  }
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2200);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* catalog & installed apps                                            */
+  /* ------------------------------------------------------------------ */
+
+  function applyCatalog(data, base) {
+    state.updatedAt = data.updatedAt || '';
+    state.storeRelease = data.storeRelease || null;
+    state.developers = data.developers || {};
+    state.apps = (data.apps || []).map(function (a) {
+      var copy = Object.assign({}, a);
+      copy._icon = resolveAsset(base, a.icon);
+      copy._shots = (a.screenshots || []).map(function (s) { return resolveAsset(base, s); });
+      return copy;
+    });
+    state.byId = new Map(state.apps.map(function (a) { return [a.id, a]; }));
+  }
+
+  async function fetchRemoteCatalog() {
+    if (state.offline) return null;
+    try {
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, 5000);
+      var res = await fetch(REMOTE_CATALOG + '?t=' + Date.now(), { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        var json = await res.json();
+        if (json && Array.isArray(json.apps) && json.apps.length) return json;
+      }
+    } catch (e) { /* fall through */ }
+    if (state.native) {
+      try {
+        var text = window.VeloStore.fetchText(REMOTE_CATALOG + '?t=' + Date.now());
+        if (text) {
+          var parsed = JSON.parse(text);
+          if (parsed && Array.isArray(parsed.apps) && parsed.apps.length) return parsed;
+        }
+      } catch (e2) { /* fall through */ }
+    }
+    return null;
+  }
+
+  async function loadCatalog(forceRemote) {
+    var remote = await fetchRemoteCatalog();
+    if (remote) {
+      applyCatalog(remote, REMOTE_BASE);
+      return 'remote';
+    }
+    var res = await fetch('data/apps.json', { cache: 'no-store' });
+    var bundled = await res.json();
+    applyCatalog(bundled, '');
+    return 'bundled';
+  }
+
+  function parseInstalled(raw) {
+    var out = {};
+    (raw || []).forEach(function (p) {
+      if (!p || !p.packageName) return;
+      out[p.packageName] = {
+        packageName: p.packageName,
+        versionName: p.versionName || '',
+        versionCode: Number(p.versionCode) || 0,
+        label: p.label || p.packageName
+      };
+    });
+    return out;
+  }
+
+  function refreshInstalled() {
+    if (state.native) {
+      try {
+        state.installed = parseInstalled(JSON.parse(window.VeloStore.getInstalledApps() || '[]'));
+      } catch (e) { state.installed = {}; }
+      try { state.canInstall = !!window.VeloStore.canRequestPackageInstalls(); } catch (e3) { state.canInstall = true; }
+    } else if (state.demo) {
+      state.installed = parseInstalled(state.demoInstalled || DEMO_INSTALLED);
+      state.canInstall = true;
+    } else {
+      state.installed = {};
+      state.canInstall = true;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* LK account                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function readStore(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+  }
+
+  function writeStore(key, value) {
+    try {
+      if (value === null || value === undefined) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) { /* private mode */ }
+  }
+
+  function nativeInfo() {
+    if (!state.native) return {};
+    try { return JSON.parse(window.VeloStore.getDeviceInfo() || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  /** One id per install, made here the first time and then kept. */
+  function deviceId() {
+    if (state.deviceId) return state.deviceId;
+    var id = '';
+    if (state.native) id = String(nativeInfo().deviceId || '');
+    if (!id) {
+      var saved = readStore(K_DEVICE);
+      id = saved && saved.id ? String(saved.id) : '';
+    }
+    if (!id) {
+      id = 'vs-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      writeStore(K_DEVICE, { id: id, at: Date.now() });
+    }
+    state.deviceId = id;
+    return id;
+  }
+
+  function deviceName() {
+    var info = state.device || {};
+    if (info.model) return String(info.model);
+    return state.native ? '이 기기' : '웹 브라우저';
+  }
+
+  function authUser() {
+    var s = state.auth.session;
+    return s && s.user ? s.user : null;
+  }
+
+  function accountName() {
+    var u = authUser();
+    if (!u) return '';
+    var meta = u.user_metadata || {};
+    var keys = ['full_name', 'name', 'display_name', 'nickname'];
+    for (var i = 0; i < keys.length; i++) {
+      var v = meta[keys[i]];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    var mail = String(u.email || '');
+    return mail.indexOf('@') > 0 ? mail.split('@')[0] : mail;
+  }
+
+  function accountEmail() {
+    var u = authUser();
+    return u ? String(u.email || '') : '';
+  }
+
+  function accountInitial() {
+    var n = accountName() || accountEmail();
+    return n ? n.trim().charAt(0).toUpperCase() : '·';
+  }
+
+  function signedIn() { return !!(state.auth.session && state.auth.session.access_token); }
+
+  /* A session is `{access_token, refresh_token, expires_at, user}` — the shape
+     lemon-cloud.js keeps for every LK page, so a browser tab and the app agree. */
+  function saveSession(session) {
+    state.auth.session = session && session.access_token ? session : null;
+    writeStore(K_SESSION, state.auth.session);
+    if (state.native && window.VeloStore) {
+      try {
+        if (!state.auth.session) {
+          if (window.VeloStore.clearAuthSession) window.VeloStore.clearAuthSession();
+        } else if (window.VeloStore.setAuthSession) {
+          window.VeloStore.setAuthSession(JSON.stringify({
+            access_token: state.auth.session.access_token,
+            refresh_token: state.auth.session.refresh_token || '',
+            expires_at: Number(state.auth.session.expires_at) || 0,
+            user_id: authUser() ? String(authUser().id || '') : '',
+            email: accountEmail(),
+            name: accountName(),
+            device_id: deviceId()
+          }));
+        }
+      } catch (e) { /* the background check simply stays off */ }
+    }
+  }
+
+  function loadSession() {
+    var s = readStore(K_SESSION);
+    /* The web build sits on the same origin as auth.html, so the session the LK pages
+       already keep in this browser is the one to use — nothing to log in again. */
+    if (!s || !s.access_token) {
+      var lemon = readStore(K_LEMON);
+      if (lemon && lemon.access_token) {
+        s = { access_token: lemon.access_token, refresh_token: lemon.refresh_token || '',
+              expires_at: Number(lemon.expires_at) || 0, user: lemon.user || null };
+      }
+    }
+    state.auth.session = s && s.access_token ? s : null;
+    return state.auth.session;
+  }
+
+  function tokenIsFresh() {
+    var s = state.auth.session;
+    if (!s || !s.access_token) return false;
+    var exp = Number(s.expires_at) || 0;
+    return !exp || Date.now() < exp - REFRESH_MARGIN;
+  }
+
+  function refreshSession() {
+    var s = state.auth.session;
+    if (!s || !s.refresh_token) return Promise.reject(new Error('no-refresh-token'));
+    return fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: s.refresh_token })
+    }).then(function (res) {
+      if (!res.ok) throw new Error('refresh-' + res.status);
+      return res.json();
+    }).then(function (d) {
+      var next = {
+        access_token: d.access_token,
+        refresh_token: d.refresh_token || s.refresh_token,
+        expires_at: d.expires_in ? Date.now() + d.expires_in * 1000 : 0,
+        user: d.user || s.user
+      };
+      saveSession(next);
+      return next;
+    });
+  }
+
+  /** A fresh access token, or a rejection that means 'sign in again'. */
+  async function accessToken() {
+    if (!signedIn()) throw new Error('login-required');
+    if (tokenIsFresh()) return state.auth.session.access_token;
+    try {
+      var refreshed = await refreshSession();
+      return refreshed.access_token;
+    } catch (e) {
+      saveSession(null);
+      throw new Error('login-expired');
+    }
+  }
+
+  async function sbRest(path, options) {
+    var token = await accessToken();
+    var opts = options || {};
+    var headers = Object.assign({
+      apikey: SB_KEY,
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json'
+    }, opts.headers || {});
+    var res = await fetch(SB_URL + '/rest/v1/' + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      cache: 'no-store'
+    });
+    if (res.status === 401 || res.status === 403) {
+      saveSession(null);
+      throw new Error('login-expired');
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  function sbGetRow() {
+    return sbRest(SYNC_TABLE + '?select=value,updated_at&key=eq.' +encodeURIComponent(SYNC_ROW_KEY));
+  }
+
+  async function sbPutRow(value) {
+    var user = authUser() || {};
+    var row = {
+      user_id: String(user.id || ''),
+      key: SYNC_ROW_KEY,
+      value: value,
+      updated_at: new Date().toISOString()
+    };
+    try {
+      await sbRest(SYNC_TABLE + '?on_conflict=user_id,key', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: [row]
+      });
+      return;
+    } catch (e) {
+      /* No unique pair on the table, or a policy that only allows updates:
+         change the row we know is there, and insert when it is not. */
+      var filter = '?user_id=eq.' + encodeURIComponent(row.user_id) +
+        '&key=eq.' + encodeURIComponent(SYNC_ROW_KEY);
+      var patched = await sbRest(SYNC_TABLE + filter, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: { value: value, updated_at: row.updated_at }
+      }).catch(function () { return undefined; });
+      if (patched === undefined) throw e;
+      if (Array.isArray(patched) && patched.length) return;
+      await sbRest(SYNC_TABLE, {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: [row]
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* view · install counts (the shared launcher_views table)             */
+  /* ------------------------------------------------------------------ */
+
+  function deviceType() {
+    var w = Math.min(window.innerWidth || 0, (window.screen && window.screen.width) || 0);
+    if (w && w < 600) return 'mobile';
+    if (w && w < 1024) return 'tablet';
+    return 'desktop';
+  }
+
+  /* One row per event, sent and forgotten: a count never blocks the screen. */
+  function statsHit(appId, event) {
+    if (state.offline) return;
+    var slug = String(appId || '').replace(/[^a-z0-9-]/gi, '');
+    if (!slug) return;
+    var siteId = 'vs.app.' + slug + '.' + String(event || 'view');
+    try {
+      fetch(SB_URL + '/rest/v1/' + STATS_TABLE, {
+        method: 'POST',
+        headers: {
+          apikey: SB_KEY,
+          Authorization: 'Bearer ' + SB_KEY,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify([{ site_id: siteId, device_type: deviceType(), referrer: state.native ? 'app' : 'web' }]),
+        keepalive: true
+      }).catch(function () { /* ignore */ });
+    } catch (e) { /* ignore */ }
+  }
+
+  async function fetchStats() {
+    if (state.stats.loading) return;
+    state.stats.loading = true;
+    try {
+      var res = await fetch(SB_URL + '/rest/v1/' + STATS_TABLE +
+        '?select=site_id,device_type,created_at&site_id=like.vs.*&order=created_at.desc&limit=5000',
+        { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var rows = await res.json();
+      state.stats.rows = Array.isArray(rows) ? rows : [];
+      state.stats.error = '';
+    } catch (e) {
+      state.stats.rows = [];
+      state.stats.error = '기록을 불러오지 못했어요';
+    }
+    state.stats.loading = false;
+    state.stats.loaded = true;
+    state.stats.at = Date.now();
+  }
+
+  function dayKey(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function statsSummary() {
+    var out = {
+      views: 0, installs: 0, downloads: 0, opens: 0, todayViews: 0, todayInstalls: 0,
+      apps: {}, devices: { mobile: 0, tablet: 0, desktop: 0 }, days: []
+    };
+    var now = new Date();
+    var labels = ['일', '월', '화', '수', '목', '금', '토'];
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      out.days.push({ key: dayKey(d), label: labels[d.getDay()], views: 0, installs: 0 });
+    }
+    var byDay = {};
+    out.days.forEach(function (d) { byDay[d.key] = d; });
+    var todayKey = out.days[out.days.length - 1].key;
+
+    state.stats.rows.forEach(function (r) {
+      var parts = String(r.site_id || '').split('.');
+      if (parts.length < 4 || parts[0] !== 'vs') return;
+      var appId = parts[1] === 'store' ? 'velo-store' : parts[2];
+      var ev = parts[3];
+      var bucket = out.apps[appId] || (out.apps[appId] = { views: 0, installs: 0, downloads: 0, opens: 0, todayViews: 0, todayInstalls: 0 });
+      var key = dayKey(new Date(r.created_at));
+      var day = byDay[key];
+      var today = key === todayKey;
+      if (ev === 'view') {
+        out.views++; bucket.views++;
+        if (day) day.views++;
+        if (today) { out.todayViews++; bucket.todayViews++; }
+      } else if (ev === 'install') {
+        out.installs++; bucket.installs++;
+        if (day) day.installs++;
+        if (today) { out.todayInstalls++; bucket.todayInstalls++; }
+      } else if (ev === 'download') {
+        out.downloads++; bucket.downloads++;
+      } else if (ev === 'open') {
+        out.opens++; bucket.opens++;
+      } else {
+        return;
+      }
+      var dt = String(r.device_type || '');
+      if (out.devices[dt] !== undefined) out.devices[dt]++;
+    });
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* the portal's row: edited apps and developer pages                   */
+  /* ------------------------------------------------------------------ */
+
+  function portalAsset(path) {
+    if (!path) return '';
+    return /^https?:\/\//i.test(path) ? path : resolveAsset(REMOTE_BASE, path);
+  }
+
+  /* A portal app with no icon of its own still gets a square, not a broken image. */
+  function portalIconFallback(name) {
+    var ch = String(name || 'V').replace(/[<>&"']/g, '').trim().charAt(0) || 'V';
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#f2ecfe"/>' +
+      '<text x="32" y="43" font-family="sans-serif" font-size="30" font-weight="700" fill="#5b21b6" text-anchor="middle">' + ch + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+
+  function mergePortalApp(baseApp, r) {
+    var merged = Object.assign({}, baseApp);
+    ['name', 'developer', 'packageName', 'versionName', 'tagline', 'description', 'whatsNew', 'category', 'apkUrl'].forEach(function (k) {
+      if (typeof r[k] === 'string' && r[k]) merged[k] = r[k];
+    });
+    if (Number(r.versionCode)) merged.versionCode = Number(r.versionCode);
+    if (Number(r.sizeBytes)) merged.sizeBytes = Number(r.sizeBytes);
+    if (typeof r.featured === 'boolean') merged.featured = r.featured;
+    merged.type = r.type === 'web' ? 'web' : 'apk';
+    merged._icon = portalAsset(r.icon) || portalAsset(baseApp.icon) || portalIconFallback(r.name || baseApp.name);
+    merged._shots = (Array.isArray(r.screenshots) && r.screenshots.length
+      ? r.screenshots : (baseApp.screenshots || [])).map(portalAsset);
+    if (r.updatedAt) merged.updatedAt = r.updatedAt;
+    merged._portal = true;
+    return merged;
+  }
+
+  /* Published rows in the owner's portal row win over the public catalogue,
+     hidden ones drop out, and new ones join the store. */
+  function applyPortalRegistry() {
+    var reg = state.portal.value;
+    if (!reg || !Array.isArray(reg.apps)) return;
+    var edited = {};
+    reg.apps.forEach(function (r) { if (r && r.id) edited[r.id] = r; });
+    var next = [];
+    state.apps.forEach(function (a) {
+      var r = edited[a.id];
+      if (r && r.status === 'hidden') return;
+      next.push(r && r.status === 'published' ? mergePortalApp(a, r) : a);
+    });
+    reg.apps.forEach(function (r) {
+      if (!r || !r.id || r.status !== 'published') return;
+      if (state.apps.some(function (a) { return a.id === r.id; })) return;
+      var fresh = mergePortalApp({ id: r.id, type: r.type === 'web' ? 'web' : 'apk' }, r);
+      if (fresh.name && (fresh.apkUrl || fresh.type === 'web')) next.push(fresh);
+    });
+    state.apps = next;
+    state.byId = new Map(state.apps.map(function (a) { return [a.id, a]; }));
+    if (reg.developers && typeof reg.developers === 'object') {
+      state.developers = Object.assign({}, state.developers, reg.developers);
+    }
+  }
+
+  async function pullPortalRegistry() {
+    if (!signedIn()) return;
+    try {
+      var row = await sbRest(SYNC_TABLE + '?select=value,updated_at&key=eq.' + encodeURIComponent(PORTAL_ROW_KEY));
+      var first = Array.isArray(row) ? row[0] : row;
+      state.portal.value = first && first.value && typeof first.value === 'object' ? first.value : null;
+      state.portal.at = (first && first.updated_at) || '';
+    } catch (e) { /* the catalogue alone is still a working store */ }
+    state.portal.loaded = true;
+    applyPortalRegistry();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* the shared row                                                      */
+  /* ------------------------------------------------------------------ */
+
+  function myDeviceEntry() {
+    var info = state.device || {};
+    var apps = state.apps.filter(function (a) {
+      return a.type !== 'web' && state.installed[a.packageName];
+    }).map(function (a) {
+      var inst = state.installed[a.packageName];
+      return {
+        appId: a.id,
+        packageName: a.packageName,
+        name: a.name,
+        versionName: inst.versionName || '',
+        versionCode: Number(inst.versionCode) || 0
+      };
+    });
+    return {
+      deviceId: deviceId(),
+      name: deviceName(),
+      model: String(info.model || ''),
+      manufacturer: String(info.manufacturer || ''),
+      os: String(info.android || ''),
+      sdk: Number(info.sdk) || 0,
+      storeVersion: state.storeVersion,
+      storeVersionCode: Number(state.storeVersionCode) || 0,
+      apps: apps,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  function normaliseRow(raw) {
+    var value = raw && typeof raw === 'object' ? raw : {};
+    var devices = Array.isArray(value.devices) ? value.devices.filter(function (d) { return d && d.deviceId; }) : [];
+    var requests = Array.isArray(value.installRequests) ? value.installRequests.filter(function (r) { return r && r.id; }) : [];
+    return { value: value, devices: devices, installRequests: requests };
+  }
+
+  function otherDevices() {
+    var mine = deviceId();
+    return state.sync.devices.filter(function (d) { return d.deviceId !== mine; });
+  }
+
+  function pendingRequests() {
+    var mine = deviceId();
+    return state.sync.installRequests.filter(function (r) {
+      return r && r.targetDeviceId === mine && r.status === 'pending';
+    });
+  }
+
+  function requestsSentByMe() {
+    var mine = deviceId();
+    return state.sync.installRequests.filter(function (r) { return r && r.fromDeviceId === mine; });
+  }
+
+  function applySyncRow(row) {
+    var parsed = normaliseRow(row && row.value ? row.value : null);
+    state.sync.devices = parsed.devices;
+    state.sync.installRequests = parsed.installRequests;
+    state.sync.updatedAt = (row && row.updated_at) || '';
+    state.sync.loaded = true;
+    if (!state.auth.pulledAt) state.auth.pulledAt = Date.now();
+  }
+
+  /** Read the row, put this device's entry in it, keep every other device and request. */
+  async function syncDevices(options) {
+    var opts = options || {};
+    if (!signedIn()) return { ok: false, reason: 'signed-out' };
+    if (state.auth.syncing && !opts.force) return { ok: false, reason: 'busy' };
+    state.auth.syncing = true;
+    state.auth.error = '';
+    paintAccount();
+    try {
+      var row = await sbGetRow();
+      applySyncRow(Array.isArray(row) ? row[0] : row);
+      var devices = state.sync.devices.slice();
+      var mine = myDeviceEntry();
+      /* A browser tab is not a device: only the app puts itself in the list. */
+      var idx = -1;
+      if (state.native) {
+        for (var i = 0; i < devices.length; i++) if (devices[i].deviceId === mine.deviceId) idx = i;
+        if (idx >= 0) devices[idx] = Object.assign({}, devices[idx], mine);
+        else devices.push(mine);
+      }
+
+      var now = Date.now();
+      var requests = state.sync.installRequests.filter(function (r) {
+        if (r.status !== 'pending' && r.status !== 'sent') {
+          var at = Date.parse(r.completedAt || r.createdAt || '') || 0;
+          if (at && now - at > 7 * 86400000) return false;
+        }
+        return true;
+      }).slice(-40);
+
+      var next = {
+        v: 1,
+        service: 'velostore',
+        updatedAt: new Date().toISOString(),
+        devices: devices,
+        installRequests: requests
+      };
+      if (opts.push !== false) await sbPutRow(next);
+      state.sync.devices = devices;
+      state.sync.installRequests = requests;
+      state.sync.value = next;
+      state.auth.lastSyncAt = Date.now();
+      state.auth.syncing = false;
+      paintAccount();
+      return { ok: true };
+    } catch (e) {
+      state.auth.syncing = false;
+      state.auth.error = e && e.message === 'login-expired'
+        ? '로그인이 만료되었습니다. 다시 로그인해 주세요.'
+        : (e && e.message === 'login-required' ? '' : '동기화하지 못했어요. 잠시 뒤 다시 시도합니다.');
+      paintAccount();
+      return { ok: false, error: state.auth.error };
+    }
+  }
+
+  /** Applies a changed row from the server (a request the other phone sent). */
+  async function pullSync() {
+    if (!signedIn()) return;
+    try {
+      var row = await sbGetRow();
+      applySyncRow(Array.isArray(row) ? row[0] : row);
+      paintAccount();
+      if (state.tab !== 'dev') renderTab(false);
+    } catch (e) { /* stays with what it has */ }
+  }
+
+  function timeAgo(iso) {
+    var t = Date.parse(iso || '');
+    if (!t) return '';
+    var diff = Date.now() - t;
+    if (diff < 60000) return '방금';
+    if (diff < 3600000) return Math.round(diff / 60000) + '분 전';
+    if (diff < 86400000) return Math.round(diff / 3600000) + '시간 전';
+    if (diff < 7 * 86400000) return Math.round(diff / 86400000) + '일 전';
+    var d = new Date(t);
+    return (d.getMonth() + 1) + '. ' + d.getDate() + '.';
+  }
+
+  function storeCodeFromName(name) {
+    /* 1.0.0 → 1, 1.0.1 → 2, 1.0.2 → 3: the fallback for an older shell that does
+       not report its own versionCode in getDeviceInfo(). */
+    var p = String(name || '').split('.').map(Number);
+    if (p.length >= 3 && !isNaN(p[2])) return p[2] + 1;
+    return 1;
+  }
+
+  function loadDevice() {
+    state.storeInstall = null;
+    if (state.native) {
+      try {
+        var info = JSON.parse(window.VeloStore.getDeviceInfo() || '{}');
+        state.device = info;
+        state.storeVersion = info.versionName || state.storeVersion;
+        state.storeVersionCode = Number(info.versionCode) || storeCodeFromName(state.storeVersion);
+      } catch (e) { state.device = null; }
+    } else if (state.demo) {
+      state.device = { model: 'Galaxy S26', android: 'Android 16', sdk: 36, versionName: state.storeVersion, versionCode: state.storeVersionCode };
+    } else {
+      state.device = null;
+    }
+  }
+
+  function storeUpdateAvailable() {
+    var rel = state.storeRelease;
+    if (!rel) return false;
+    var rc = Number(rel.versionCode) || 0;
+    if (rc && rc > (Number(state.storeVersionCode) || 0)) return true;
+    return cmpVersion(rel.versionName, state.storeVersion) > 0;
+  }
+
+  function cmpVersion(a, b) {
+    var pa = String(a || '').split('.').map(Number);
+    var pb = String(b || '').split('.').map(Number);
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = pa[i] || 0, y = pb[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function appStatus(app) {
+    if (app.type === 'web') return 'open';
+    var inst = state.installed[app.packageName];
+    if (!inst) return 'install';
+    var aCode = Number(app.versionCode) || 0;
+    var iCode = Number(inst.versionCode) || 0;
+    if (aCode > iCode) return 'update';
+    if (aCode === iCode && cmpVersion(app.versionName, inst.versionName) > 0) return 'update';
+    return 'open';
+  }
+
+  function updatableApps() {
+    return state.apps.filter(function (a) { return appStatus(a) === 'update'; });
+  }
+
+  function installedStoreApps() {
+    return state.apps.filter(function (a) {
+      return a.type === 'apk' && state.installed[a.packageName] && appStatus(a) !== 'update';
+    });
+  }
+
+  function featuredApps() {
+    var f = state.apps.filter(function (a) { return a.featured; });
+    return f.length ? f : state.apps.slice(0, 3);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* shell                                                               */
+  /* ------------------------------------------------------------------ */
+
+  appEl.innerHTML =
+    '<header id="topbar" class="topbar">' +
+      '<div class="tb-brand"><img class="tb-mark" src="icons/velo-store.png" alt="">' +
+        '<span class="tb-word">Velo Store</span></div>' +
+      '<div class="tb-actions">' +
+        '<button class="icon-btn" data-action="bell" aria-label="업데이트 알림">' + ic('bell') +
+          '<span class="dot-badge hidden" id="bellBadge">0</span></button>' +
+        '<button class="icon-btn filled" id="profileBtn" data-action="profile" aria-label="내 앱">' + ic('person') + '</button>' +
+      '</div>' +
+    '</header>' +
+    '<div id="main"></div>' +
+    '<nav id="nav" class="dock" aria-label="하단 메뉴">' +
+      '<button class="dock-tab" data-tab="home"><span class="dock-ico">' + ic('home') + '</span><span>홈</span></button>' +
+      '<button class="dock-tab" data-tab="search"><span class="dock-ico">' + ic('search') + '</span><span>검색</span></button>' +
+      '<button class="dock-tab" data-tab="me"><span class="dock-ico">' + ic('person') + '</span><span>나</span></button>' +
+      '<button class="dock-tab" data-tab="dev"><span class="dock-ico">' + ic('code') + '</span><span>개발자 포털</span></button>' +
+    '</nav>' +
+    '<section id="detail" class="detail" aria-hidden="true"></section>' +
+    '<div id="sheetHost" class="sheet-host"></div>';
+
+  var mainEl = document.getElementById('main');
+  var navEl = document.getElementById('nav');
+  var detailEl = document.getElementById('detail');
+  var topbarEl = document.getElementById('topbar');
+
+  function updateNav() {
+    navEl.classList.toggle('hidden', !!state.detailOpen);
+    topbarEl.classList.toggle('hidden', !!state.detailOpen);
+    Array.prototype.forEach.call(navEl.querySelectorAll('.dock-tab'), function (btn) {
+      btn.classList.toggle('on', btn.getAttribute('data-tab') === state.tab);
+    });
+    var bell = document.getElementById('bellBadge');
+    if (bell) {
+      var n = updatableApps().length + pendingRequests().length;
+      bell.textContent = n > 9 ? '9+' : String(n);
+      bell.classList.toggle('hidden', !n);
+    }
+  }
+
+  function applyStatusBar() {
+    /* The store is light everywhere, so the status/nav icons stay dark. */
+    if (!state.native || !window.VeloStore.setStatusBarStyle) return;
+    try { window.VeloStore.setStatusBarStyle(true); } catch (e) { /* ignore */ }
+  }
+
+
+  /* Who makes the apps in this catalogue, straight from the catalogue itself. */
+  function developerLine() {
+    var devs = [];
+    state.apps.forEach(function (a) {
+      if (a.developer && devs.indexOf(a.developer) === -1) devs.push(a.developer);
+    });
+    if (!devs.length) return '우리';
+    if (devs.length === 1) return devs[0] + '의';
+    var last = devs[devs.length - 1];
+    var head = devs.slice(0, -1).join(', ');
+    var code = last.charCodeAt(last.length - 1);
+    var hasJong = code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 !== 0;
+    return head + (hasJong ? '과 ' : '와 ') + last + '의';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* chips                                                               */
+  /* ------------------------------------------------------------------ */
+
+  function chipsHTML(context) {
+    var updates = updatableApps().length;
+    var active = state.category;
+    return '<div class="chips" role="tablist" aria-label="카테고리">' +
+      CATS.map(function (c) {
+        var isActive = c.id === active;
+        var count = (c.id === 'updates' && updates > 0)
+          ? '<span class="chip-count">' + (updates > 9 ? '9+' : updates) + '</span>' : '';
+        return '<button class="chip' + (isActive ? ' on' : '') + '" data-chip="' + c.id +
+          '" data-chip-context="' + context + '">' + ic(c.icon) + '<span>' + c.label + '</span>' + count + '</button>';
+      }).join('') +
+    '</div>';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* hero spotlight                                                      */
+  /* ------------------------------------------------------------------ */
+
+  function heroCta(app) {
+    var ins = state.installs[app.id];
+    var status = appStatus(app);
+    if (ins && ins.state === 'downloading') {
+      return '<button class="hero-cta brand" data-action="noop">' + ins.percent + '%</button>';
+    }
+    if (ins && (ins.state === 'installing' || ins.state === 'done')) {
+      return '<button class="hero-cta brand" data-action="noop">설치 중</button>';
+    }
+    if (ins && ins.state === 'permission') {
+      return '<button class="hero-cta brand" data-action="permAllow">권한 허용</button>';
+    }
+    if (status === 'update') {
+      return '<button class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
+        ic('download') + '업데이트</button>';
+    }
+    if (status === 'open') {
+      return '<button class="hero-cta" data-action="open" data-app="' + esc(app.id) + '">' +
+        ic('launch') + '열기</button>';
+    }
+    return '<button class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
+      ic('download') + '설치</button>';
+  }
+
+  function heroCardHTML(app, total) {
+    var status = appStatus(app);
+    var flag = status === 'update' ? '업데이트' : (status === 'open' ? '설치됨' : '새 앱');
+    return '<div class="hero-inner" id="heroInner">' +
+      '<div class="hero-top">' +
+        '<span class="glass-badge">이번 주 스포트라이트</span>' +
+        '<div class="dots">' + Array.from({ length: total }).map(function (_, i) {
+          return '<button class="dot' + (i === state.spot ? ' on' : '') + '" data-action="spot" data-idx="' + i +
+            '" aria-label="' + (i + 1) + '번째 앱"></button>';
+        }).join('') + '</div>' +
+      '</div>' +
+      '<div class="hero-main">' +
+        '<img class="hero-icon" src="' + esc(app._icon) + '" alt="" draggable="false">' +
+        '<div class="hero-text"><h2 class="hero-title">' + esc(app.name) + '</h2>' +
+          '<p class="hero-line">' + esc(app.tagline || app.description || '') + '</p></div>' +
+      '</div>' +
+      '<div class="hero-foot">' +
+        '<div class="tags">' +
+          '<span class="tag">' + esc(versionLabel(app)) + '</span>' +
+          (app.sizeBytes ? '<span class="tag">' + fmtSize(app.sizeBytes) + '</span>' : '') +
+          '<span class="tag accent">' + esc(catLabel(app.category)) + '</span>' +
+        '</div>' + heroCta(app) +
+      '</div>' +
+    '</div>';
+  }
+
+  function heroHTML() {
+    var feats = featuredApps();
+    if (!feats.length) return '';
+    if (state.spot >= feats.length) state.spot = 0;
+    var app = feats[state.spot];
+    return '<section class="hero" data-app="' + esc(app.id) + '" aria-label="스포트라이트">' +
+      '<span class="hero-glow g1"></span><span class="hero-glow g2"></span><span class="hero-glow g3"></span>' +
+      '<span class="hero-ring"></span><span class="hero-ring two"></span>' +
+      heroCardHTML(app, feats.length) +
+    '</section>';
+  }
+
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  /* Direction-aware spotlight slide (water flow: soft start, long settle). */
+  function slideSpot(idx, dir) {
+    var feats = featuredApps();
+    var n = feats.length;
+    if (!n) return;
+    idx = ((idx % n) + n) % n;
+    if (state.sliding) return;
+    var hero = document.querySelector('.hero');
+    var inner = document.getElementById('heroInner');
+    if (!hero || !inner) { renderTab(false); return; }
+    if (dir === undefined || dir === null || dir === 0) {
+      if (idx === state.spot) return;
+      dir = (idx > state.spot) ? 1 : -1;
+    }
+    if (reducedMotion()) {
+      state.spot = idx;
+      hero.setAttribute('data-app', feats[idx].id);
+      inner.outerHTML = heroCardHTML(feats[idx], n);
+      return;
+    }
+    state.sliding = true;
+    inner.__slideAnim = false;
+    var width = hero.clientWidth || 340;
+    inner.style.transition = 'transform .2s cubic-bezier(.4,0,.6,1), opacity .16s ease';
+    inner.style.transform = 'translate3d(' + (-dir * width * 0.9) + 'px,0,0)';
+    inner.style.opacity = '0';
+    setTimeout(function () {
+      state.spot = idx;
+      hero.setAttribute('data-app', feats[idx].id);
+      var cur = document.getElementById('heroInner');
+      if (!cur) { state.sliding = false; return; }
+      cur.outerHTML = heroCardHTML(feats[idx], n);
+      var fresh = document.getElementById('heroInner');
+      fresh.style.transition = 'none';
+      fresh.style.transform = 'translate3d(' + (dir * width * 0.9) + 'px,0,0)';
+      fresh.style.opacity = '0';
+      void fresh.offsetWidth;
+      fresh.__slideAnim = true;
+      fresh.style.transition = 'transform .58s cubic-bezier(0.22, 1, 0.36, 1), opacity .32s cubic-bezier(0.22, 1, 0.36, 1)';
+      fresh.style.transform = 'translate3d(0,0,0)';
+      fresh.style.opacity = '1';
+      state.sliding = false;
+      setTimeout(function () {
+        var f = document.getElementById('heroInner');
+        if (f && f.__slideAnim) {
+          f.__slideAnim = false;
+          f.style.transition = '';
+          f.style.transform = '';
+          f.style.opacity = '';
+        }
+      }, 600);
+    }, 190);
+  }
+
+  function swapSpot(idx) {
+    slideSpot(idx);
+  }
+
+  /* Flick/swipe the spotlight card left or right (touch, pen and mouse drag). */
+  function bindHeroSwipe() {
+    var hero = mainEl.querySelector('.hero');
+    if (!hero || hero.__swipeBound) return;
+    hero.__swipeBound = true;
+    var drag = null;
+
+    function inner() { return document.getElementById('heroInner'); }
+
+    function springBack() {
+      var el = inner();
+      if (!el) return;
+      el.__slideAnim = true;
+      el.style.transition = 'transform .56s cubic-bezier(0.22, 1, 0.36, 1), opacity .3s cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transform = 'translate3d(0,0,0)';
+      el.style.opacity = '1';
+      setTimeout(function () {
+        var f = inner();
+        if (f && f.__slideAnim) {
+          f.__slideAnim = false;
+          f.style.transition = '';
+          f.style.transform = '';
+          f.style.opacity = '';
+        }
+      }, 580);
+    }
+
+    hero.addEventListener('pointerdown', function (e) {
+      if (state.sliding) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      if (featuredApps().length < 2) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, active: false, t0: performance.now(), width: hero.clientWidth || 340 };
+      try { hero.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    });
+
+    hero.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var dx = e.clientX - drag.x;
+      var dy = e.clientY - drag.y;
+      if (!drag.active) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        if (Math.abs(dy) > Math.abs(dx) * 1.05) { drag = null; return; }
+        drag.active = true;
+        hero.classList.add('dragging');
+        var el0 = inner();
+        if (el0) { el0.__slideAnim = false; el0.style.transition = 'none'; }
+      }
+      drag.dx = dx;
+      var el = inner();
+      if (el) {
+        var damp = dx * (1 - Math.min(0.22, Math.abs(dx) / (drag.width * 5)));
+        el.style.transform = 'translate3d(' + damp.toFixed(2) + 'px,0,0)';
+        el.style.opacity = String(Math.max(0.52, 1 - Math.abs(dx) / (drag.width * 1.7)));
+      }
+    });
+
+    function finish(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag;
+      drag = null;
+      try { hero.releasePointerCapture(d.id); } catch (err) { /* ignore */ }
+      if (!d.active) return;
+      hero.classList.remove('dragging');
+      var dt = Math.max(1, performance.now() - d.t0);
+      var v = d.dx / dt;
+      var threshold = Math.min(66, d.width * 0.16);
+      var dir = 0;
+      if (d.dx < -threshold || (v < -0.45 && d.dx < -12)) dir = 1;
+      else if (d.dx > threshold || (v > 0.45 && d.dx > 12)) dir = -1;
+      if (dir !== 0) {
+        hero.__suppressClick = true;
+        setTimeout(function () { hero.__suppressClick = false; }, 420);
+        slideSpot(state.spot + dir, dir);
+      } else {
+        springBack();
+      }
+    }
+
+    hero.addEventListener('pointerup', finish);
+    hero.addEventListener('pointercancel', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag;
+      drag = null;
+      if (d.active) { hero.classList.remove('dragging'); springBack(); }
+    });
+
+    hero.addEventListener('click', function (e) {
+      if (hero.__suppressClick) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+    hero.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* home                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function cardHTML(app) {
+    var st = appStatus(app);
+    var flag = '';
+    if (app.new) flag = '<span class="card-flag">NEW</span>';
+    else if (st === 'update') flag = '<span class="card-flag">업데이트</span>';
+    var act = rowActionInfo(app);
+    return '<div class="card" role="button" tabindex="0" data-app="' + esc(app.id) + '">' +
+      '<div class="card-top"><img class="card-icon" src="' + esc(app._icon) + '" alt="" loading="lazy">' + flag + '</div>' +
+      '<div class="card-name">' + esc(app.name) + '</div>' +
+      '<div class="card-line">' + esc(app.tagline || '') + '</div>' +
+      '<div class="card-foot">' +
+        '<span class="card-ver">' + esc(versionLabel(app)) + '</span>' +
+        '<button class="pill ' + act.cls + ' sm" data-action="rowPrimary" data-app="' + esc(app.id) + '" ' +
+          'data-row-action="' + esc(app.id) + '">' + act.label + '</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function rowActionInfo(app) {
+    if (app.type === 'web') return { label: '열기', cls: 'soft' };
+    var ins = state.installs[app.id];
+    if (ins && ins.state === 'downloading') return { label: ins.percent + '%', cls: 'busy' };
+    if (ins && (ins.state === 'installing' || ins.state === 'done')) return { label: '설치 중', cls: 'busy' };
+    if (ins && ins.state === 'permission') return { label: '권한 필요', cls: 'busy' };
+    var st = appStatus(app);
+    if (st === 'update') return { label: '업데이트', cls: 'soft' };
+    if (st === 'open') return { label: '열기', cls: 'plain' };
+    return { label: '설치', cls: 'soft' };
+  }
+
+  function rowHTML(app) {
+    var st = appStatus(app);
+    var inst = state.installed[app.packageName];
+    var sub;
+    if (app.type === 'web') {
+      sub = esc(app.developer) + ' · 웹 앱';
+    } else if (st === 'update') {
+      sub = 'v' + esc(inst.versionName) + ' <span class="accent">→ v' + esc(app.versionName) + '</span>';
+    } else if (st === 'open') {
+      sub = 'v' + esc(app.versionName) + ' · 설치됨 · ' + (app.sizeBytes ? fmtSize(app.sizeBytes) : catLabel(app.category));
+    } else {
+      sub = (app.sizeBytes ? fmtSize(app.sizeBytes) + ' · ' : '') + catLabel(app.category) + ' · ' + esc(app.developer);
+    }
+    var act = rowActionInfo(app);
+    return '<div class="row" role="button" tabindex="0" data-app="' + esc(app.id) + '">' +
+      '<img class="row-icon" src="' + esc(app._icon) + '" alt="" loading="lazy">' +
+      '<div class="row-main"><div class="row-name">' + esc(app.name) + '</div><div class="row-sub">' + sub + '</div></div>' +
+      '<button class="pill ' + act.cls + '" data-action="rowPrimary" data-app="' + esc(app.id) + '" ' +
+        'data-row-action="' + esc(app.id) + '">' + act.label + '</button>' +
+    '</div>';
+  }
+
+  function sectionHTML(id, title, body, more, moreAction) {
+    return '<section class="sec" id="sec-' + id + '">' +
+      '<div class="sec-head"><h2 class="sec-title">' + title + '</h2>' +
+        (more ? '<button class="sec-more' + (moreAction ? ' accent' : '') + '"' +
+          (moreAction ? ' data-action="' + moreAction + '"' : '') + '>' + more + '</button>' : '') +
+      '</div>' + body + '</section>';
+  }
+
+  function updateBannerHTML() {
+    var ups = updatableApps();
+    if (!ups.length) return '';
+    var head = ups.length === 1 ? ups[0].name : ups.slice(0, 2).map(function (a) { return a.name; }).join(', ') + (ups.length > 2 ? ' 외 ' + (ups.length - 2) + '개' : '');
+    return '<div class="update-banner">' +
+      '<span class="ub-ic">' + ic('update') + '</span>' +
+      '<div class="ub-main"><div class="ub-title">업데이트 ' + ups.length + '개 준비됨</div>' +
+        '<div class="ub-sub">' + esc(head) + '</div></div>' +
+      '<button class="pill brand sm" data-action="updateAll">모두 업데이트</button>' +
+    '</div>';
+  }
+
+  function homeBodyHTML() {
+    if (state.category !== 'all') {
+      var list = state.category === 'updates'
+        ? updatableApps()
+        : state.apps.filter(function (a) { return a.category === state.category; });
+      if (!list.length) {
+        return '<div class="empty"><div class="empty-art">' + ic('grid') + '</div>' +
+          '<h3>아직 앱이 없어요</h3><p>이 카테고리의 앱은 준비되면 여기에 표시돼요.</p></div>';
+      }
+      return '<div class="result-head">' + esc(catLabel(state.category)) + ' · ' + list.length + '개</div>' +
+        '<div class="rows">' + list.map(rowHTML).join('') + '</div>';
+    }
+    return (updatableApps().length ? updateBannerHTML() : '') +
+      sectionHTML('all', '모든 앱',
+        '<div class="grid">' + state.apps.map(cardHTML).join('') + '</div>',
+        state.apps.length + '개') +
+      '<p class="me-note">Velo Store ' + esc(state.storeVersion) + ' · LK Group</p>';
+  }
+
+  function renderHome() {
+    return '<div class="page">' +
+      '<header class="mast"><h1>오늘의 앱</h1>' +
+        '<p>' + developerLine() + ' APK 앱 ' + state.apps.length + '개를 한곳에서</p></header>' +
+      '<div id="homeRequests">' + requestsSectionHTML(true) + '</div>' +
+      heroHTML() +
+      chipsHTML('home') +
+      '<div id="homeBody">' + homeBodyHTML() + '</div>' +
+    '</div>';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* search                                                              */
+  /* ------------------------------------------------------------------ */
+
+  function searchResultsHTML() {
+    var q = state.query.trim().toLowerCase();
+    var list = state.apps.filter(function (a) {
+      if (state.category === 'updates') {
+        if (appStatus(a) !== 'update') return false;
+      } else if (state.category !== 'all') {
+        if (a.category !== state.category) return false;
+      }
+      if (!q) return true;
+      var hay = [a.name, a.developer, catLabel(a.category), a.tagline || '', a.description || ''].join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    var head;
+    if (q) head = '‘' + esc(state.query.trim()) + '’ 검색 결과 ' + list.length + '개';
+    else if (state.category === 'updates') head = '업데이트 가능한 앱 · ' + list.length + '개';
+    else if (state.category !== 'all') head = esc(catLabel(state.category)) + ' · ' + list.length + '개';
+    else head = '전체 앱 · ' + list.length + '개';
+    if (!list.length) {
+      return '<div class="empty"><div class="empty-art">' + ic('search') + '</div>' +
+        '<h3>' + (q ? '검색 결과가 없어요' : '앱이 없어요') + '</h3>' +
+        '<p>' + (q ? '다른 이름이나 카테고리로 찾아보세요.' : '이 카테고리의 앱은 아직 없어요.') + '</p></div>';
+    }
+    return '<div class="result-head">' + head + '</div><div class="rows">' + list.map(rowHTML).join('') + '</div>';
+  }
+
+  function renderSearch() {
+    return '<div class="page">' +
+      '<header class="mast"><h1>검색</h1></header>' +
+      '<div class="search-field">' + ic('search') +
+        '<input id="searchInput" type="search" placeholder="앱 이름, 카테고리로 찾기" autocomplete="off" ' +
+          'enterkeyhint="search" aria-label="앱 검색" value="' + esc(state.query) + '">' +
+        '<button class="search-clear' + (state.query ? '' : ' hidden') + '" id="searchClear" aria-label="검색어 지우기">' +
+          ic('close') + '</button>' +
+      '</div>' +
+      chipsHTML('search') +
+      '<div id="searchResults">' + searchResultsHTML() + '</div>' +
+    '</div>';
+  }
+
+  function bindSearch() {
+    var input = document.getElementById('searchInput');
+    var clear = document.getElementById('searchClear');
+    if (!input) return;
+    input.addEventListener('input', function () {
+      state.query = input.value;
+      if (clear) clear.classList.toggle('hidden', !state.query);
+      var box = document.getElementById('searchResults');
+      if (box) box.innerHTML = searchResultsHTML();
+    });
+    if (clear) clear.addEventListener('click', function () {
+      state.query = '';
+      input.value = '';
+      clear.classList.add('hidden');
+      var box = document.getElementById('searchResults');
+      if (box) box.innerHTML = searchResultsHTML();
+      input.focus();
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* me                                                                  */
+  /* ------------------------------------------------------------------ */
+
+  function settingRow(iconName, title, value, valueClass, actionHTML) {
+    return '<div class="panel-row">' +
+      '<span class="panel-ic">' + ic(iconName) + '</span>' +
+      '<div class="panel-main"><div class="panel-title">' + title + '</div>' +
+        '<div class="panel-sub ' + (valueClass || '') + '">' + value + '</div></div>' +
+      (actionHTML || '') +
+    '</div>';
+  }
+
+  function storeCardHTML() {
+    var rel = state.storeRelease;
+    var ins = state.storeInstall;
+    var hasUpdate = storeUpdateAvailable();
+    var curLabel = 'v' + state.storeVersion + (state.storeVersionCode ? ' (' + state.storeVersionCode + ')' : '');
+    var actionHTML = '';
+    var statusHTML = '';
+    if (ins && ins.state === 'downloading') {
+      actionHTML = '<button class="pill brand sm busy" data-action="noop">' + ins.percent + '%</button>';
+      statusHTML = '<div class="store-progress"><span class="store-progress-fill" style="width:' + ins.percent + '%"></span></div>' +
+        '<div class="store-status">v' + esc(rel ? rel.versionName : '') + ' 내려받는 중 ' + ins.percent + '%</div>';
+    } else if (ins && (ins.state === 'installing' || ins.state === 'done')) {
+      actionHTML = '<button class="pill brand sm busy" data-action="noop">설치 중</button>';
+      statusHTML = '<div class="store-status accent">설치 화면 여는 중…</div>';
+    } else if (ins && ins.state === 'permission') {
+      actionHTML = '<button class="pill brand sm" data-action="permAllow">권한 허용</button>';
+      statusHTML = '<div class="store-status warn">알 수 없는 앱 설치를 허용해 주세요</div>';
+    } else if (ins && ins.state === 'error') {
+      actionHTML = '<button class="pill brand sm" data-action="storeUpdate">다시 시도</button>';
+      statusHTML = '<div class="store-status error">' + esc(ins.error || '업데이트에 실패했어요.') + '</div>';
+    } else if (hasUpdate && rel) {
+      actionHTML = '<button class="pill brand sm store-update-btn" data-action="storeUpdate">새 버전 v' + esc(rel.versionName) + ' 업데이트</button>';
+      statusHTML = '<div class="store-status warn">새 버전 v' + esc(rel.versionName) + ' 준비됨' + (rel.sizeBytes ? ' · ' + fmtSize(rel.sizeBytes) : '') + '</div>';
+    } else if (rel) {
+      actionHTML = '<button class="pill plain sm" data-action="checkUpdate">업데이트 확인</button>';
+      statusHTML = '<div class="store-status ok"><span class="store-ok">' + ic('shield') + '</span><span>최신 버전 (v' + esc(rel.versionName) + ')</span></div>';
+    } else {
+      actionHTML = '<button class="pill plain sm" data-action="checkUpdate">업데이트 확인</button>';
+    }
+    return sectionHTML('store', '스토어 정보',
+      '<div class="store-card' + (hasUpdate ? ' has-update' : '') + '">' +
+        '<img class="store-icon" src="icons/velo-store.png" alt="" draggable="false">' +
+        '<div class="store-main"><div class="store-name">Velo Store</div>' +
+          '<div class="store-sub" data-action="storeSecret">현재 ' + esc(curLabel) + '</div></div>' +
+        actionHTML +
+      '</div>' + statusHTML +
+      (hasUpdate && rel && rel.releaseNotes ? '<p class="store-notes">' + esc(rel.releaseNotes) + '</p>' : ''));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* account card · other devices · install requests                     */
+  /* ------------------------------------------------------------------ */
+
+  function signInUrl() {
+    return LK_PAGE + '?next=' + encodeURIComponent(LK_BRIDGE);
+  }
+
+  function login() {
+    if (state.native && window.VeloStore && window.VeloStore.openAuthPage) {
+      try {
+        window.VeloStore.openAuthPage(signInUrl());
+        showToast('브라우저에서 LK 로그인을 마치면 앱으로 돌아옵니다');
+      } catch (e) {
+        showToast('로그인 화면을 열지 못했어요');
+      }
+      return;
+    }
+    /* Web: the LK pages and this store share an origin, so the session they save is
+       the one this page reads as soon as it comes back into focus. */
+    try {
+      window.open(LK_PAGE, '_blank', 'noopener');
+      showToast('로그인을 마치고 이 화면으로 돌아오면 자동으로 연결돼요');
+    } catch (e) {
+      window.location.href = LK_PAGE;
+    }
+  }
+
+  function logout() {
+    var s = state.auth.session;
+    if (s && s.access_token) {
+      fetch(SB_URL + '/auth/v1/logout', {
+        method: 'POST',
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }
+      }).catch(function () { /* the device stops using it either way */ });
+      if (!state.native) {
+        try { localStorage.removeItem(K_LEMON); } catch (e) { /* ignore */ }
+      }
+    }
+    saveSession(null);
+    state.sync = { devices: [], installRequests: [], updatedAt: '', loaded: false };
+    state.auth.lastSyncAt = null;
+    state.auth.pulledAt = null;
+    showToast('로그아웃했어요');
+    renderTab(false);
+  }
+
+  /** Adopts the tokens the browser handed back through `velostore://auth`. */
+  async function adoptSession(payload) {
+    if (!payload || !payload.access_token) {
+      showToast('로그인 응답에 세션이 없어요. 다시 시도해 주세요.');
+      return;
+    }
+    var user = payload.user || null;
+    if (!user) {
+      try {
+        var res = await fetch(SB_URL + '/auth/v1/user', {
+          headers: { apikey: SB_KEY, Authorization: 'Bearer ' + payload.access_token, Accept: 'application/json' }
+        });
+        if (res.ok) user = await res.json();
+      } catch (e) { /* the account name falls back to the address */ }
+    }
+    saveSession({
+      access_token: payload.access_token,
+      refresh_token: payload.refresh_token || '',
+      expires_at: Number(payload.expires_at) || (Date.now() + 3600 * 1000),
+      user: user
+    });
+    state.tab = 'me';
+    renderTab();
+    var out = await syncDevices({ push: true });
+    if (out.ok) {
+      showToast(accountName() + ' 계정으로 로그인했어요');
+      renderTab(false);
+    }
+  }
+
+  function accountCardHTML() {
+    if (!signedIn()) {
+      return '<div class="lk-card out" id="accountCard">' +
+        '<div class="lk-card-top">' +
+          '<span class="lk-avatar ghost">' + ic('person') + '</span>' +
+          '<div class="lk-who"><div class="lk-name">LK 계정으로 로그인</div>' +
+            '<div class="lk-mail">다른 기기의 앱과 설치 요청을 한 계정으로 모아요</div></div>' +
+        '</div>' +
+        '<button class="lk-login" data-action="login">LK 계정으로 로그인</button>' +
+      '</div>';
+    }
+    var devices = otherDevices().length;
+    var status = state.auth.syncing
+      ? '이 기기를 동기화하는 중…'
+      : state.auth.error
+        ? state.auth.error
+        : '이 기기 동기화됨' + (state.auth.lastSyncAt || state.auth.pulledAt ? ' · ' + timeAgo(new Date(state.auth.lastSyncAt || state.auth.pulledAt).toISOString()) : '');
+    return '<div class="lk-card' + (state.auth.error ? ' has-error' : '') + '" id="accountCard">' +
+      '<div class="lk-card-top">' +
+        '<span class="lk-avatar">' + esc(accountInitial()) + '</span>' +
+        '<div class="lk-who"><div class="lk-name">' + esc(accountName()) + '</div>' +
+          '<div class="lk-mail">' + esc(accountEmail()) + '</div></div>' +
+        '<button class="pill plain sm" data-action="logout">로그아웃</button>' +
+      '</div>' +
+      '<div class="lk-foot">' +
+        '<span class="lk-state' + (state.auth.error ? ' warn' : ' ok') + '">' +
+          (state.auth.syncing ? '<span class="lk-spin"></span>' : ic('shield')) + '<span>' + esc(status) + '</span></span>' +
+        '<span class="lk-devices">' +
+          '<span class="lk-chip">' + ic('phone') + '이 기기 ' + esc(deviceName()) + '</span>' +
+          '<span class="lk-chip accent">다른 기기 ' + devices + '대</span>' +
+        '</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function deviceAppRow(dev, entry) {
+    var app = state.byId.get(entry.appId) || null;
+    var known = app ? appStatus(app) : 'install';
+    var label, cls;
+    if (!app) { label = '없는 앱'; cls = 'plain'; }
+    else if (known === 'open') { label = '최신'; cls = 'plain'; }
+    else if (known === 'update') { label = '업데이트'; cls = 'soft'; }
+    else { label = '설치'; cls = 'brand'; }
+    var icon = app ? app._icon : 'icons/velo-store.png';
+    var name = app ? app.name : (entry.name || entry.packageName);
+    var ver = entry.versionName ? 'v' + entry.versionName : '';
+    return '<div class="devapp' + (app ? '' : ' muted') + '" role="button" tabindex="0" ' +
+      (app ? 'data-app="' + esc(app.id) + '"' : '') + '>' +
+      '<img class="devapp-ic" src="' + esc(icon) + '" alt="" loading="lazy">' +
+      '<span class="devapp-main"><span class="devapp-name">' + esc(name) + '</span>' +
+        '<span class="devapp-ver">' + esc(ver) + '</span></span>' +
+      (app ? '<button class="pill ' + cls + ' sm" data-action="devAppGo" data-app="' + esc(app.id) + '">' + label + '</button>' : '') +
+    '</div>';
+  }
+
+  function deviceCardHTML(dev) {
+    var apps = Array.isArray(dev.apps) ? dev.apps : [];
+    var stamp = timeAgo(dev.updatedAt);
+    return '<div class="devcard">' +
+      '<div class="devcard-head">' +
+        '<span class="devcard-ic">' + ic('phone') + '</span>' +
+        '<div class="devcard-main"><div class="devcard-name">' + esc(dev.name || '기기') + '</div>' +
+          '<div class="devcard-sub">' + esc(dev.os || '') + (stamp ? ' · 마지막 동기화 ' + esc(stamp) : '') + '</div></div>' +
+        '<span class="devcard-count">' + apps.length + '개</span>' +
+      '</div>' +
+      (apps.length
+        ? '<div class="devcard-apps">' + apps.map(function (e) { return deviceAppRow(dev, e); }).join('') + '</div>'
+        : '<p class="devcard-empty">이 기기에는 아직 Velo 앱이 설치되어 있지 않아요.</p>') +
+    '</div>';
+  }
+
+  function devicesSectionHTML() {
+    if (!signedIn()) {
+      return '<section class="sec" id="sec-devices">' +
+        '<div class="sec-head"><h2 class="sec-title">다른 기기의 앱</h2></div>' +
+        '<div class="dev-empty"><span class="dev-empty-art">' + ic('phone') + '</span>' +
+          '<h3>로그인하면 기기가 연결돼요</h3>' +
+          '<p>같은 LK 계정으로 로그인한 기기의 앱과 버전이 여기에 모입니다.</p></div>' +
+      '</section>';
+    }
+    var others = otherDevices();
+    var body;
+    if (!others.length) {
+      body = '<div class="dev-empty"><span class="dev-empty-art">' + ic('phone') + '</span>' +
+        '<h3>다른 기기에서 Velo Store에 로그인하면 여기에 표시됩니다</h3>' +
+        '<p>이 기기는 동기화를 마쳤어요 · ' + esc(timeAgo(new Date(state.auth.lastSyncAt || state.auth.pulledAt || Date.now()).toISOString())) + ' 기준</p></div>';
+    } else {
+      body = '<div class="devcards">' + others.map(deviceCardHTML).join('') + '</div>';
+    }
+    return '<section class="sec" id="sec-devices">' +
+      '<div class="sec-head"><h2 class="sec-title">다른 기기의 앱</h2>' +
+        '<button class="sec-more' + (state.auth.syncing ? '' : ' accent') + '" data-action="syncNow">' +
+          (state.auth.syncing ? '동기화 중' : '동기화') + '</button></div>' +
+      body +
+    '</section>';
+  }
+
+  function requestCardHTML(req) {
+    var app = state.byId.get(req.appId) || null;
+    var icon = app ? app._icon : 'icons/velo-store.png';
+    var name = app ? app.name : (req.appName || '앱');
+    return '<div class="reqcard" data-req="' + esc(req.id) + '">' +
+      '<img class="reqcard-ic" src="' + esc(icon) + '" alt="">' +
+      '<div class="reqcard-main">' +
+        '<div class="reqcard-title">' + esc(req.fromDeviceName || '다른 기기') + '에서 보낸 설치 요청</div>' +
+        '<div class="reqcard-sub">' + esc(name) + (req.versionName ? ' ' + esc(req.versionName) : '') + ' · ' + esc(timeAgo(req.createdAt)) + '</div>' +
+      '</div>' +
+      '<button class="pill brand sm" data-action="doRequest" data-req="' + esc(req.id) + '">설치</button>' +
+      '<button class="reqcard-x" data-action="dropRequest" data-req="' + esc(req.id) + '" aria-label="요청 닫기">' + ic('close') + '</button>' +
+    '</div>';
+  }
+
+  function requestsSectionHTML(compact) {
+    var list = pendingRequests();
+    if (!list.length) return '';
+    return '<section class="sec reqsec' + (compact ? ' compact' : '') + '" id="sec-requests">' +
+      '<div class="sec-head"><h2 class="sec-title">설치 요청<span class="count">' + list.length + '</span></h2></div>' +
+      '<div class="reqlist">' + list.map(requestCardHTML).join('') + '</div>' +
+    '</section>';
+  }
+
+  /** Repaints the live account bits in place, without throwing the tab away. */
+  function paintAccount() {
+    var btn = document.getElementById('profileBtn');
+    if (btn) {
+      btn.innerHTML = signedIn()
+        ? '<span class="avatar">' + esc(accountInitial()) + '</span>'
+        : ic('person');
+      btn.classList.toggle('signed', signedIn());
+      btn.setAttribute('aria-label', signedIn() ? accountName() + ' 계정' : '내 앱');
+    }
+    var card = document.getElementById('accountCard');
+    if (card) card.outerHTML = accountCardHTML();
+    var box = document.getElementById('devicesBox');
+    if (box) box.innerHTML = devicesSectionHTML();
+    var req = document.getElementById('requestsBox');
+    if (req) req.innerHTML = requestsSectionHTML(false);
+    var hreq = document.getElementById('homeRequests');
+    if (hreq) hreq.innerHTML = requestsSectionHTML(true);
+    updateBell();
+  }
+
+  function updateBell() {
+    var bell = document.getElementById('bellBadge');
+    if (!bell) return;
+    var n = updatableApps().length + pendingRequests().length;
+    bell.textContent = n > 9 ? '9+' : String(n);
+    bell.classList.toggle('hidden', !n);
+  }
+
+  /* ---- installing from another device ------------------------------- */
+
+  function openSheet(appId) {
+    var app = state.byId.get(appId);
+    if (!app) return;
+    if (!signedIn()) {
+      showToast('먼저 LK 계정으로 로그인해 주세요');
+      state.tab = 'me';
+      renderTab();
+      return;
+    }
+    if (!otherDevices().length) {
+      showToast('다른 기기에서 Velo Store에 로그인하면 보낼 수 있어요');
+      return;
+    }
+    state.sheet.open = true;
+    state.sheet.appId = appId;
+    state.sheet.sendingTo = '';
+    renderSheet();
+  }
+
+  function closeSheet() {
+    state.sheet.open = false;
+    state.sheet.appId = null;
+    state.sheet.sendingTo = '';
+    renderSheet();
+  }
+
+  function renderSheet() {
+    var host = document.getElementById('sheetHost');
+    if (!host) return;
+    if (!state.sheet.open) {
+      host.classList.remove('open');
+      host.innerHTML = '';
+      return;
+    }
+    var app = state.byId.get(state.sheet.appId);
+    if (!app) { host.innerHTML = ''; return; }
+    var devices = otherDevices();
+    host.innerHTML =
+      '<div class="sheet-scrim" data-action="sheetClose"></div>' +
+      '<div class="sheet" role="dialog" aria-modal="true" aria-label="다른 기기에 설치">' +
+        '<span class="sheet-grab"></span>' +
+        '<h3 class="sheet-title">다른 기기에 설치</h3>' +
+        '<p class="sheet-sub">' + esc(app.name) + ' ' + esc(versionLabel(app)) + ' 설치 요청을 어느 기기에 보낼까요?</p>' +
+        '<div class="sheet-list">' + devices.map(function (d) {
+          var busy = state.sheet.sendingTo === d.deviceId;
+          return '<button class="sheet-row" data-action="pickDevice" data-dev="' + esc(d.deviceId) + '"' + (busy ? ' disabled' : '') + '>' +
+            '<span class="sheet-ic">' + ic('phone') + '</span>' +
+            '<span class="sheet-main"><span class="sheet-name">' + esc(d.name || '기기') + '</span>' +
+              '<span class="sheet-sub">' + esc(d.os || '') + ' · ' + esc(timeAgo(d.updatedAt) || '동기화 전') + '</span></span>' +
+            '<span class="sheet-go">' + (busy ? '보내는 중' : '보내기') + '</span></button>';
+        }).join('') + '</div>' +
+        '<button class="sheet-cancel" data-action="sheetClose">취소</button>' +
+      '</div>';
+    host.classList.add('open');
+  }
+
+  async function sendInstallRequest(targetDeviceId) {
+    var app = state.byId.get(state.sheet.appId);
+    if (!app) return;
+    var target = null;
+    otherDevices().forEach(function (d) { if (d.deviceId === targetDeviceId) target = d; });
+    if (!target) return;
+    state.sheet.sendingTo = targetDeviceId;
+    renderSheet();
+    var req = {
+      id: 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      targetDeviceId: target.deviceId,
+      targetDeviceName: target.name || '기기',
+      fromDeviceId: deviceId(),
+      fromDeviceName: deviceName(),
+      appId: app.id,
+      appName: app.name,
+      versionName: app.versionName,
+      versionCode: Number(app.versionCode) || 0,
+      packageName: app.packageName,
+      apkUrl: app.apkUrl || '',
+      createdAt: new Date().toISOString(),
+      status: 'pending'
+    };
+    try {
+      var row = await sbGetRow();
+      applySyncRow(Array.isArray(row) ? row[0] : row);
+      var value = state.sync.value || {};
+      var requests = (state.sync.installRequests || []).slice(-39);
+      requests.push(req);
+      var devices = state.sync.devices.slice();
+      var mine = myDeviceEntry();
+      if (state.native) {
+        var found = false;
+        devices = devices.map(function (d) {
+          if (d.deviceId === mine.deviceId) { found = true; return Object.assign({}, d, mine); }
+          return d;
+        });
+        if (!found) devices.push(mine);
+      }
+      var next = { v: 1, service: 'velostore', updatedAt: new Date().toISOString(), devices: devices, installRequests: requests };
+      await sbPutRow(next);
+      state.sync.devices = devices;
+      state.sync.installRequests = requests;
+      state.sync.value = next;
+      state.sheet.sendingTo = '';
+      closeSheet();
+      showToast(target.name + '에 설치 요청을 보냈어요');
+      if (state.detailOpen) renderDetail();
+    } catch (e) {
+      state.sheet.sendingTo = '';
+      renderSheet();
+      showToast(e && e.message === 'login-expired' ? '로그인이 만료되었습니다' : '설치 요청을 보내지 못했어요');
+    }
+  }
+
+  /** Starts the download for a request that named this device. */
+  async function runRequest(reqId) {
+    var req = null;
+    state.sync.installRequests.forEach(function (r) { if (r.id === reqId) req = r; });
+    if (!req) return;
+    var app = state.byId.get(req.appId);
+    if (app) {
+      closeAllDetail();
+      startInstall(app);
+    } else if (state.native && req.apkUrl) {
+      try { window.VeloStore.downloadAndInstall(req.appId || 'remote', req.apkUrl); } catch (e) { /* ignore */ }
+    }
+    await markRequest(reqId, 'completed');
+  }
+
+  async function markRequest(reqId, status) {
+    var requests = state.sync.installRequests.map(function (r) {
+      if (r.id !== reqId) return r;
+      return Object.assign({}, r, { status: status, completedAt: new Date().toISOString() });
+    });
+    state.sync.installRequests = requests;
+    paintAccount();
+    if (state.tab === 'home' || state.tab === 'me') renderTab(false);
+    if (!signedIn()) return;
+    try {
+      var value = Object.assign({}, state.sync.value || {}, {
+        v: 1, service: 'velostore', updatedAt: new Date().toISOString(),
+        devices: state.sync.devices, installRequests: requests
+      });
+      await sbPutRow(value);
+      state.sync.value = value;
+    } catch (e) { /* the local state already reflects it */ }
+  }
+
+  /* ---- developers --------------------------------------------------- */
+
+  function developerMeta(name) {
+    var meta = (state.developers && state.developers[name]) || {};
+    var apps = state.apps.filter(function (a) { return (a.developer || '') === name; });
+    var fallback = {
+      name: name,
+      tagline: meta.tagline || (apps.length ? 'Velo 패밀리 앱 ' + apps.length + '종' : ''),
+      about: meta.about || '',
+      since: meta.since || '',
+      accent: meta.accent || '',
+      tone: meta.tone || 'violet'
+    };
+    Object.keys(meta).forEach(function (k) { fallback[k] = meta[k]; });
+    fallback.apps = apps;
+    return fallback;
+  }
+
+  function openDeveloper(name) {
+    if (!name) return;
+    state.viewStack.push({ kind: 'developer', name: name });
+    state.detailOpen = true;
+    renderDetail();
+    detailEl.classList.add('show');
+    detailEl.setAttribute('aria-hidden', 'false');
+    updateNav();
+    applyStatusBar();
+    var sc = document.getElementById('detailScroll');
+    if (sc) sc.scrollTop = 0;
+    try { history.pushState({ velo: 'developer', name: name }, ''); } catch (e) { /* ignore */ }
+  }
+
+  function developerViewHTML(meta) {
+    var apps = meta.apps;
+    var spot = apps[0] || null;
+    var initials = String(meta.name || '?').trim().split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase();
+    return '<div class="detail-bar"><button class="icon-btn" data-action="back" aria-label="뒤로">' + ic('back') + '</button>' +
+        '<span class="detail-bar-title">개발자</span></div>' +
+      '<div class="detail-scroll" id="detailScroll">' +
+        '<header class="dev-banner tone-' + esc(meta.tone || 'violet') + '" style="' + (meta.accent ? '--dev-accent:' + esc(meta.accent) + ';' : '') + '">' +
+          '<span class="dev-mesh m1"></span><span class="dev-mesh m2"></span><span class="dev-mesh m3"></span>' +
+          '<span class="dev-mark-lg">' + esc(initials) + '</span>' +
+          '<div class="dev-banner-text"><h1>' + esc(meta.name) + '</h1>' +
+            '<p>' + esc(meta.tagline || '') + '</p>' +
+            '<div class="dev-badges"><span class="dev-badge">앱 ' + apps.length + '개</span>' +
+              (meta.since ? '<span class="dev-badge ghost">' + esc(meta.since) + '</span>' : '') + '</div></div>' +
+        '</header>' +
+        (meta.about ? '<p class="dev-about">' + esc(meta.about) + '</p>' : '') +
+        (spot ? '<section class="d-sec dev-spot-sec"><h2>대표 앱</h2></section>' + devSpotHTML(spot) : '') +
+        '<section class="d-sec"><h2>' + esc(meta.name) + '의 앱<span class="count">' + apps.length + '</span></h2>' +
+          '<div class="grid dev-grid">' + apps.map(cardHTML).join('') + '</div></section>' +
+      '</div>';
+  }
+
+  function devSpotHTML(app) {
+    var st = appStatus(app);
+    var action = st === 'update'
+      ? '<button class="pill brand" data-action="install" data-app="' + esc(app.id) + '">' + ic('download') + '업데이트</button>'
+      : st === 'open'
+        ? '<button class="pill plain" data-action="open" data-app="' + esc(app.id) + '">' + ic('launch') + '열기</button>'
+        : '<button class="pill brand" data-action="install" data-app="' + esc(app.id) + '">' + ic('download') + '설치</button>';
+    return '<div class="dev-spot" data-app="' + esc(app.id) + '">' +
+      '<img class="dev-spot-ic" src="' + esc(app._icon) + '" alt="">' +
+      '<div class="dev-spot-main"><div class="dev-spot-name">' + esc(app.name) + '</div>' +
+        '<div class="dev-spot-line">' + esc(app.tagline || app.description || '') + '</div>' +
+        '<div class="dev-spot-tags"><span class="tag">' + esc(versionLabel(app)) + '</span>' +
+          (app.sizeBytes ? '<span class="tag">' + fmtSize(app.sizeBytes) + '</span>' : '') + '</div></div>' +
+      action +
+    '</div>';
+  }
+
+  function renderMe() {
+    var updates = updatableApps();
+    var installed = installedStoreApps();
+    var deviceLabel;
+    if (state.device && state.device.model) {
+      deviceLabel = esc(state.device.model) + (state.device.android ? ' · ' + esc(state.device.android) : '');
+    } else if (state.native) {
+      deviceLabel = '이 기기';
+    } else {
+      deviceLabel = '웹 미리보기';
+    }
+
+    var updatesHTML = updates.length
+      ? sectionHTML('updates', '업데이트 가능<span class="count">' + updates.length + '</span>',
+          '<div class="rows">' + updates.map(rowHTML).join('') + '</div>', '모두 업데이트', 'updateAll')
+      : sectionHTML('updates', '업데이트 가능',
+          '<p class="me-note">설치된 앱이 모두 최신 버전이에요.</p>');
+
+    var installedHTML = sectionHTML('installed', '설치된 앱' + (installed.length ? '<span class="count">' + installed.length + '</span>' : ''),
+      installed.length
+        ? '<div class="rows">' + installed.map(rowHTML).join('') + '</div>'
+        : '<p class="me-note">아직 Velo Store에서 설치한 앱이 없어요. 홈에서 앱을 찾아 설치해 보세요.</p>');
+
+    var lastCheckedText;
+    var checkedClass = '';
+    if (state.lastChecked) {
+      var t = state.lastChecked.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+      if (updates.length) {
+        lastCheckedText = t + ' 확인 · 업데이트 ' + updates.length + '개 발견';
+        checkedClass = 'warn';
+      } else if (storeUpdateAvailable()) {
+        lastCheckedText = t + ' 확인 · 새 스토어 버전 발견';
+        checkedClass = 'warn';
+      } else {
+        lastCheckedText = t + ' 확인 · 최신 상태';
+        checkedClass = 'ok';
+      }
+    } else {
+      lastCheckedText = updates.length ? '업데이트 ' + updates.length + '개를 찾았어요' : '최신 버전인지 확인해 보세요';
+      if (updates.length) checkedClass = 'warn';
+    }
+
+    var permValue, permClass, permAction = '';
+    if (state.native) {
+      permValue = state.canInstall ? '허용됨' : '앱 설치 권한이 필요해요';
+      permClass = state.canInstall ? 'ok' : 'warn';
+      if (!state.canInstall) {
+        permAction = '<button class="pill brand sm" data-action="permAllow">허용</button>';
+      }
+    } else {
+      permValue = '이 기기에서는 앱 설치 화면이 열려요';
+      permClass = '';
+    }
+
+    var settingsHTML = sectionHTML('settings', '설정',
+      '<div class="panel">' +
+        settingRow('shield', '앱 설치 권한', permValue, permClass, permAction) +
+        settingRow('refresh', '업데이트 확인', esc(lastCheckedText), checkedClass,
+          '<button class="pill plain sm" data-action="checkUpdate">확인</button>') +
+        settingRow('phone', '이 기기', deviceLabel, '') +
+      '</div>');
+
+    return '<div class="page">' +
+      '<header class="mast"><h1>내 앱</h1><p>이 기기에 설치된 앱을 확인하고 한 번에 업데이트해요.</p></header>' +
+      accountCardHTML() +
+      '<div id="requestsBox">' + requestsSectionHTML(false) + '</div>' +
+      '<div id="devicesBox">' + devicesSectionHTML() + '</div>' +
+      updatesHTML + installedHTML + storeCardHTML() + settingsHTML +
+    '</div>';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* developer portal                                                    */
+  /* ------------------------------------------------------------------ */
+
+  function statTile(label, value, sub) {
+    return '<div class="stat-tile">' +
+      '<div class="stat-num">' + value + '</div>' +
+      '<div class="stat-label">' + label + '</div>' +
+      (sub ? '<div class="stat-sub">' + sub + '</div>' : '') +
+    '</div>';
+  }
+
+  function devAppsHTML(sum) {
+    var rows = state.apps.map(function (app) {
+      var s = sum.apps[app.id] || { views: 0, installs: 0, downloads: 0 };
+      var inst = state.installed[app.packageName];
+      var bits = [];
+      bits.push(s.views ? '조회 ' + fmtCount(s.views) : '조회 0');
+      bits.push(s.installs ? '설치 ' + fmtCount(s.installs) : '설치 0');
+      if (inst) bits.push('내 기기 v' + esc(inst.versionName || ''));
+      return '<div class="row dev-row" role="button" tabindex="0" data-app="' + esc(app.id) + '">' +
+        '<img class="row-icon" src="' + esc(app._icon || '') + '" alt="" loading="lazy">' +
+        '<div class="row-main"><div class="row-name">' + esc(app.name) + '</div>' +
+          '<div class="row-sub">' + bits.join(' · ') + '</div></div>' +
+        '<span class="dev-ver">v' + esc(app.versionName || '') + '</span>' +
+      '</div>';
+    }).join('');
+    return rows || '<div class="dev-empty">공개된 앱이 없어요.</div>';
+  }
+
+  function devChartHTML(sum) {
+    var max = 1;
+    sum.days.forEach(function (d) { max = Math.max(max, d.views, d.installs); });
+    var cols = sum.days.map(function (d) {
+      var vh = d.views ? Math.max(8, Math.round(d.views / max * 100)) : 3;
+      var ih = d.installs ? Math.max(8, Math.round(d.installs / max * 100)) : 3;
+      return '<div class="chart-col" data-day="' + d.key + '">' +
+        '<div class="chart-bars">' +
+          '<span class="chart-bar view' + (d.views ? '' : ' zero') + '" style="height:' + vh + '%"></span>' +
+          '<span class="chart-bar install' + (d.installs ? '' : ' zero') + '" style="height:' + ih + '%"></span>' +
+        '</div><span class="chart-day">' + d.label + '</span></div>';
+    }).join('');
+    return '<div class="stat-chart">' + cols + '</div>' +
+      '<div class="chart-legend"><span class="lg view"></span>조회' +
+        '<span class="lg install"></span>설치 시작</div>';
+  }
+
+  function renderDev() {
+    var sum = statsSummary();
+    var total = sum.views + sum.installs + sum.downloads + sum.opens;
+    var chart = '<div class="sec"><div class="sec-head"><h2 class="sec-title">최근 7일</h2>' +
+      '<span class="dev-stamp">' + (state.stats.loading ? '불러오는 중' : (state.stats.error || '지금')) + '</span></div>' +
+      devChartHTML(sum) + '</div>';
+
+    var stats = '<div class="stat-tiles">' +
+      statTile('조회', fmtCount(sum.views), sum.todayViews ? '오늘 ' + fmtCount(sum.todayViews) : '') +
+      statTile('설치 시작', fmtCount(sum.installs), sum.todayInstalls ? '오늘 ' + fmtCount(sum.todayInstalls) : '') +
+      statTile('다운로드 완료', fmtCount(sum.downloads), '') +
+      statTile('열기', fmtCount(sum.opens), '') +
+    '</div>';
+
+    var emptyNote = total ? '' :
+      '<p class="dev-note">아직 기록이 없어요. 앱 상세를 열면 조회가, 설치를 누르면 설치 시작이 쌓입니다.</p>';
+
+    var account = signedIn()
+      ? '<div class="panel"><div class="panel-row"><span class="panel-ic">' + ic('person') + '</span>' +
+          '<div class="panel-main"><div class="panel-title">' + esc(accountName() || 'LK 계정') + '</div>' +
+            '<div class="panel-sub">' + esc(accountEmail()) + '</div></div></div></div>'
+      : '<div class="panel"><div class="panel-row"><span class="panel-ic">' + ic('shield') + '</span>' +
+          '<div class="panel-main"><div class="panel-title">로그인하면 포털의 수정 내용도 함께 보여요</div>' +
+            '<div class="panel-sub">웹 포털에서 올린 앱·개발자 페이지가 이 기기에도 반영됩니다</div></div>' +
+          '<button class="pill brand sm" data-action="login">로그인</button></div></div>';
+
+    return '<div class="page">' +
+      '<header class="mast"><h1>개발자 포털</h1><p>내 앱의 조회·설치 기록과 버전 현황을 봐요.</p></header>' +
+      stats + emptyNote + chart +
+      sectionHTML('dev-apps', '앱별 현황', '<div class="rows">' + devAppsHTML(sum) + '</div>') +
+      sectionHTML('dev-portal', '웹 포털',
+        '<div class="panel"><div class="panel-row"><span class="panel-ic">' + ic('globe') + '</span>' +
+          '<div class="panel-main"><div class="panel-title">Velo Developer Portal</div>' +
+            '<div class="panel-sub">앱 등록·편집, 개발자 페이지, 웹→APK 변환, 전체 통계</div></div>' +
+          '<button class="pill brand sm" data-action="portal">열기</button></div></div>') +
+      account +
+      '<p class="me-note">Velo Store ' + esc(state.storeVersion) + ' · LK Group</p>' +
+    '</div>';
+  }
+
+  function fmtCount(n) {
+    n = Number(n) || 0;
+    if (n < 1000) return String(n);
+    if (n < 100000) return (n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, '') + '천';
+    return (n / 10000).toFixed(1).replace(/\.0$/, '') + '만';
+  }
+
+  var secretTaps = [];
+  function tapSecret() {
+    var now = Date.now();
+    secretTaps = secretTaps.filter(function (t) { return now - t < 2600; });
+    secretTaps.push(now);
+    if (secretTaps.length < 5) return;
+    secretTaps = [];
+    try {
+      if (state.native && window.VeloStore.openExternalUrl) { window.VeloStore.openExternalUrl(ADMIN_URL); return; }
+    } catch (e) { /* fall through */ }
+    window.open(ADMIN_URL, '_blank', 'noopener');
+  }
+
+  function openPortal() {
+    statsHit('velo-portal', 'open');
+    try {
+      if (state.native && window.VeloStore.openExternalUrl) { window.VeloStore.openExternalUrl(PORTAL_URL); return; }
+    } catch (e) { /* fall through to a new tab */ }
+    window.open(PORTAL_URL, '_blank', 'noopener');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* tabs                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function renderTab(scrollTop) {
+    if (scrollTop !== false) window.scrollTo(0, 0);
+    if (state.tab === 'home') { mainEl.innerHTML = renderHome(); bindHeroSwipe(); }
+    else if (state.tab === 'search') { mainEl.innerHTML = renderSearch(); bindSearch(); }
+    else if (state.tab === 'me') mainEl.innerHTML = renderMe();
+    else {
+      mainEl.innerHTML = renderDev();
+      if (!state.stats.loaded && !state.stats.loading) {
+        fetchStats().then(function () { if (state.tab === 'dev' && !state.detailOpen) renderTab(false); });
+      }
+    }
+    updateNav();
+    applyStatusBar();
+  }
+
+  function switchTab(tab) {
+    if (state.detailOpen) closeAllDetail();
+    state.tab = tab;
+    renderTab();
+  }
+
+  function closeAllDetail() {
+    if (!state.detailOpen) return;
+    state.viewStack = [];
+    state.detailOpen = false;
+    state.detailId = null;
+    detailEl.classList.remove('show');
+    detailEl.setAttribute('aria-hidden', 'true');
+    updateNav();
+    applyStatusBar();
+  }
+
+  function handleChip(id, context) {
+    if (context === 'home') {
+      state.category = id;
+      renderTab(false);
+      return;
+    }
+    state.category = id;
+    var chips = mainEl.querySelector('.chips');
+    if (chips) chips.outerHTML = chipsHTML('search');
+    var box = document.getElementById('searchResults');
+    if (box) box.innerHTML = searchResultsHTML();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* detail                                                              */
+  /* ------------------------------------------------------------------ */
+
+  function ctaHTML(app) {
+    var status = appStatus(app);
+    var ins = state.installs[app.id] || { state: 'idle', percent: 0, error: '' };
+    if (app.type === 'web') {
+      return '<button class="cta primary" data-action="open" data-app="' + esc(app.id) + '">' +
+        '<span class="cta-label">' + ic('launch') + '열기</span></button>' +
+        '<div class="cta-hint">브라우저에서 바로 열려요</div>';
+    }
+    if (ins.state === 'downloading') {
+      return '<button class="cta busy" data-action="noop" aria-label="다운로드 중">' +
+        '<span class="cta-fill" id="ctaFill" style="width:' + ins.percent + '%"></span>' +
+        '<span class="cta-label" id="ctaLabel">다운로드 중 ' + ins.percent + '%</span></button>' +
+        '<div class="cta-hint">내려받는 동안 앱을 나가도 계속돼요</div>';
+    }
+    if (ins.state === 'installing' || ins.state === 'done') {
+      return '<button class="cta busy" data-action="noop"><span class="cta-label">설치 화면 여는 중…</span></button>' +
+        '<div class="cta-hint">안드로이드 설치 화면에서 설치를 눌러 주세요</div>';
+    }
+    if (ins.state === 'permission') {
+      return '<button class="cta primary" data-action="permAllow" data-app="' + esc(app.id) + '">' +
+        '<span class="cta-label">' + ic('shield') + '설치 권한 허용하기</span></button>' +
+        '<div class="cta-hint accent">알 수 없는 앱 설치를 허용하면 설치가 이어져요</div>';
+    }
+    if (ins.state === 'error') {
+      return '<button class="cta primary" data-action="install" data-app="' + esc(app.id) + '">' +
+        '<span class="cta-label">' + ic('download') + '다시 시도</span></button>' +
+        '<div class="cta-hint error">' + esc(ins.error || '다운로드에 실패했어요.') + '</div>';
+    }
+    if (status === 'update') {
+      var inst = state.installed[app.packageName];
+      return '<button class="cta primary" data-action="install" data-app="' + esc(app.id) + '">' +
+        '<span class="cta-label">' + ic('download') + '업데이트</span></button>' +
+        '<div class="cta-hint">v' + esc(inst.versionName) + ' → v' + esc(app.versionName) + '</div>';
+    }
+    if (status === 'open') {
+      return '<button class="cta open" data-action="open" data-app="' + esc(app.id) + '">' +
+        '<span class="cta-label">' + ic('launch') + '열기</span></button>' +
+        '<div class="cta-hint">v' + esc(app.versionName) + ' 설치됨</div>';
+    }
+    return '<button class="cta primary" data-action="install" data-app="' + esc(app.id) + '">' +
+      '<span class="cta-label">' + ic('download') + '설치</span></button>';
+  }
+
+  function stripHTML(app) {
+    if (app.type === 'web') {
+      return '<div class="d-strip">' +
+        '<div class="cell"><div class="val">웹 앱</div><div class="lbl">종류</div></div>' +
+        '<div class="cell"><div class="val">' + esc(catLabel(app.category)) + '</div><div class="lbl">카테고리</div></div>' +
+        '<div class="cell"><div class="val">' + esc(fmtDate(app.updatedAt)) + '</div><div class="lbl">업데이트</div></div>' +
+      '</div>';
+    }
+    return '<div class="d-strip">' +
+      '<div class="cell"><div class="val">' + esc(app.versionName) + '</div><div class="lbl">버전</div></div>' +
+      '<div class="cell"><div class="val">' + esc(fmtSize(app.sizeBytes) || '-') + '</div><div class="lbl">용량</div></div>' +
+      '<div class="cell"><div class="val">' + esc(fmtDate(app.updatedAt).replace(/\.$/, '')) + '</div><div class="lbl">업데이트</div></div>' +
+    '</div>';
+  }
+
+  function infoRowsHTML(app) {
+    var rows = [];
+    rows.push(['개발자', esc(app.developer)]);
+    if (app.type === 'web') rows.push(['웹 주소', esc(app.webUrl || '')]);
+    else rows.push(['패키지명', '<span class="mono">' + esc(app.packageName) + '</span>']);
+    rows.push(['버전', esc(app.versionName) + (app.versionCode ? ' (' + app.versionCode + ')' : '')]);
+    if (app.type === 'apk') rows.push(['용량', esc(fmtSize(app.sizeBytes) || '-')]);
+    rows.push(['카테고리', esc(catLabel(app.category))]);
+    rows.push(['업데이트', esc(fmtDate(app.updatedAt))]);
+    return rows.map(function (r) {
+      return '<div class="d-info-row"><span class="k">' + r[0] + '</span><span class="v">' + r[1] + '</span></div>';
+    }).join('');
+  }
+
+  function currentView() {
+    return state.viewStack.length ? state.viewStack[state.viewStack.length - 1] : null;
+  }
+
+  function remoteInstallHTML(app) {
+    if (app.type === 'web') return '';
+    if (!signedIn()) {
+      return '<button class="remote-link" data-action="login">' + ic('phone') +
+        '<span>다른 기기에 설치<span class="remote-sub">LK 계정으로 로그인하면 한 번에 보낼 수 있어요</span></span>' + ic('chev') + '</button>';
+    }
+    var others = otherDevices();
+    var hint = others.length
+      ? others.map(function (d) { return d.name || '기기'; }).slice(0, 2).join(', ') + (others.length > 2 ? ' 외 ' + (others.length - 2) + '대' : '') + '에 설치 요청을 보내요'
+      : '다른 기기에서 로그인하면 여기로 보낼 수 있어요';
+    var sent = requestsSentByMe().filter(function (r) {
+      return r.appId === app.id && Date.now() - (Date.parse(r.createdAt) || 0) < 5 * 60000;
+    });
+    return '<button class="remote-link' + (others.length ? '' : ' off') + '" data-action="remoteInstall" data-app="' + esc(app.id) + '">' +
+      ic('phone') + '<span>다른 기기에 설치<span class="remote-sub">' +
+        (sent.length ? sent[0].targetDeviceName + '에 보냈어요 · ' + esc(timeAgo(sent[0].createdAt)) : esc(hint)) +
+      '</span></span>' + ic('chev') + '</button>';
+  }
+
+  function renderDetail() {
+    var view = currentView();
+    if (!view) { detailEl.innerHTML = ''; return; }
+    if (view.kind === 'developer') {
+      state.detailId = null;
+      detailEl.innerHTML = developerViewHTML(developerMeta(view.name));
+      var top = document.getElementById('detailScroll');
+      if (top) top.scrollTop = 0;
+      return;
+    }
+    var app = state.byId.get(view.id);
+    if (!app) { detailEl.innerHTML = ''; return; }
+    state.detailId = app.id;
+    var devName = app.developer || '';
+    detailEl.innerHTML =
+      '<div class="detail-bar"><button class="icon-btn" data-action="back" aria-label="뒤로">' + ic('back') + '</button>' +
+        '<span class="detail-bar-title">' + esc(app.name) + '</span></div>' +
+      '<div class="detail-scroll" id="detailScroll">' +
+        '<header class="d-head">' +
+          '<img class="d-icon" src="' + esc(app._icon) + '" alt="">' +
+          '<div class="d-titles"><h1>' + esc(app.name) + '</h1>' +
+            (devName
+              ? '<button class="d-dev-link" data-action="developer" data-dev="' + esc(devName) + '">' + esc(devName) +
+                  '<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>'
+              : '<div class="d-dev"></div>') +
+          '</div>' +
+        '</header>' +
+        '<div class="d-cta-wrap" id="detailCta">' + ctaHTML(app) + '</div>' +
+        '<div class="d-remote" id="detailRemote">' + remoteInstallHTML(app) + '</div>' +
+        stripHTML(app) +
+        (app._shots && app._shots.length
+          ? '<div class="d-shots">' + app._shots.map(function (s) {
+              return '<img src="' + esc(s) + '" alt="' + esc(app.name) + ' 스크린샷" loading="lazy">';
+            }).join('') + '</div>'
+          : '') +
+        '<section class="d-sec"><h2>새로운 기능</h2>' +
+          '<div class="d-sub">' + esc(versionLabel(app)) + ' · ' + esc(fmtDate(app.updatedAt)) + '</div>' +
+          '<p class="d-body">' + esc(app.whatsNew || '') + '</p></section>' +
+        '<section class="d-sec"><h2>앱 정보</h2><div class="d-info">' + infoRowsHTML(app) + '</div></section>' +
+      '</div>';
+  }
+
+  function openDetail(id) {
+    if (!state.byId.has(id)) return;
+    if (!state.detailOpen) state.viewStack = [];
+    statsHit(id, 'view');
+    state.viewStack.push({ kind: 'app', id: id });
+    state.detailId = id;
+    state.detailOpen = true;
+    renderDetail();
+    detailEl.classList.add('show');
+    detailEl.setAttribute('aria-hidden', 'false');
+    updateNav();
+    applyStatusBar();
+    var sc = document.getElementById('detailScroll');
+    if (sc) sc.scrollTop = 0;
+    try { history.pushState({ velo: 'detail', id: id }, ''); } catch (e) { /* ignore */ }
+  }
+
+  function closeDetail(fromPop) {
+    if (!state.detailOpen) return;
+    if (state.viewStack.length > 1) {
+      state.viewStack.pop();
+      var next = currentView();
+      state.detailId = next && next.kind === 'app' ? next.id : null;
+      renderDetail();
+      if (!fromPop) {
+        if (history.state && history.state.velo) { state.ignorePop = true; history.back(); }
+      }
+      return;
+    }
+    state.viewStack = [];
+    state.detailOpen = false;
+    state.detailId = null;
+    detailEl.classList.remove('show');
+    detailEl.setAttribute('aria-hidden', 'true');
+    updateNav();
+    applyStatusBar();
+    if (!fromPop) {
+      if (history.state && history.state.velo) { state.ignorePop = true; history.back(); }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* installing                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function syncInstallUi(app) {
+    if (state.detailOpen && state.detailId === app.id) {
+      var ins = state.installs[app.id];
+      var fill = document.getElementById('ctaFill');
+      var lbl = document.getElementById('ctaLabel');
+      if (ins && ins.state === 'downloading' && fill && lbl) {
+        fill.style.width = ins.percent + '%';
+        lbl.textContent = '다운로드 중 ' + ins.percent + '%';
+      } else {
+        var wrap = document.getElementById('detailCta');
+        if (wrap) wrap.innerHTML = ctaHTML(app);
+      }
+    }
+    var btn = document.querySelector('[data-row-action="' + app.id + '"]');
+    if (btn) {
+      var act = rowActionInfo(app);
+      btn.textContent = act.label;
+      btn.className = 'pill ' + act.cls + (btn.classList.contains('sm') ? ' sm' : '');
+    }
+    var hero = document.querySelector('.hero');
+    if (hero && hero.getAttribute('data-app') === app.id) {
+      var inner = document.getElementById('heroInner');
+      if (inner) inner.outerHTML = heroCardHTML(app, featuredApps().length);
+    }
+    var bell = document.getElementById('bellBadge');
+    if (bell) {
+      var n = updatableApps().length;
+      bell.textContent = n > 9 ? '9+' : String(n);
+      bell.classList.toggle('hidden', !n);
+    }
+  }
+
+  function simulateDownload(app) {
+    state.installs[app.id] = { state: 'downloading', percent: 0, error: '' };
+    syncInstallUi(app);
+    clearInterval(state.simTimers[app.id]);
+    state.simTimers[app.id] = setInterval(function () {
+      var ins = state.installs[app.id];
+      if (!ins || ins.state !== 'downloading') { clearInterval(state.simTimers[app.id]); return; }
+      ins.percent = Math.min(100, ins.percent + 9 + Math.round(Math.random() * 8));
+      if (ins.percent >= 100) {
+        clearInterval(state.simTimers[app.id]);
+        ins.state = 'installing';
+        syncInstallUi(app);
+        setTimeout(function () {
+          if (!state.demoInstalled) state.demoInstalled = JSON.parse(JSON.stringify(DEMO_INSTALLED));
+          var row = state.demoInstalled.filter(function (p) { return p.packageName === app.packageName; })[0];
+          if (row) { row.versionName = app.versionName; row.versionCode = app.versionCode; }
+          else state.demoInstalled.push({ packageName: app.packageName, versionName: app.versionName, versionCode: app.versionCode, label: app.name });
+          delete state.installs[app.id];
+          refreshInstalled();
+          if (state.detailOpen && state.detailId === app.id) {
+            var wrap = document.getElementById('detailCta');
+            if (wrap) wrap.innerHTML = ctaHTML(app);
+          }
+          if (state.tab === 'me' || state.tab === 'home') renderTab(false);
+          showToast(app.name + ' 설치 완료 (미리보기)');
+        }, 1100);
+        return;
+      }
+      syncInstallUi(app);
+    }, 140);
+  }
+
+  function startInstall(app) {
+    if (app.type === 'web') { openWeb(app); return; }
+    var cur = state.installs[app.id];
+    if (cur && (cur.state === 'downloading' || cur.state === 'installing' || cur.state === 'done')) return;
+    statsHit(app.id, 'install');
+    if (state.native) {
+      state.installs[app.id] = { state: 'downloading', percent: 0, error: '' };
+      syncInstallUi(app);
+      try {
+        window.VeloStore.downloadAndInstall(app.id, app.apkUrl);
+      } catch (e) {
+        state.installs[app.id] = { state: 'error', error: '다운로드를 시작하지 못했어요.' };
+        syncInstallUi(app);
+      }
+    } else if (state.demo) {
+      simulateDownload(app);
+    } else {
+      showToast('APK 설치는 안드로이드 Velo Store 앱에서 동작해요');
+    }
+  }
+
+  function openApp(app) {
+    statsHit(app.id, 'open');
+    if (state.native) {
+      var ok = false;
+      try { ok = window.VeloStore.openApp(app.packageName); } catch (e) { ok = false; }
+      if (!ok) showToast(app.name + '을(를) 열지 못했어요');
+    } else {
+      showToast(app.name + '을(를) 열었어요 (미리보기)');
+    }
+  }
+
+  function openWeb(app) {
+    var url = app.webUrl;
+    if (!url) return;
+    if (state.native) {
+      try { window.VeloStore.openExternalUrl(url); } catch (e) { /* ignore */ }
+    } else {
+      showToast('웹 앱을 브라우저에서 열었어요 (미리보기)');
+      try { window.open(url, '_blank', 'noopener'); } catch (e2) { /* ignore */ }
+    }
+  }
+
+  function openInstallPermissionSettings() {
+    if (state.native && window.VeloStore.openInstallPermissionSettings) {
+      try { window.VeloStore.openInstallPermissionSettings(); } catch (e) { /* ignore */ }
+    } else {
+      showToast('이 기기에서는 이미 앱을 설치할 수 있어요');
+    }
+  }
+
+  function updateAll() {
+    var updates = updatableApps();
+    if (!updates.length) { showToast('업데이트할 앱이 없어요'); return; }
+    updates.forEach(function (app) { startInstall(app); });
+    showToast('업데이트 ' + updates.length + '개를 시작했어요');
+  }
+
+  function startStoreUpdate() {
+    var rel = state.storeRelease;
+    if (!rel || !rel.apkUrl) { showToast('스토어 배포 정보가 없어요'); return; }
+    var cur = state.storeInstall;
+    if (cur && (cur.state === 'downloading' || cur.state === 'installing' || cur.state === 'done')) return;
+    if (state.native && window.VeloStore && window.VeloStore.downloadAndInstall) {
+      state.storeInstall = { state: 'downloading', percent: 0, error: '' };
+      if (state.tab === 'me') renderTab(false);
+      try {
+        window.VeloStore.downloadAndInstall('velo-store', rel.apkUrl);
+      } catch (e) {
+        state.storeInstall = { state: 'error', error: '업데이트를 시작하지 못했어요.' };
+        if (state.tab === 'me') renderTab(false);
+      }
+    } else if (state.demo) {
+      state.storeInstall = { state: 'downloading', percent: 0, error: '' };
+      if (state.tab === 'me') renderTab(false);
+      clearInterval(state.simTimers.store);
+      state.simTimers.store = setInterval(function () {
+        var ins = state.storeInstall;
+        if (!ins || ins.state !== 'downloading') { clearInterval(state.simTimers.store); return; }
+        ins.percent = Math.min(100, ins.percent + 11 + Math.round(Math.random() * 8));
+        if (ins.percent >= 100) {
+          clearInterval(state.simTimers.store);
+          ins.state = 'installing';
+          if (state.tab === 'me') renderTab(false);
+          setTimeout(function () {
+            state.storeInstall = null;
+            showToast('Velo Store ' + rel.versionName + ' 설치 화면을 열었어요 (미리보기)');
+            if (state.tab === 'me') renderTab(false);
+          }, 1000);
+          return;
+        }
+        if (state.tab === 'me') renderTab(false);
+      }, 160);
+    } else {
+      showToast('스토어 업데이트는 안드로이드 Velo Store 앱에서 설치돼요');
+    }
+  }
+
+  async function checkForUpdates() {
+    showToast('최신 버전을 확인하고 있어요');
+    var source = await loadCatalog(true);
+    refreshInstalled();
+    state.lastChecked = new Date();
+    if (state.detailOpen) renderDetail(); else renderTab(false);
+    var n = updatableApps().length;
+    var storeUpd = storeUpdateAvailable();
+    var msg;
+    if (n && storeUpd) msg = '업데이트 ' + n + '개와 새 스토어 버전을 찾았어요';
+    else if (n) msg = '업데이트 ' + n + '개를 찾았어요';
+    else if (storeUpd) msg = 'Velo Store 새 버전 v' + state.storeRelease.versionName + '을 찾았어요';
+    else msg = (source === 'remote' ? '최신 상태예요' : '저장된 목록 기준으로 확인했어요');
+    showToast(msg);
+  }
+
+  function refreshInstalledUi() {
+    refreshInstalled();
+    Object.keys(state.installs).forEach(function (id) {
+      var app = state.byId.get(id);
+      if (app && appStatus(app) === 'open' && state.installs[id].state !== 'downloading') delete state.installs[id];
+    });
+    if (state.detailOpen) {
+      var app = state.byId.get(state.detailId);
+      if (app) {
+        var wrap = document.getElementById('detailCta');
+        if (wrap) wrap.innerHTML = ctaHTML(app);
+      }
+    }
+    if (state.tab !== 'dev') renderTab(false);
+  }
+
+  window.__veloStoreProgress = function (payload) {
+    if (!payload || !payload.appId) return;
+    if (payload.appId === 'velo-store' || payload.appId === 'store') {
+      var sst = payload.state;
+      if (sst === 'downloading') {
+        state.storeInstall = { state: 'downloading', percent: Math.max(0, Math.min(100, Math.round(payload.percent || 0))), error: '' };
+      } else if (sst === 'permission') {
+        state.storeInstall = { state: 'permission', percent: 100, error: '' };
+        showToast('설치 권한을 허용해 주세요');
+      } else if (sst === 'installing' || sst === 'done') {
+        state.storeInstall = { state: 'installing', percent: 100, error: '' };
+      } else if (sst === 'error') {
+        state.storeInstall = { state: 'error', percent: 0, error: payload.error || '업데이트에 실패했어요.' };
+        showToast(payload.error || '업데이트에 실패했어요');
+      }
+      if (state.tab === 'me') renderTab(false);
+      return;
+    }
+    var app = state.byId.get(payload.appId);
+    if (!app) return;
+    var st = payload.state;
+    if (st === 'downloading') {
+      state.installs[app.id] = { state: 'downloading', percent: Math.max(0, Math.min(100, Math.round(payload.percent || 0))), error: '' };
+    } else if (st === 'permission') {
+      state.installs[app.id] = { state: 'permission', percent: 100, error: '' };
+      showToast('설치 권한을 허용해 주세요');
+    } else if (st === 'installing') {
+      state.installs[app.id] = { state: 'installing', percent: 100, error: '' };
+      state.stats.downloaded = state.stats.downloaded || {};
+      if (!state.stats.downloaded[app.id]) { state.stats.downloaded[app.id] = 1; statsHit(app.id, 'download'); }
+    } else if (st === 'error') {
+      state.installs[app.id] = { state: 'error', percent: 0, error: payload.error || '다운로드에 실패했어요.' };
+      showToast(payload.error || '다운로드에 실패했어요');
+    }
+    syncInstallUi(app);
+  };
+
+  window.__veloStoreResume = function () {
+    refreshInstalledUi();
+    if (signedIn()) pullSync();
+  };
+
+  /* ---- native hand-offs -------------------------------------------- */
+
+  /** The browser came back with the LK session (`velostore://auth#…`). */
+  window.__veloAuthCallback = function (payload) {
+    var data = payload;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { data = null; }
+    }
+    if (!data || !data.access_token) {
+      showToast('로그인 응답을 읽지 못했어요');
+      return;
+    }
+    adoptSession(data);
+  };
+
+  window.__veloAuthError = function (message) {
+    showToast(message || '로그인을 마치지 못했어요');
+  };
+
+  /** A notification for a request this device received was tapped. */
+  window.__veloRemoteInstall = function (payload) {
+    var data = payload;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { data = null; }
+    }
+    if (!data) return;
+    state.remoteLaunch = data;
+    var start = function () {
+      var req = null;
+      (state.sync.installRequests || []).forEach(function (r) { if (r.id === data.requestId) req = r; });
+      if (req) { runRequest(req.id); return; }
+      var app = state.byId.get(data.appId);
+      if (app) { startInstall(app); return; }
+      if (state.native && data.apkUrl && window.VeloStore && window.VeloStore.downloadAndInstall) {
+        try { window.VeloStore.downloadAndInstall(data.appId || 'remote', data.apkUrl); } catch (e) { /* ignore */ }
+      }
+    };
+    if (signedIn()) pullSync().then(start, start); else start();
+  };
+
+  window.__veloHandleBack = function () {
+    if (state.sheet.open) { closeSheet(); return true; }
+    if (state.detailOpen) { closeDetail(); return true; }
+    if (state.tab !== 'home') { switchTab('home'); return true; }
+    return false;
+  };
+
+  /* The activity hands these over in CSS pixels (dp), so they can be used as-is. */
+  window.__setNativeInsets = function (top, bottom) {
+    var root = document.documentElement;
+    root.classList.add('native-shell');
+    root.style.setProperty('--native-top', (Number(top) || 0) + 'px');
+    root.style.setProperty('--native-bottom', (Number(bottom) || 0) + 'px');
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* events                                                              */
+  /* ------------------------------------------------------------------ */
+
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    var actionEl = t.closest ? t.closest('[data-action]') : null;
+    var chipEl = t.closest ? t.closest('[data-chip]') : null;
+    var tabEl = t.closest ? t.closest('[data-tab]') : null;
+    var cardEl = t.closest ? t.closest('[data-app]') : null;
+
+    if (tabEl) {
+      var tab = tabEl.getAttribute('data-tab');
+      if (state.tab !== tab || state.detailOpen) switchTab(tab);
+      return;
+    }
+    if (chipEl) {
+      handleChip(chipEl.getAttribute('data-chip'), chipEl.getAttribute('data-chip-context') || 'home');
+      return;
+    }
+    if (actionEl) {
+      var action = actionEl.getAttribute('data-action');
+      var appId = actionEl.getAttribute('data-app');
+      var app = appId ? state.byId.get(appId) : null;
+      if (action === 'bell' || action === 'profile') { switchTab('me'); return; }
+      if (action === 'login') { login(); return; }
+      if (action === 'logout') { logout(); return; }
+      if (action === 'syncNow') { syncDevices({ force: true }).then(function (r) { if (r.ok) { showToast('동기화했어요'); renderTab(false); } else if (r.error) showToast(r.error); }); return; }
+      if (action === 'developer') { openDeveloper(actionEl.getAttribute('data-dev')); return; }
+      if (action === 'remoteInstall') { openSheet(actionEl.getAttribute('data-app')); return; }
+      if (action === 'sheetClose') { closeSheet(); return; }
+      if (action === 'pickDevice') { sendInstallRequest(actionEl.getAttribute('data-dev')); return; }
+      if (action === 'doRequest') { runRequest(actionEl.getAttribute('data-req')); return; }
+      if (action === 'dropRequest') { markRequest(actionEl.getAttribute('data-req'), 'dismissed'); return; }
+      if (action === 'devAppGo' && app) {
+        var dst = appStatus(app);
+        if (dst === 'open') openApp(app); else startInstall(app);
+        return;
+      }
+      if (action === 'goMe') { switchTab('me'); return; }
+      if (action === 'portal') { openPortal(); return; }
+      if (action === 'storeSecret') { tapSecret(); return; }
+      if (action === 'spot') { swapSpot(Number(actionEl.getAttribute('data-idx'))); return; }
+      if (action === 'back') { closeDetail(); return; }
+      if (action === 'install' && app) { startInstall(app); return; }
+      if (action === 'open' && app) {
+        if (app.type === 'web') openWeb(app); else openApp(app);
+        return;
+      }
+      if (action === 'rowPrimary' && app) {
+        var act = rowActionInfo(app);
+        if (act.cls === 'busy' || act.label === 'noop') return;
+        var st = appStatus(app);
+        if (app.type === 'web' || st === 'open') {
+          if (app.type === 'web') openWeb(app); else openApp(app);
+        } else startInstall(app);
+        return;
+      }
+      if (action === 'permAllow' || action === 'permSettings') { openInstallPermissionSettings(); return; }
+      if (action === 'updateAll') { updateAll(); return; }
+      if (action === 'storeUpdate') { startStoreUpdate(); return; }
+      if (action === 'checkUpdate') { checkForUpdates(); return; }
+      return;
+    }
+    if (cardEl) openDetail(cardEl.getAttribute('data-app'));
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      var el = ev.target;
+      if (el && el.getAttribute && el.getAttribute('role') === 'button' && el.getAttribute('data-app')) {
+        ev.preventDefault();
+        openDetail(el.getAttribute('data-app'));
+      }
+    }
+  });
+
+  window.addEventListener('popstate', function () {
+    /* closeDetail() walks history back itself; that pop is already accounted for. */
+    if (state.ignorePop) { state.ignorePop = false; return; }
+    if (state.detailOpen) closeDetail(true);
+  });
+
+  var scrollScheduled = false;
+  window.addEventListener('scroll', function () {
+    if (scrollScheduled) return;
+    scrollScheduled = true;
+    requestAnimationFrame(function () {
+      scrollScheduled = false;
+      var y = window.scrollY || document.documentElement.scrollTop || 0;
+      topbarEl.classList.toggle('scrolled', y > 8);
+    });
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    if (state.native) refreshInstalledUi();
+    if (signedIn()) pullSync();
+  });
+  window.addEventListener('focus', function () {
+    if (state.native) refreshInstalledUi();
+    if (signedIn()) pullSync();
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* boot                                                                */
+  /* ------------------------------------------------------------------ */
+
+  async function init() {
+    state.native = typeof window.VeloStore !== 'undefined' && !!window.VeloStore;
+    if (state.native) document.documentElement.classList.add('native-shell');
+    if (state.demo && !state.demoInstalled) state.demoInstalled = JSON.parse(JSON.stringify(DEMO_INSTALLED));
+    mainEl.innerHTML = '<div class="page"><div class="loading">불러오는 중…</div></div>';
+    updateNav();
+    loadSession();
+    try {
+      await loadCatalog();
+    } catch (e) {
+      mainEl.innerHTML = '<div class="page"><div class="loading">앱 목록을 불러오지 못했어요.</div></div>';
+      return;
+    }
+    loadDevice();
+    refreshInstalled();
+    deviceId();
+    if (signedIn()) {
+      state.auth.busy = true;
+      await syncDevices({ push: true });
+      await pullPortalRegistry();
+      state.auth.busy = false;
+    }
+    renderTab();
+    applyStatusBar();
+    if (signedIn()) {
+      clearInterval(state.syncTimer);
+      state.syncTimer = setInterval(function () {
+        if (!document.hidden && signedIn()) pullSync();
+      }, 60000);
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
