@@ -38,6 +38,7 @@
             <button class="${panel === 'lyrics' ? 'on' : ''}" data-act="player-tab" data-tab="lyrics">${window.Icon('lyrics', 16)}가사</button>
             <button class="${panel === 'queue' ? 'on' : ''}" data-act="player-tab" data-tab="queue">${window.Icon('queue', 16)}대기열</button>
             <button class="${panel === 'related' ? 'on' : ''}" data-act="player-tab" data-tab="related">${window.Icon('music', 16)}관련 음악</button>
+            <button class="${panel === 'info' ? 'on' : ''}" data-act="player-tab" data-tab="info">${window.Icon('list', 16)}정보</button>
           </div>
           <div style="display:flex;gap:4px">
             <button class="icon-btn" data-act="fullscreen" aria-label="전체 화면" style="color:#fff;width:36px;height:36px">${window.Icon('external', 18)}</button>
@@ -209,12 +210,92 @@
       el._related = list;
       return;
     }
+    if (which === 'info') {
+      const box = el.querySelector('#lyrics'); const tools = el.querySelector('#lyr-tools');
+      if (tools) tools.innerHTML = '';
+      paintInfoPanel(el, t);
+      return;
+    }
     renderTools(el, t);
     if (!LY.data) loadLyrics(el, t, false);
     else { renderLyrics(el); if (window.Settings.get().translate) translateLyrics(el, t); tickLyrics(el); }
   }
   Views.setPanel = (el, which) => { const t = Player.current(); if (t) renderPanel(el, t, which); };
   Views.renderPanel = renderPanel;
+
+  // "정보" — what this song is, and the album it sits on. The album is resolved in the
+  // background (a search row carries its id; a chart row does not), so the panel is
+  // readable at once and its 앨범 보기 button is live as soon as the album is known.
+  async function paintInfoPanel(el, t) {
+    const box = el.querySelector('#lyrics'); if (!box) return;
+    box.classList.add('related-list', 'info-panel');
+    el._list = null;
+    const liked = window.Store.isLiked(t.id);
+    const rows = [
+      ['곡', t.title || '—'],
+      ['아티스트', t.artist || '—'],
+      ['앨범', t.album || '—'],
+      ['길이', t.duration ? U.time(t.duration) : '—'],
+      ['종류', t.kind === 'VIDEO' ? '유튜브 영상' : '음악'],
+      ['좋아요', liked ? '담김' : '—'],
+    ];
+    box.innerHTML = `<div class="rel-head">상세 정보</div>
+      <div class="inf-album" id="inf-album">
+        <div class="inf-cover art fallback">${window.Icon('music', 22)}</div>
+        <div class="inf-album-main"><div class="inf-album-label">앨범</div><div class="inf-album-name">${U.esc(t.album || '앨범을 찾는 중')}</div><div class="inf-album-sub">${U.esc(t.artist || '')}</div></div>
+      </div>
+      <div class="inf-acts">
+        <button class="btn" data-inf="album">앨범 보기</button>
+        <button class="btn ghost" data-inf="save" id="inf-save">보관함에 저장</button>
+        ${t.artist ? `<button class="btn ghost" data-inf="artist">아티스트 보기</button>` : ''}
+      </div>
+      <div class="inf-list">${rows.map(([k, v]) => `<div class="kv"><span>${U.esc(k)}</span><b>${U.esc(v)}</b></div>`).join('')}</div>
+      <div class="lyr-empty tiny" style="text-align:left;padding:14px 2px 0">이 곡이 실린 앨범을 열면 수록곡을 모두 보고, 앨범을 보관함에 저장할 수 있습니다.</div>`;
+
+    box._infoTrack = t;
+    box._infoAlbum = null;
+    const syncSave = () => {
+      const b = box.querySelector('#inf-save'); if (!b) return;
+      const on = !!(box._infoAlbum && window.Store.isAlbumSaved(box._infoAlbum.id));
+      b.innerHTML = window.Icon(on ? 'check' : 'plus', 17) + (on ? '앨범 저장됨' : '보관함에 저장');
+      b.classList.toggle('on', on);
+    };
+    syncSave();
+
+    if (!box._infoBound) {
+      box._infoBound = true;
+      box.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-inf]'); if (!b) return;
+        const track = box._infoTrack;
+        if (!track) return;
+        if (!box._infoAlbum) { try { box._infoAlbum = await API.albumOf(track); } catch (err) { box._infoAlbum = null; } }
+        const album = box._infoAlbum;
+        if (b.dataset.inf === 'album') {
+          if (!album) { U.toast('앨범을 찾지 못했습니다'); return; }
+          window.App.go('#/album/' + encodeURIComponent(album.id));
+        } else if (b.dataset.inf === 'save') {
+          if (!album) { U.toast('앨범을 찾지 못했습니다'); return; }
+          const on = window.Store.toggleAlbum({ id: album.id, title: album.title, artist: album.artist, cover: album.cover, tracks: album.songs });
+          U.toast(on ? `‘${album.title}’을 보관함에 저장했습니다` : '보관함에서 뺐습니다');
+          syncSave();
+        } else if (b.dataset.inf === 'artist' && track.artist) {
+          window.App.go('#/artist/' + encodeURIComponent(track.artist));
+        }
+      });
+    }
+
+    try {
+      const album = await API.albumOf(t);
+      if (!box.isConnected || box._infoTrack !== t) return;
+      box._infoAlbum = album;
+      const cover = box.querySelector('#inf-album .inf-cover');
+      if (cover && album.cover) { cover.classList.remove('fallback'); cover.innerHTML = `<img src="${U.attr(album.cover)}" alt="">`; }
+      const name = box.querySelector('.inf-album-name'); if (name) name.textContent = album.title;
+      const sub = box.querySelector('.inf-album-sub'); if (sub) sub.textContent = [album.artist, album.songs.length ? `${album.songs.length}곡` : ''].filter(Boolean).join(' · ');
+      syncSave();
+    } catch (e) { /* the panel keeps the row's own album name */ }
+  }
+  Views.paintInfoPanel = paintInfoPanel;
 
   // queue panel inside the full player: tap any row to jump to it
   function paintQueuePanel(el) {
@@ -559,22 +640,62 @@
   };
 
 
-  Views.album = async function (el, id) {
-    el.innerHTML = `<div class="page"><div id="al" class="mt12">${UI.skeletonRows(6)}</div></div>`;
+  Views.album = async function (el, params) {
+    const q = (params && typeof params === 'object') ? params : { id: params };
+    const wantId = q.id ? String(q.id) : '';
+    const saved = wantId ? window.Store.albumById(wantId) : null;
+    const seed = q.tk ? ((UI.tracks.get(q.tk) || {}).track || null) : null;
+
+    let album = null;
+    if (saved) album = { id: saved.id, title: saved.title, artist: saved.artist, cover: saved.cover, songs: saved.tracks.slice() };
+    else if (q.title) album = { id: wantId, title: q.title, artist: q.artist || '', cover: q.cover || null, songs: seed ? [seed] : [] };
+    else if (wantId) album = { id: wantId, title: '앨범', artist: '', cover: null, songs: [] };
+
+    el.innerHTML = `<div class="page"><button class="linkbtn" data-act="back">${window.Icon('arrowLeft')}뒤로</button>
+      <div id="al" class="mt12">${album && album.songs.length ? '' : UI.skeletonRows(6)}</div></div>`;
+    const box = el.querySelector('#al');
+
+    const paint = () => {
+      if (!box || !box.isConnected || !album) return;
+      const a = album;
+      el._list = a.songs;
+      const savedNow = !!a.id && window.Store.isAlbumSaved(a.id);
+      box.innerHTML = `<div class="pl-hero"><div class="blurband">${a.cover ? `<i style="left:0;background:url('${U.attr(a.cover)}') center/cover"></i><i style="right:0;background:url('${U.attr(a.cover)}') center/cover"></i>` : ''}</div>
+        <div class="pl-in"><div class="cover4 ${a.cover ? '' : 'empty'}" style="display:block">${a.cover ? `<img src="${U.attr(a.cover)}" alt="">` : window.Icon('music', 40)}</div>
+        <div class="pl-info"><div class="label">ALBUM</div><h1>${U.esc(a.title)}</h1>
+          <div class="meta"><span class="avatar">V</span><span>${U.esc(a.artist || '아티스트')}</span><span>·</span><span>${a.songs.length}곡</span></div>
+          <div class="actions">
+            <button class="btn" data-act="album-play">${window.Icon('play', 17)}전체 재생</button>
+            <button class="btn ${savedNow ? 'ghost' : 'line'}" data-act="album-save" data-id="${U.attr(a.id || '')}">${window.Icon(savedNow ? 'check' : 'plus', 17)}${savedNow ? '저장됨' : '보관함에 저장'}</button>
+            <button class="btn line" data-act="album-add">재생목록에 추가</button>
+          </div></div></div></div>
+        <div class="mt20">${a.songs.length ? Views.tableRows(a.songs) : ''}</div>`;
+    };
+    if (album && album.songs.length) paint();
+
     try {
-      const list = await API.itunes.lookup(id, 'song');
-      const songs = list.filter((t) => t.title);
-      const box = el.querySelector('#al'); if (!box) return;
-      if (!songs.length) { box.innerHTML = UI.empty('music', '앨범을 불러오지 못했습니다', '잠시 뒤 다시 시도해 주세요.'); return; }
-      const first = songs[0];
-      el._list = songs;
-      box.innerHTML = `<div class="pl-hero"><div class="blurband"><i style="left:0;background:url('${U.attr(first.thumbnail)}') center/cover"></i><i style="right:0;background:url('${U.attr(first.thumbnail)}') center/cover"></i></div>
-        <div class="pl-in"><div class="cover4" style="display:block">${first.thumbnail ? `<img src="${U.attr(first.thumbnail)}" alt="">` : ''}</div>
-        <div class="pl-info"><div class="label">ALBUM</div><h1>${U.esc(first.album || '')}</h1>
-          <div class="meta"><span class="avatar">V</span><span>${U.esc(first.artist)}</span><span>·</span><span>${songs.length}곡</span></div>
-          <div class="actions"><button class="btn" data-act="album-play">${window.Icon('play', 17)}재생</button><button class="btn line" data-act="album-add">재생목록에 추가</button></div></div></div></div>
-        <div class="mt20">${Views.tableRows(songs)}</div>`;
-    } catch (e) { const box = el.querySelector('#al'); if (box) box.innerHTML = UI.empty('music', '앨범을 불러오지 못했습니다', U.netErr(e)); }
+      let next = null;
+      if (album && /^\d+$/.test(String(album.id || ''))) {
+        const songs = await API.itunes.lookup(album.id, 'song').catch(() => []);
+        if (songs.length) next = { id: album.id, title: songs[0].album || album.title, artist: songs[0].artist || album.artist, cover: songs[0].thumbnail || album.cover, songs };
+      }
+      if (!next) {
+        const a = await API.albumOf(seed || { album: album.title, artist: album.artist, thumbnail: album.cover, title: '' });
+        if (a && a.songs.length) next = { id: a.id, title: a.title, artist: a.artist, cover: a.cover || album.cover, songs: a.songs };
+        if (a && a.id && /^\d+$/.test(String(a.id)) && String(a.id) !== wantId) history.replaceState(null, '', '#/album/' + a.id);
+      }
+      if (next) { album = next; paint(); }
+      else if (!album.songs.length) { box.innerHTML = UI.empty('music', '앨범을 불러오지 못했습니다', '잠시 뒤 다시 시도해 주세요.'); }
+    } catch (e) {
+      if (!album.songs.length && box.isConnected) box.innerHTML = UI.empty('music', '앨범을 불러오지 못했습니다', U.netErr(e));
+    }
+
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act="album-save"]'); if (!b || !album) return;
+      const on = window.Store.toggleAlbum({ id: album.id, title: album.title, artist: album.artist, cover: album.cover, tracks: album.songs });
+      U.toast(on ? `‘${album.title}’을 보관함에 저장했습니다` : '보관함에서 뺐습니다');
+      paint();
+    });
   };
 
   Views.collection = async function (el, params) {

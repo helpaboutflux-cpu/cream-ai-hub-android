@@ -1,7 +1,9 @@
 /* The playback engine: YouTube IFrame (always playable) with a direct-stream option, queue, listens, media session. */
 (function () {
   const U = window.U;
+  // The queue belongs to a profile too: its slot follows the profile's own key.
   const LS_Q = 'velomusic.queue.v1';
+  const queueKey = () => (window.Profiles && window.Profiles.queueKey ? window.Profiles.queueKey(window.Profiles.activeId()) : LS_Q);
 
   const P = {
     queue: [],
@@ -370,15 +372,16 @@
     try {
       const base = Math.max(0, P.index - 5);
       const win = P.queue.slice(base, base + 120);
-      localStorage.setItem(LS_Q, JSON.stringify({
+      localStorage.setItem(queueKey(), JSON.stringify({
         queue: win.map((t) => ({ ...t })),
         start: base, index: P.index - base, repeat: P.repeat, shuffle: P.shuffle, position: P.position,
+        source: P.source || null, at: Date.now(),
       }));
     } catch {}
   }
   P.restore = () => {
     try {
-      const raw = localStorage.getItem(LS_Q); if (!raw) return;
+      const raw = localStorage.getItem(queueKey()); if (!raw) return;
       const o = JSON.parse(raw);
       if (o.queue && o.queue.length) {
         P.queue = o.queue;
@@ -708,6 +711,18 @@
     try { P.ytAudio && P.ytAudio.stopVideo(); } catch {}
     try { P.ytVideo && P.ytVideo.stopVideo(); } catch {}
     P.playing = false; emit();
+  };
+
+  // The profile changed: the song playing belonged to the one being left, and the new
+  // profile's library must not inherit its queue (or its "now playing" row).
+  P.resetForProfile = () => {
+    try { P.ytAudio && P.ytAudio.stopVideo(); } catch {}
+    try { P.ytVideo && P.ytVideo.stopVideo(); } catch {}
+    try { if (P.audioEl) { P.audioEl.pause(); P.audioEl.removeAttribute('src'); } } catch {}
+    P.playing = false; P.queue = []; P.index = -1; P.position = 0; P.duration = 0;
+    P.source = 'other'; P.currentEvent = null; P.shuffle = false; P.repeat = 'off';
+    emit();
+    P.restore();
   };
 
   P.setVolume = (v) => {

@@ -21,6 +21,9 @@
   const App = { route: { name: 'home', params: {} } };
   window.App = App;
 
+  // long-press / right-click state for the 홈 rows ("이 노래 추천 안 함")
+  let pressTimer = null, pressStart = null, longPressFired = false;
+
   const TABS = [
     ['home', '홈', 'home'], ['search', '검색', 'search'], ['library', '보관함', 'library'],
     ['youtube', '유튜브', 'youtube'], ['me', '나', 'me'],
@@ -159,8 +162,7 @@
 
   const VIEWS = () => ({
     home: (el) => window.Views.home(el),
-    mix: (el) => window.Views.mix(el),
-    search: (el, p) => window.Views.search(el, p),
+    mix: (el) => window.Views.mix(el),    search: (el, p) => window.Views.search(el, p),
     library: (el, p) => window.Views.library(el, p),
     youtube: (el, p) => window.Views.youtube(el, p),
     me: (el) => window.Views.me(el),
@@ -170,11 +172,14 @@
     import: (el, p) => window.Views.import(el, p),
     login: (el, p) => window.Views.login(el, p),
     settings: (el) => window.Views.settings(el),
+    profile: (el, p) => window.Views.profile(el, p),
+    profiles: (el) => window.Views.profiles(el),
     stats: (el) => window.Views.stats(el),
     recap: (el) => window.Views.recap(el),
     moment: (el) => window.Views.moment(el),
     artist: (el, p) => window.Views.artist(el, p.name),
-    album: (el, p) => window.Views.album(el, p.id),
+    album: (el, p) => window.Views.album(el, p),
+    albums: (el) => window.Views.albums(el),
     collection: (el, p) => window.Views.collection(el, p),
     top100: (el) => window.Views.top100(el),
     playlists: (el) => window.Views.playlists(el),
@@ -231,6 +236,13 @@
 
   // ---------- global actions ----------
   document.addEventListener('click', async (e) => {
+    // a long press already opened its menu: the click that follows is the finger lifting
+    if (longPressFired) {
+      longPressFired = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const a = e.target.closest('[data-act]');
     if (!a) return;
     const act = a.dataset.act;
@@ -345,6 +357,17 @@
         return;
       }
       case 'album': App.go('#/album/' + a.dataset.id); return;
+      // the player's 정보 tab asks for the album the current song sits on
+      case 'album-current': {
+        const cur = Player.current(); if (!cur) return;
+        U.toast('앨범을 찾는 중…');
+        let album = null;
+        try { album = await API.albumOf(cur); } catch {}
+        if (album) App.go('#/album/' + encodeURIComponent(album.id));
+        else App.go('#/album?title=' + encodeURIComponent(cur.album || cur.title) + '&artist=' + encodeURIComponent(cur.artist || ''));
+        return;
+      }
+      case 'clear-blocks': UI.confirm('추천 안 함 목록 비우기', '가린 곡과 아티스트를 모두 다시 추천합니다.', '모두 해제', () => { window.Store.clearBlocks(); U.toast('추천 안 함 목록을 비웠습니다'); App.render(); }); return;
       case 'album-play': { const list = view._list || []; if (list.length) Player.play(list[0], { queue: list, index: 0, source: 'search' }); return; }
       case 'album-add': { const list = view._list || []; if (list.length) UI.addToPlaylist(null, list); return; }
       case 'video': {
@@ -444,10 +467,31 @@
         return;
       }
       case 'set-theme': Settings.set({ theme: a.dataset.v }); App.render(); return;
+      // ---- profiles: who is listening ----
+      case 'profile-switch': window.Profiles.showPicker({ dismissible: true, onPick: () => App.render() }); return;
+      case 'profile-new': {
+        UI.textPrompt('새 프로필', '', (name) => {
+          const p = window.Profiles.create({ name });
+          window.Profiles.switchTo(p.id);
+          U.toast(`‘${p.name}’ 프로필을 만들었습니다`);
+          App.go('#/profile/' + p.id);
+        }, { label: '프로필 이름', placeholder: '예: 운동, 밤, 친구' });
+        return;
+      }
+      case 'profile-edit': App.go('#/profile/' + (a.dataset.id || window.Profiles.activeId())); return;
+      case 'profile-open': App.go('#/profile/' + (a.dataset.id || window.Profiles.activeId())); return;
+      case 'profile-select-toggle': {
+        const on = window.Profiles.setSelectOnStart(!window.Profiles.selectOnStart());
+        U.toast(on ? '앱을 열 때 프로필을 먼저 고릅니다' : '마지막 프로필로 바로 들어갑니다');
+        App.render();
+        return;
+      }
+      case 'profile-save': if (view._profileSave) await view._profileSave(); return;
+      case 'profile-pick-avatar': { const inp = view.querySelector('#p-avatar-file'); if (inp) inp.click(); return; }
       case 'sync-now': U.toast('동기화하는 중…'); await window.Sync.syncNow(); U.toast(window.Sync.state().error || '동기화했습니다'); App.render(); return;
       case 'sign-out': window.Sync.signOut(); U.toast('로그아웃했습니다'); App.render(); return;
-      case 'google-login': window.Sync.google(); return;
-      case 'login-mode': App.go('#/login?mode=' + a.dataset.mode); return;
+      case 'google-login': window.Sync.google(a.dataset.pid); return;
+      case 'login-mode': App.go('#/login?mode=' + a.dataset.mode + (a.dataset.pid ? '&p=' + encodeURIComponent(a.dataset.pid) : '')); return;
       case 'send-code': if (view._sendCode) view._sendCode(); return;
       case 'wipe-history': UI.confirm('재생 기록·좋아요 지우기', '이 기기의 기록과 좋아요를 지우고, LK 계정의 사본도 비웁니다.', '지우기', () => { window.Store.wipe(false); U.toast('지웠습니다'); App.render(); }); return;
       case 'wipe-all': UI.confirm('보관함 전체 초기화', '재생목록과 기록, 좋아요를 모두 지웁니다. 되돌릴 수 없습니다.', '모두 지우기', () => { window.Store.wipe(true); U.toast('보관함을 비웠습니다'); App.render(); }); return;
@@ -494,6 +538,79 @@
       default: break;
     }
 
+  });
+
+  // ---------- long press / right click on a song: never recommend this again ----------
+  // A finger held on a row for half a second (or a right click on a computer) opens the
+  // block list — the same thing the phone does. The choice lands in this profile's
+  // `blocks`, which is also what the app reads, so 홈·추천·자동 재생 all respect it.
+  function openBlockMenu(track) {
+    if (!track || !track.id) return;
+    const trackOff = window.Store.isTrackBlocked(track);
+    const artistOff = track.artist && window.Store.isArtistBlocked(track.artist);
+    U.sheet({
+      title: track.title,
+      sub: [track.artist, track.album].filter(Boolean).map((x) => U.esc(x)).join(' · '),
+      body: `<div class="sheet-list">
+        <button class="sheet-item" data-blk="track">${window.Icon('eye')}${trackOff ? '이 노래 추천 안 함 해제' : '이 노래 추천 안 함'}</button>
+        ${track.artist ? `<button class="sheet-item" data-blk="artist">${window.Icon('user')}${artistOff ? '이 아티스트 추천 안 함 해제' : '이 아티스트 추천 안 함'}</button>` : ''}
+        <div class="sheet-sep"></div>
+        <button class="sheet-item" data-blk="open">${window.Icon('music')}앨범 보기</button>
+      </div>
+      <div class="section-note">추천 안 함으로 둔 곡과 아티스트는 홈·추천·자동 재생에서 빠집니다. 보관함의 기록과 좋아요는 그대로 남습니다.</div>`,
+      onMount: (body, close) => body.addEventListener('click', async (ev) => {
+        const b = ev.target.closest('[data-blk]'); if (!b) return;
+        const what = b.dataset.blk;
+        close();
+        if (what === 'track') {
+          if (trackOff) { window.Store.unblockTrack(track); U.toast('이 노래를 다시 추천합니다'); }
+          else { window.Store.blockTrack(track); U.toast('이 노래는 이제 추천하지 않습니다'); }
+        } else if (what === 'artist') {
+          if (artistOff) { window.Store.unblockArtist(track.artist); U.toast(`‘${track.artist}’의 곡을 다시 추천합니다`); }
+          else { window.Store.blockArtist(track.artist); U.toast(`‘${track.artist}’의 곡은 이제 추천하지 않습니다`); }
+        } else if (what === 'open') {
+          U.toast('앨범을 찾는 중…');
+          let album = null;
+          try { album = await API.albumOf(track); } catch {}
+          if (album) App.go('#/album/' + encodeURIComponent(album.id));
+          else App.go('#/album?title=' + encodeURIComponent(track.album || track.title) + '&artist=' + encodeURIComponent(track.artist || ''));
+          return;
+        }
+        const home = ['home', 'search', 'library', 'youtube', 'playlist'].includes(App.route.name);
+        if (home) App.render(); else App.renderShell();
+      }),
+    });
+  }
+  App.openBlockMenu = openBlockMenu;
+
+  const pressable = (node) => (node && node.closest ? node.closest('#view [data-tk]') : null);
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button != null && e.button > 0) return;
+    const el = pressable(e.target);
+    if (!el) return;
+    pressStart = { x: e.clientX, y: e.clientY };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      const ctx = UI.tracks.get(el.dataset.tk);
+      if (!ctx || !ctx.track) return;
+      longPressFired = true;
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch {}
+      openBlockMenu(ctx.track);
+    }, 520);
+  }, { passive: true });
+  document.addEventListener('pointermove', (e) => {
+    if (!pressStart) return;
+    if (Math.abs(e.clientX - pressStart.x) > 9 || Math.abs(e.clientY - pressStart.y) > 9) { clearTimeout(pressTimer); pressStart = null; }
+  }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach((ev) => document.addEventListener(ev, () => { clearTimeout(pressTimer); pressStart = null; }, { passive: true, capture: true }));
+  document.addEventListener('scroll', () => { clearTimeout(pressTimer); pressStart = null; }, { passive: true, capture: true });
+  document.addEventListener('contextmenu', (e) => {
+    const el = pressable(e.target);
+    if (!el) return;
+    const ctx = UI.tracks.get(el.dataset.tk);
+    if (!ctx || !ctx.track) return;
+    e.preventDefault();
+    openBlockMenu(ctx.track);
   });
 
   // keyboard: space toggles playback when not typing
@@ -546,6 +663,10 @@
   async function boot() {
     Settings.load();
     U.applyTheme(Settings.data.theme);
+    // 1.6.0: the library belongs to a profile. Profiles answers which one is on and
+    // which slot it lives in (the first run folds 1.5.0's single library into it).
+    window.Profiles.init();
+    window.Store.setKey(window.Profiles.libraryKey(window.Profiles.activeId()));
     window.Store.load();
 
     // theme follows the system when set to 'system'
@@ -565,9 +686,19 @@
     document.getElementById('boot').hidden = true;
 
     await App.render();
-    setTimeout(() => showAdBlockTip(false), 1400);
+    setTimeout(() => { if (!window.Profiles.picker) showAdBlockTip(false); }, 1400);
     window.Sync.init().catch((e) => console.warn('sync init', e));
     if (window.Connect) window.Connect.init();
+
+    // "시작 시 프로필 선택" — the picker sits on top of the home screen it is about to
+    // replace, so nothing jumps while it is up.
+    if (window.Profiles.needsPicker()) {
+      window.Profiles.showPicker({
+        boot: true, dismissible: false,
+        onPick: () => { window.Profiles.markChosen(); App.renderShell(); App.render(); },
+      });
+    }
+    window.addEventListener('velo:profile', () => { App.renderShell(); App.render(); });
 
     // Rows saved before the Korean lookup existed get their Korean names back here:
     // a few at a time, in the background, redrawing only screens that show names.

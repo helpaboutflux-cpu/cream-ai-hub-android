@@ -43,10 +43,16 @@
     const monthLikes = Object.entries(st.likedTimes || {}).filter(([, at]) => inMonth(at, now)).length;
     const last = st.playEvents[0];
     const top = stats.topArtists.slice(0, 3);
+    const prof = window.Profiles.active();
 
     el.innerHTML = `<div class="page">
       <h1 class="h1">나</h1>
-      <div class="sub mt8">${window.Sync.state().signedIn ? U.esc(window.Sync.name()) + '의 기록' : '이 기기에 쌓인 나의 기록'}</div>
+      <button class="me-prof" data-act="profile-switch" style="--pc:${U.attr(prof.color || '#111111')}">
+        ${window.Profiles.avatarHtml(prof, 32)}
+        <span class="me-prof-main"><b>${U.esc(prof.name)}</b><small>${U.esc(window.Profiles.accountLabel(prof.id))}</small></span>
+        <span class="me-prof-swap">프로필 전환 ${window.Icon('chevron', 13)}</span>
+      </button>
+      <div class="sub mt12">${window.Sync.state().signedIn ? U.esc(window.Sync.name()) + '의 기록' : '이 프로필에 쌓인 나의 기록'}</div>
       ${accountCard()}
 
       <section class="sec">
@@ -100,17 +106,20 @@
 
   Views.login = async function (el, params) {
     const mode = params.mode || 'password';
-    const s = window.Sync.state();
+    const pid = params.p || window.Profiles.activeId();
+    const prof = window.Profiles.get(pid) || window.Profiles.active();
+    const linkedElsewhere = pid !== window.Profiles.activeId();
+    const s = pid === window.Sync.pid ? window.Sync.state() : { signedIn: !!window.Sync.sessions[pid], email: (window.Sync.sessions[pid] || {}).email, name: (window.Sync.sessions[pid] || {}).name };
     el.innerHTML = `<div class="page">
-      <button class="linkbtn" data-act="back">${window.Icon('arrowLeft')}나</button>
+      <button class="linkbtn" data-act="back">${window.Icon('arrowLeft')}${linkedElsewhere ? '프로필' : '나'}</button>
       <h1 class="h1 mt12">LK 계정</h1>
-      <div class="sub mt8">소프트허브 LK ID와 같은 계정입니다. 폰에서 듣던 좋아요·재생목록·기록이 그대로 이어집니다.</div>
+      <div class="sub mt8">${U.esc(prof.name)} 프로필에 연결할 계정입니다. 소프트허브 LK ID와 같은 계정입니다.</div>
       ${s.signedIn ? `<div class="ptile mt20" style="padding:18px;display:block;cursor:default">
           <div class="p-title">${U.esc(s.name || 'LK 계정')}</div><div class="p-sub">${U.esc(s.email || '')}</div>
-          <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost sm" data-act="sync-now">지금 동기화</button><button class="btn ghost sm" data-act="sign-out">로그아웃</button></div></div>`
+          <div style="display:flex;gap:8px;margin-top:14px"><button class="btn ghost sm" data-act="profile-edit" data-id="${U.attr(pid)}">프로필로</button><button class="btn ghost sm" data-act="sign-out">로그아웃</button></div></div>`
       : `<div class="tabs-inline mt20">
-          <button class="${mode === 'password' ? 'on' : ''}" data-act="login-mode" data-mode="password">비밀번호</button>
-          <button class="${mode === 'code' ? 'on' : ''}" data-act="login-mode" data-mode="code">메일 코드</button>
+          <button class="${mode === 'password' ? 'on' : ''}" data-act="login-mode" data-mode="password" data-pid="${U.attr(pid)}">비밀번호</button>
+          <button class="${mode === 'code' ? 'on' : ''}" data-act="login-mode" data-mode="code" data-pid="${U.attr(pid)}">메일 코드</button>
         </div>
         <form id="lf" class="mt8" autocomplete="on">
           <div class="field"><label>이메일</label><input name="email" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></div>
@@ -121,7 +130,7 @@
             <button class="btn" style="width:100%" type="submit">코드로 로그인</button>`}
         </form>
         <div style="display:flex;align-items:center;gap:10px;margin:18px 0"><span style="flex:1;height:1px;background:var(--line)"></span><span class="tiny">또는</span><span style="flex:1;height:1px;background:var(--line)"></span></div>
-        <button class="btn ghost" style="width:100%" data-act="google-login">${window.Icon('globe')}Google로 계속하기</button>
+        <button class="btn ghost" style="width:100%" data-act="google-login" data-pid="${U.attr(pid)}">${window.Icon('globe')}Google로 계속하기</button>
         <div class="section-note">Google 로그인은 LK 계정 페이지로 이동했다가 돌아옵니다. Supabase에 이 주소가 허용되어 있지 않으면 비밀번호 로그인을 써 주세요.</div>`}
       <div id="login-msg" class="tiny mt16" role="status"></div>
     </div>`;
@@ -139,10 +148,11 @@
       const btn = form.querySelector('button[type="submit"]');
       btn.disabled = true; setMsg(mode === 'code' ? '코드를 확인하는 중…' : '로그인하는 중…');
       try {
-        if (mode === 'password') await window.Sync.signIn(email, pw);
-        else await window.Sync.verifyCode(email, code);
+        if (mode === 'password') await window.Sync.signIn(email, pw, pid);
+        else await window.Sync.verifyCode(email, code, pid);
         U.toast('LK 계정으로 로그인했습니다');
-        window.App.go('#/me');
+        if (window.Profiles && pid !== window.Profiles.activeId()) window.App.go('#/profile/' + pid);
+        else window.App.go('#/me');
       } catch (err) {
         setMsg(U.netErr(err), true);
       } finally { btn.disabled = false; }
@@ -445,8 +455,32 @@
 
   Views.settings = async function (el) {
     const s = window.Settings.get();
+    const prof = window.Profiles.active();
+    const acc = window.Profiles.accountOf(prof.id);
     el.innerHTML = `<div class="page"><button class="linkbtn" data-act="back">${window.Icon('arrowLeft')}나</button>
       <h1 class="h1 mt12">설정</h1>
+
+      <section class="sec" id="profile" style="margin-top:20px">
+        <div class="pcard" style="--pc:${U.attr(prof.color || '#111111')}">
+          <div class="pcard-top">
+            <button class="pcard-av" data-act="profile-edit" aria-label="프로필 편집">${window.Profiles.avatarHtml(prof, 64)}</button>
+            <button class="pcard-main" data-act="profile-edit">
+              <span class="eyebrow">지금 듣는 프로필</span>
+              <span class="pcard-name">${U.esc(prof.name)}</span>
+              <span class="pcard-sub">${U.esc(acc ? (acc.email || 'LK 계정') : '이 기기에만')} · ${U.esc(window.Profiles.colorName(prof.color))}</span>
+            </button>
+            <span class="pcard-dot" aria-hidden="true"></span>
+          </div>
+          <div class="pcard-acts">
+            <button class="pcard-btn" data-act="profile-switch">${window.Icon('devices', 16)}전환</button>
+            <button class="pcard-btn" data-act="profile-edit">${window.Icon('settings', 16)}편집</button>
+            <button class="pcard-btn" data-act="profile-new">${window.Icon('plus', 16)}추가</button>
+          </div>
+        </div>
+        <div class="rows mt12">
+          ${toggleRow('시작 시 프로필 선택', '앱을 열 때 프로필 선택 화면을 먼저 보여 줍니다', null, window.Profiles.selectOnStart(), 'profile-select-toggle')}
+        </div>
+      </section>
 
       <section class="sec" id="theme"><div class="sec-head"><h2 class="h2">테마 및 화면</h2></div>
         <div class="tabs-inline">${[['light', '라이트'], ['dark', '다크'], ['system', '시스템']].map(([k, l]) => `<button class="${s.theme === k ? 'on' : ''}" data-act="set-theme" data-v="${k}">${l}</button>`).join('')}</div>
@@ -476,18 +510,21 @@
       <section class="sec" id="data"><div class="sec-head"><h2 class="h2">데이터 관리</h2></div>
         <div class="rows">
           <button class="row" data-act="wipe-history"><span class="ract" style="opacity:1">${window.Icon('clock')}</span><span class="rmain"><span class="rtitle">재생 기록·좋아요 지우기</span><span class="rsub">이 기기에서 지우고 LK 계정의 사본도 비웁니다</span></span></button>
-          <button class="row" data-act="wipe-all"><span class="ract" style="opacity:1;color:var(--danger)">${window.Icon('trash')}</span><span class="rmain"><span class="rtitle" style="color:var(--danger)">보관함 전체 초기화</span><span class="rsub">재생목록까지 모두 지웁니다</span></span></button>
+          <button class="row" data-act="wipe-all"><span class="ract" style="opacity:1;color:var(--danger)">${window.Icon('trash')}</span><span class="rmain"><span class="rtitle" style="color:var(--danger)">보관함 전체 초기화</span><span class="rsub">재생목록·저장한 앨범까지 모두 지웁니다</span></span></button>
+          <button class="row" data-act="clear-blocks"><span class="ract" style="opacity:1">${window.Icon('eye')}</span><span class="rmain"><span class="rtitle">추천 안 함</span><span class="rsub">${window.Store.blockCounts().tracks}곡 · ${window.Store.blockCounts().artists}아티스트 — 홈에서 길게 눌러 가립니다</span></span><span class="rtime">${window.Store.blockCounts().tracks || window.Store.blockCounts().artists ? '해제' : ''}</span></button>
         </div>
         <div class="section-note">지운 내용은 되돌릴 수 없습니다. LK 계정에 연결되어 있으면 계정의 사본도 함께 비웁니다.</div>
       </section>
 
       <section class="sec"><div class="sec-head"><h2 class="h2">계정</h2></div>
-        ${window.Sync.state().signedIn ? `<div class="kv"><span>${U.esc(window.Sync.state().email || '')}</span><b>연결됨</b></div><button class="btn ghost sm mt12" data-act="sign-out">로그아웃</button>`
-        : `<button class="btn ghost sm" data-act="go" data-to="#/login">LK 계정 로그인</button>`}
+        ${window.Sync.state().signedIn
+          ? `<div class="kv"><span>${U.esc(window.Sync.state().email || '')}</span><b>${U.esc(prof.name)}에 연결됨</b></div><button class="btn ghost sm mt12" data-act="sign-out">로그아웃</button>`
+          : `<div class="kv"><span>${U.esc(prof.name)}</span><b>LK 계정 없음</b></div><button class="btn ghost sm mt12" data-act="go" data-to="#/login">LK 계정 로그인</button>`}
+        <div class="section-note">계정은 프로필마다 따로입니다. 프로필을 바꾸면 그 프로필의 계정으로 동기화합니다.</div>
       </section>
 
       <section class="sec"><div class="sec-head"><h2 class="h2">앱 정보</h2></div>
-        <div class="kv"><span>버전</span><b>1.5.0 (web)</b></div>
+        <div class="kv"><span>버전</span><b>1.6.0 (web)</b></div>
         <div class="kv"><span>음원</span><b>iTunes 검색 · 유튜브 재생</b></div>
         <div class="kv"><span>가사</span><b>KuGou · Apple Music · NetEase · LRCLIB · lyrics.ovh</b></div>
         <div class="kv"><span>저작권</span><b>개인용</b></div>
@@ -496,9 +533,10 @@
     </div>`;
   };
 
-  function toggleRow(title, sub, key, on) {
-    return `<div class="row" data-act="toggle" data-key="${key}" style="cursor:pointer"><span class="rmain"><span class="rtitle">${title}</span><span class="rsub">${sub}</span></span>
-      <span class="switch ${on ? 'on' : ''}" style="width:46px;height:28px;border-radius:999px;background:${on ? 'var(--ink)' : 'var(--inset)'};position:relative;flex:none;transition:background .2s"><i style="position:absolute;top:3px;left:${on ? '21px' : '3px'};width:22px;height:22px;border-radius:50%;background:${on ? 'var(--bg)' : 'var(--muted-2)'};transition:left .2s"></i></span></div>`;
+  function toggleRow(title, sub, key, on, act) {
+    const target = act ? `data-act="${act}"` : `data-act="toggle" data-key="${key}"`;
+    return `<div class="row" ${target} style="cursor:pointer"><span class="rmain"><span class="rtitle">${title}</span><span class="rsub">${sub}</span></span>
+      <span class="switch ${on ? 'on' : ''}" style="width:46px;height:28px;border-radius:999px;background:${on ? 'var(--accent)' : 'var(--inset)'};position:relative;flex:none;transition:background .2s"><i style="position:absolute;top:3px;left:${on ? '21px' : '3px'};width:22px;height:22px;border-radius:50%;background:${on ? 'var(--accent-on)' : 'var(--muted-2)'};transition:left .2s"></i></span></div>`;
   }
   Views.toggleRow = toggleRow;
 

@@ -34,6 +34,11 @@
         <div class="grid">${playlists.slice(0, 4).map((p) => UI.tile(p)).join('')}</div>
       </section>` : `<section class="sec" style="margin-top:22px"><div class="sec-head"><h2 class="h2">내 플레이리스트</h2><button class="linkbtn" data-act="new-playlist">새로 만들기 ${window.Icon('plus')}</button></div>${UI.empty('list', '아직 재생목록이 없습니다', '곡을 모아 나만의 재생목록을 만들어 보세요.', { act: 'new-playlist', label: '재생목록 만들기' })}</section>`}
 
+      ${st.albums.length ? `<section class="sec">
+        <div class="sec-head"><h2 class="h2">저장한 앨범</h2><button class="linkbtn" data-act="go" data-to="#/albums">모두 보기 ${window.Icon('chevron')}</button></div>
+        <div class="shelf">${st.albums.slice(0, 10).map((a) => `<button class="card" data-act="album" data-id="${U.attr(a.id)}">${UI.art(a.cover)}<div class="c-title">${U.esc(a.title)}</div><div class="c-sub">${U.esc(a.artist || '')} · ${(a.tracks || []).length}곡</div></button>`).join('')}</div>
+      </section>` : ''}
+
       <section class="sec">
         <div class="sec-head"><h2 class="h2">좋아요</h2><button class="linkbtn" data-act="go" data-to="#/liked">모두 보기 ${window.Icon('chevron')}</button></div>
         ${likes.length ? `<div class="rows">${likes.slice(0, 5).map((t) => UI.row(t)).join('')}</div>` : UI.empty('heart', tab === 'video' ? '좋아요한 영상이 없습니다' : '좋아요한 음악이 없습니다', '플레이어에서 하트를 누르면 여기에 모입니다.')}
@@ -68,6 +73,16 @@
         <div style="display:flex;gap:8px;align-items:center"><button class="btn sm" data-act="new-playlist">${window.Icon('plus', 16)}새 플레이리스트</button></div></div>
       <h1 class="h1">내 재생목록</h1>
       <div class="mt20">${list.length ? `<div class="grid">${list.map((p) => UI.tile(p)).join('')}</div>` : UI.empty('list', '아직 재생목록이 없습니다', '곡을 모아 나만의 재생목록을 만들어 보세요.', { act: 'new-playlist', label: '재생목록 만들기' })}</div>
+    </div>`;
+  };
+
+  Views.albums = async function (el) {
+    const list = window.Store.state.albums;
+    el.innerHTML = `<div class="page">
+      <div class="lib-top"><div class="segment"><button class="pill on">저장한 앨범</button></div><button class="linkbtn" data-act="go" data-to="#/library">보관함 ${window.Icon('chevron')}</button></div>
+      <h1 class="h1">저장한 앨범</h1>
+      <div class="sub mt8">앨범을 열어 ‘보관함에 저장’을 누르면 이 프로필에 모입니다.</div>
+      <div class="mt20">${list.length ? `<div class="grid">${list.map((a) => `<button class="card" data-act="album" data-id="${U.attr(a.id)}">${UI.art(a.cover)}<div class="c-title">${U.esc(a.title)}</div><div class="c-sub">${U.esc(a.artist || '')} · ${(a.tracks || []).length}곡</div></button>`).join('')}</div>` : UI.empty('image', '저장한 앨범이 없습니다', '플레이어의 정보 탭이나 앨범 화면에서 보관함에 저장할 수 있습니다.', { act: 'go', label: '음악 찾기', q: '#/search' })}</div>
     </div>`;
   };
 

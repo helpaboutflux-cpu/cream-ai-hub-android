@@ -57,8 +57,10 @@
     const st = window.Store.state;
     const stats = window.Store.stats();
     const artists = window.Store.artistCount();
-    const recents = st.recent.slice(0, 12);
-    const likes = st.favorites.slice(0, 12);
+    // Rows this profile asked never to see again ("이 노래/아티스트 추천 안 함").
+    const blocked = (list) => window.Store.filterBlocked(list || []);
+    const recents = blocked(st.recent).slice(0, 12);
+    const likes = blocked(st.favorites).slice(0, 12);
 
     const artistList = artists.slice(0, 8).map((a) => ({ name: a.name, thumb: a.thumb, subtitle: '' }));
 
@@ -95,7 +97,7 @@
 
     (async () => {
       const box = el.querySelector('#home-chart'); if (!box) return;
-      const list = await top100();
+      const list = blocked(await top100());
       if (!box.isConnected) return;
       if (!list.length) {
         box.innerHTML = UI.empty('waveform', '차트를 불러오지 못했습니다', '네트워크가 되면 다시 시도합니다.');
@@ -126,7 +128,7 @@
         if (!list.length) list = (await top100()).slice(0, 12);
       } catch { list = chartCache.list.slice(0, 12); }
       const liked = new Set(st.favorites.map((f) => f.id));
-      list = list.filter((t) => !liked.has(t.id)).slice(0, 12);
+      list = blocked(list).filter((t) => !liked.has(t.id)).slice(0, 12);
       if (!list.length || !box.isConnected) { if (box) box.innerHTML = ''; return; }
       box.innerHTML = UI.section(seedLike ? '좋아하는 곡과 비슷한 추천' : '이런 음악은 어떠세요', { act: 'go', label: '더 보기', id: '#/collection?type=reco' }, `<div class="shelf">${list.map((t) => UI.card(t)).join('')}</div>`, seed ? `${seed} 주변으로` : '');
     })();
@@ -151,7 +153,7 @@
       try { (await API.itunes.search(a.name, { limit: 8 })).forEach(add); } catch {}
     }
     if (known.size < 8) { try { (await top100()).slice(0, 20).forEach(add); } catch {} }
-    return Array.from(known.values()).slice(0, 24);
+    return window.Store.filterBlocked(Array.from(known.values())).slice(0, 24);
   };
 
   Views.buildHomeMix = async function (shuffle) {

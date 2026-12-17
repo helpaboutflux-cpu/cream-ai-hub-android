@@ -123,12 +123,46 @@
         return {
           id: 'chart-' + id, title: name, artist, album: (e['im:collection'] && e['im:collection']['im:name'] && e['im:collection']['im:name'].label) || null,
           thumbnail: big(img), duration: 0, kind: 'MUSIC', explicit: false, match: `${name} ${artist}`.trim(), rank: i + 1,
+          collectionId: (e['im:collection'] && e['im:collection'].id && e['im:collection'].id.attributes && e['im:collection'].id.attributes['im:id']) || null,
         };
       }).filter((t) => t.title);
     },
     async lookup(collectionId, entity) {
-      const data = await jRetry('https://itunes.apple.com/lookup?' + U.qs({ id: collectionId, entity: entity || 'song', country: 'KR', limit: 200 }), null, 15000, 2);
-      return (data.results || []).map(API.itunes.toTrack).filter(Boolean);
+      // `country=KR` on a lookup answers with the album row alone (the songs are dropped),
+      // so the plain lookup is asked first and the Korean storefront only as a fallback.
+      const ent = entity || 'song';
+      const build = (country) => 'https://itunes.apple.com/lookup?' + U.qs({ id: collectionId, entity: ent, limit: 200, ...(country ? { country } : {}) });
+      let best = [];
+      for (const country of [null, 'KR']) {
+        try {
+          const data = await jRetry(build(country), null, 15000, 2);
+          const rows = (data.results || []).map(API.itunes.toTrack).filter(Boolean);
+          if (rows.length > best.length) best = rows;
+          if (best.length >= 2) break;
+        } catch (e) { /* next storefront */ }
+      }
+      return best;
+    },
+    /** Album rows (a collection has no trackId, so the song mapper would drop it). */
+    async albums(term, limit) {
+      const params = { term, country: 'KR', media: 'music', entity: 'album', limit: limit || 8, lang: 'ko_kr' };
+      let data = null;
+      for (const withLang of [true, false]) {
+        try {
+          const p = { ...params };
+          if (!withLang) delete p.lang;
+          data = await jRetry('https://itunes.apple.com/search?' + U.qs(p), null, 12000, 2);
+          if (data && (data.results || []).length) break;
+        } catch (e) { /* next spelling */ }
+      }
+      return ((data && data.results) || []).map((r) => ({
+        id: String(r.collectionId || ''),
+        title: r.collectionName || '',
+        artist: r.artistName || '',
+        thumbnail: big(r.artworkUrl100 || r.artworkUrl60),
+        trackCount: Number(r.trackCount || 0),
+        year: String(r.releaseDate || '').slice(0, 4),
+      })).filter((a) => a.id && a.title);
     },
     async artist(term) {
       const o = Object.assign({ country: 'KR', media: 'music', entity: 'musicArtist', limit: 12, lang: 'ko_kr' }, term || {});
@@ -141,6 +175,47 @@
       const data = await jRetry('https://itunes.apple.com/lookup?' + U.qs({ id: artistId, entity: 'song', country: 'KR', limit: limit || 200 }), null, 15000, 2);
       return (data.results || []).map(API.itunes.toTrack).filter((t) => t && t.title);
     },
+  };
+
+  // ================= the album a song sits on =================
+  const albumNorm = (s) => { let v = String(s == null ? '' : s); try { v = v.normalize('NFKC'); } catch {} return v.toLowerCase().replace(/[^0-9a-z가-힣]+/g, ''); };
+  const albumSlug = (s) => { let v = String(s == null ? '' : s); try { v = v.normalize('NFKC'); } catch {} return v.toLowerCase().replace(/[^0-9a-z가-힣]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60); };
+  /**
+   * The album a track belongs to, with its songs, for the player's 앨범 보기.
+   * A row found through search carries its `collectionId`; a chart row or an old saved
+   * row may not, so the track id and then the album's name are asked in turn. When the
+   * storefront has nothing, the album is still opened with the one song we do know.
+   */
+  API.albumOf = async (track) => {
+    const t = track || {};
+    let id = t.collectionId && /^\d+$/.test(String(t.collectionId)) ? String(t.collectionId) : null;
+    let songs = [];
+    if (id) { try { songs = await API.itunes.lookup(id, 'song'); } catch (e) { songs = []; } }
+    if (!songs.length && t.itunesId) {
+      try {
+        const one = await API.itunes.lookup(t.itunesId, 'song');
+        const cid = one[0] && one[0].collectionId;
+        if (cid) { id = String(cid); songs = await API.itunes.lookup(id, 'song'); }
+      } catch (e) { /* keep looking */ }
+    }
+    if (!songs.length && (t.album || t.title)) {
+      const term = `${t.album || t.title} ${t.artist || ''}`.trim();
+      try {
+        const list = await API.itunes.albums(term, 6);
+        const best = list.find((a) => albumNorm(a.title) === albumNorm(t.album || t.title)) || list[0];
+        if (best) { id = best.id; songs = await API.itunes.lookup(best.id, 'song'); }
+      } catch (e) { /* the one-song album below */ }
+    }
+    const first = songs[0] || null;
+    const title = (first && first.album) || t.album || t.title || '앨범';
+    const artist = (first && first.artist) || t.artist || '';
+    const cover = (first && first.thumbnail) || t.thumbnail || null;
+    return {
+      id: id || ('local:' + (albumSlug(title + '-' + artist) || 'album')),
+      title, artist, cover, year: '',
+      songs: songs.length ? songs : (t.title ? [t] : []),
+      local: !id,
+    };
   };
 
 

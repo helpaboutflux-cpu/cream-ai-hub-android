@@ -2,10 +2,44 @@
 
 유튜브 뮤직과 유튜브를 한 화면에서 듣는 개인용 웹 플레이어입니다. 안드로이드 앱
 (`work/velomusic`, v1.7.5)과 **같은 LK ID 계정과 같은 `user_sync_data` 문서**를 사용해
-좋아요·재생목록·재생 기록·팔로우가 기기 사이에서 이어집니다. 현재 웹 버전은 **1.5.0**입니다.
+좋아요·재생목록·재생 기록·팔로우가 기기 사이에서 이어집니다. 현재 웹 버전은 **1.6.0**이며,
+1.6.0부터는 **프로필**이 있어 듣는 사람마다 기록·추천·재생목록을 따로 가집니다.
 
 - 라이브: https://helpaboutflux-cpu.github.io/cream-ai-hub-android/velomusic-web/
 - 소스: `work/velomusic-web` (빌드 없는 정적 사이트: HTML + CSS + ES5/ES2019 JS)
+
+## 프로필 (1.6.0)
+
+한 브라우저에서 여러 사람(또는 한 사람의 여러 취향)이 각자 라이브러리를 씁니다.
+
+- **설정 맨 위**의 프로필 카드에서 전환 · 편집 · 추가를 합니다. 카드에는 사진(또는 이니셜),
+  이름, 샘플 컬러, 연결된 LK 계정이 나옵니다.
+- **시작 시 프로필 선택**을 켜면 앱을 열 때 `누구의 음악인가요?` 화면이 먼저 뜹니다. 끄면
+  마지막 프로필로 바로 들어갑니다.
+- 프로필마다 자기 슬롯(`velomusic.library.<id>.v1`)에 좋아요·재생목록·최근 기록·재생
+  기록·팔로우·취향·가사 보정·대기열을 통째로 저장합니다. 전환하면 화면의 모든 목록이 그
+  프로필의 것으로 바뀌고, 두 프로필의 행이 섞이지 않습니다. 1.5.0의 단일 라이브러리는 첫
+  프로필(`default`)로 한 번 옮겨지고 원래 키는 백업으로 남습니다.
+- 프로필마다 **자기 LK 계정**으로 로그인하거나 로그인하지 않고 쓸 수 있고, **같은 계정을
+  여러 프로필에** 연결해도 됩니다. 계정 행은 앱 v2.15.0과 같은 모양입니다.
+
+```js
+{ v: 2, savedAt, device: 'Web',
+  profiles: [{ id, name, color, avatarDataUrl, createdAt, updatedAt }],
+  profileData: { [profileId]: { favorites, hiddenLikes, followedArtists, followedAt,
+    hiddenHistoryArtists, likedTimes, playlists, events, taste, blocks, queue,
+    queueTitle, queueAt, savedAt } },
+  // 1.5.0·2.15 이전 앱이 읽는 루트 필드 — 첫 프로필(default)의 사본
+  favorites, hiddenLikes, followedArtists, likedTimes, playlists, events, taste }
+```
+
+`profiles`에는 그 계정에 연결된 프로필만 들어갑니다. 다른 계정의 프로필은 그 계정의 행에만
+갑니다. 루트 필드만 있는 옛 행은 처음 열 때 `default` 프로필로 합쳐지고, 반대로 이 웹이 쓴
+행은 옛 앱도 그대로 읽습니다.
+
+샘플 컬러는 퍼플 `#7C3AED` · 코발트 `#2563EB` · 에메랄드 `#059669` · 코럴 `#E11D48` ·
+엠버 `#D97706` · 틸 `#0D9488` · 로즈 `#DB2777` · 슬레이트 `#475569` 여덟 가지이고, 고른 색이
+앱의 포인트 컬러(활성 탭·스위치·진행선·막대·아바타)가 됩니다.
 
 ## 화면
 
@@ -15,7 +49,7 @@
 | 검색 | 음악(iTunes) · 유튜브 · 아티스트 · 가사(LRCLIB) |
 | 보관함 | 내 플레이리스트 → 좋아요(5) → 최근 기록(5), 전체·음악·유튜브 필터 |
 | 유튜브 | 홈(트렌딩·K-POP·라이브·쇼츠) · 구독(내가 더한 채널) · 쇼츠 |
-| 나 | LK 계정·동기화, 이번 달 기록, 통계, Recap, Moment, 설정(Velo Connect·미니 플레이어) |
+| 나 | LK 계정·동기화, 이번 달 기록, 통계, Recap, Moment, 설정(프로필·Velo Connect·미니 플레이어) |
 
 **Velo Connect** — 같은 LK 계정의 다른 기기(폰·태블릿)가 재생 중이면 그 사실이 하단
 미니 플레이어 오른쪽의 작은 칩(기기 아이콘 · 기기 이름 · 살아 있는 점)으로 나타납니다.
@@ -72,7 +106,9 @@ TTML · NetEase(yrc 단어별, 없으면 LRC) · LRCLIB(줄별) · lyrics.ovh** 
 - **동기화**: `SyncMerge` 규칙을 안드로이드와 동일하게 옮겼습니다. 좋아요·숨긴 좋아요·
   재생목록·재생 기록·좋아요 시각·팔로우·취향을 합집합으로 병합하고, 4초 디바운스/45초
   최소 간격으로 `user_sync_data`의 `velomusic:v1` 행에 씁니다. 팔로우는
-  `followedArtists`(문자열 배열)로 `VeloSync.kt`와 같은 키를 씁니다.
+  `followedArtists`(문자열 배열)로 `VeloSync.kt`와 같은 키를 씁니다. 병합은 **프로필
+  단위**입니다 — 그 계정에 연결된 프로필마다 자기 슬롯으로 합치고, 화면에 있는 프로필만
+  다시 그립니다. 그래서 같은 계정을 쓰는 두 프로필도 서로의 행을 받지 않습니다.
 - **한국어 이름**: 이미 저장된 좋아요·재생목록·최근 기록·재생 기록 중 한글이 아닌 행을
   백그라운드에서 조금씩 한국 스토어(`country=KR&lang=ko_kr`)로 다시 조회해 제목·아티스트를
   바꿉니다. 같은 곡이 여러 곳에 있어도 한 번에 함께 바뀝니다.
@@ -97,7 +133,8 @@ TTML · NetEase(yrc 단어별, 없으면 LRC) · LRCLIB(줄별) · lyrics.ovh** 
 
 `cream-ai-hub-android` 저장소의 `gh-pages` 브랜치 `velomusic-web/` 폴더에 정적 파일을
 복사해 푸시하면 GitHub Pages가 서빙합니다. 서비스 워커는 네트워크 우선(오프라인일 때만
-캐시)이고, `index.html`의 `?v=`와 `sw.js`의 `CACHE`를 함께 올려 배포합니다.
+캐시)이고, `index.html`의 `?v=`와 `sw.js`의 `CACHE`(`velomusic-v27`)를 함께 올려 배포합니다.
+새 파일 `js/profiles.js`·`js/views-profile.js`는 `sw.js`의 셸 목록에도 들어갑니다.
 
 ## 알려진 제약
 

@@ -1,6 +1,8 @@
 /* The listener's library: likes, playlists, plays, taste — persisted locally and merged with LK. */
 (function () {
   const U = window.U;
+  // The single-user key of 1.5.0 and before. 1.6.0 keeps it untouched as a backup and
+  // reads each profile from its own key instead (Profiles hands the key in with setKey).
   const LS_KEY = 'velomusic.library.v1';
   const MAX_EVENTS = 3000;
 
@@ -14,6 +16,10 @@
     playEvents: [],
     hiddenLikes: [],
     followedArtists: [],
+    followedAt: {},
+    hiddenHistoryArtists: [],
+    blocks: { tracks: [], artists: [] },   // "이 노래/아티스트 추천 안 함" (mirrors the app's Blocklist)
+    albums: [],                            // albums saved to this profile's library
     channels: [], // YouTube channels followed in the web app
   });
 
@@ -22,7 +28,18 @@
     listeners: new Set(),
     saveTimer: null,
     applying: false,
+    key: LS_KEY,          // which profile's slot this is
   };
+
+  // The app's Blocklist JSON: tracks[{id,label:"제목|아티스트"}], artists[normalised names].
+  const blocksFrom = (b) => {
+    if (!b) return { tracks: [], artists: [] };
+    if (Array.isArray(b)) return { tracks: b.filter((x) => x && x.id).map((x) => ({ id: String(x.id), label: String(x.label || '') })), artists: [] };
+    const tracks = (b.tracks || []).filter((x) => x && x.id).map((x) => ({ id: String(x.id), label: String(x.label || '') }));
+    const artists = (b.artists || []).map((x) => String(x || '').trim()).filter(Boolean);
+    return { tracks, artists };
+  };
+  S.blocksJson = blocksFrom;
 
   const now = () => Date.now();
   const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -34,6 +51,8 @@
     if (t.thumbnail) o.thumbnail = t.thumbnail;
     if (t.match) o.match = t.match;
     if (t.alias) o.alias = t.alias;
+    if (t.collectionId) o.collectionId = String(t.collectionId);   // the album this row belongs to
+    if (t.itunesId) o.itunesId = String(t.itunesId);
     return o;
   };
   S.trackFrom = (o) => ({
@@ -47,6 +66,22 @@
     explicit: !!o.explicit,
     match: o.match || null,
     alias: o.alias || null,
+    collectionId: o.collectionId ? String(o.collectionId) : null,
+    itunesId: o.itunesId ? String(o.itunesId) : null,
+  });
+  S.albumJson = (a) => {
+    const o = { id: String(a.id || ''), title: a.title || '', artist: a.artist || '', cover: a.cover || null, savedAt: Number(a.savedAt || 0), tracks: (a.tracks || []).map(S.trackJson) };
+    if (a.year) o.year = String(a.year);
+    return o;
+  };
+  S.albumFrom = (o) => ({
+    id: String(o.id || ''),
+    title: String(o.title || ''),
+    artist: String(o.artist || ''),
+    cover: o.cover || null,
+    year: o.year ? String(o.year) : '',
+    savedAt: Number(o.savedAt || 0),
+    tracks: (o.tracks || []).map(S.trackFrom),
   });
   S.eventJson = (e) => {
     const o = { id: e.id, trackId: e.trackId, title: e.title, artist: e.artist, at: e.startedAt, ms: e.listenedMs, src: e.source, dur: e.durationMs || 0 };
@@ -87,42 +122,64 @@
   });
 
   // ---------- persistence ----------
+  // One library object in, one out. Every profile's slot on this device has the same
+  // shape, so switching profiles is a load from another key and nothing else.
+  const libraryFrom = (o) => {
+    const src = o || {};
+    return Object.assign(DEFAULT(), {
+      favorites: (src.favorites || []).map(S.trackFrom),
+      playlists: (src.playlists || []).map(S.playlistFrom),
+      recent: (src.recent || []).map(S.trackFrom),
+      downloads: src.downloads || [],
+      lyricOffsets: src.lyricOffsets || {},
+      likedTimes: src.likedTimes || {},
+      playEvents: (src.playEvents || src.events || []).map(S.eventFrom),
+      hiddenLikes: (src.hiddenLikes || []).map(String),
+      followedArtists: (src.followedArtists || []).slice(),
+      followedAt: src.followedAt || {},
+      hiddenHistoryArtists: (src.hiddenHistoryArtists || []).slice(),
+      blocks: blocksFrom(src.blocks),
+      albums: (src.albums || []).map(S.albumFrom),
+      channels: src.channels || [],
+    });
+  };
+  const libraryTo = (st) => ({
+    v: 1,
+    favorites: st.favorites.map(S.trackJson),
+    playlists: st.playlists.map(S.playlistJson),
+    recent: st.recent.map(S.trackJson),
+    downloads: st.downloads,
+    lyricOffsets: st.lyricOffsets,
+    likedTimes: st.likedTimes,
+    playEvents: st.playEvents.map(S.eventJson),
+    hiddenLikes: st.hiddenLikes,
+    followedArtists: st.followedArtists,
+    followedAt: st.followedAt || {},
+    hiddenHistoryArtists: st.hiddenHistoryArtists || [],
+    blocks: blocksFrom(st.blocks),
+    albums: (st.albums || []).map(S.albumJson),
+    channels: st.channels,
+  });
+  S.libraryFrom = libraryFrom;
+  S.libraryTo = libraryTo;
+  S.libraryFromPayload = (p) => libraryFrom(p || {});
+
+  S.setKey = (key) => { S.key = key || LS_KEY; };
+  S.stateAt = (key) => {
+    try { const raw = localStorage.getItem(key); return raw ? libraryFrom(JSON.parse(raw)) : DEFAULT(); }
+    catch (e) { console.warn('library read failed', e); return DEFAULT(); }
+  };
   S.load = () => {
+    S.state = DEFAULT();
     try {
-      const raw = localStorage.getItem(LS_KEY);
+      const raw = localStorage.getItem(S.key);
       if (!raw) return;
-      const o = JSON.parse(raw);
-      S.state = Object.assign(DEFAULT(), {
-        favorites: (o.favorites || []).map(S.trackFrom),
-        playlists: (o.playlists || []).map(S.playlistFrom),
-        recent: (o.recent || []).map(S.trackFrom),
-        downloads: o.downloads || [],
-        lyricOffsets: o.lyricOffsets || {},
-        likedTimes: o.likedTimes || {},
-        playEvents: (o.playEvents || []).map(S.eventFrom),
-        hiddenLikes: o.hiddenLikes || [],
-        followedArtists: o.followedArtists || [],
-        channels: o.channels || [],
-      });
+      S.state = libraryFrom(JSON.parse(raw));
     } catch (e) { console.warn('library read failed', e); }
   };
   S.persist = () => {
-    try {
-      const o = {
-        v: 1,
-        favorites: S.state.favorites.map(S.trackJson),
-        playlists: S.state.playlists.map(S.playlistJson),
-        recent: S.state.recent.map(S.trackJson),
-        downloads: S.state.downloads,
-        lyricOffsets: S.state.lyricOffsets,
-        likedTimes: S.state.likedTimes,
-        playEvents: S.state.playEvents.map(S.eventJson),
-        hiddenLikes: S.state.hiddenLikes,
-        followedArtists: S.state.followedArtists,
-        channels: S.state.channels,
-      };
-      localStorage.setItem(LS_KEY, JSON.stringify(o));
-    } catch (e) { console.warn('library write failed', e); }
+    try { localStorage.setItem(S.key, JSON.stringify(libraryTo(S.state))); }
+    catch (e) { console.warn('library write failed', e); }
   };
   S.save = U.debounce(() => S.persist(), 350);
   S.subscribe = (fn) => { S.listeners.add(fn); return () => S.listeners.delete(fn); };
@@ -215,13 +272,65 @@
     const clean = String(name || '').trim(); if (!clean) return false;
     const had = S.isFollowing(clean);
     S.mutate((st) => {
-      if (had) st.followedArtists = st.followedArtists.filter((a) => norm(a) !== norm(clean));
-      else st.followedArtists = [clean, ...st.followedArtists];
+      if (had) {
+        st.followedArtists = st.followedArtists.filter((a) => norm(a) !== norm(clean));
+        if (st.followedAt) delete st.followedAt[clean];
+      } else {
+        st.followedArtists = [clean, ...st.followedArtists];
+        if (!st.followedAt) st.followedAt = {};
+        st.followedAt[clean] = now();
+      }
     });
     return !had;
   };
 
   S.setLyricOffset = (id, ms) => { S.mutate((st) => { st.lyricOffsets[id] = Math.round(ms); }); };
+
+  // ---------- albums saved to the library ----------
+  S.isAlbumSaved = (id) => S.state.albums.some((a) => String(a.id) === String(id));
+  S.albumById = (id) => S.state.albums.find((a) => String(a.id) === String(id)) || null;
+  S.toggleAlbum = (album) => {
+    if (!album || !album.id) return false;
+    const had = S.isAlbumSaved(album.id);
+    if (had) {
+      S.mutate((st) => { st.albums = st.albums.filter((a) => String(a.id) !== String(album.id)); });
+      return false;
+    }
+    const row = S.albumFrom({ ...album, savedAt: now() });
+    S.mutate((st) => {
+      st.albums = [row, ...st.albums.filter((a) => String(a.id) !== String(row.id))].slice(0, 200);
+    });
+    return true;
+  };
+
+  // ---------- "추천 안 함" (the app's Blocklist, same JSON) ----------
+  const blockedArtistSet = (st) => new Set(((st || S.state).blocks.artists || []).map(norm));
+  S.isArtistBlocked = (name) => blockedArtistSet().has(norm(name));
+  S.isTrackBlocked = (track) => !!(track && track.id) && (S.state.blocks.tracks || []).some((x) => x.id === String(track.id));
+  S.isBlocked = (track) => !!track && (S.isTrackBlocked(track) || (track.artist && S.isArtistBlocked(track.artist)));
+  S.filterBlocked = (list) => (list || []).filter((t) => !S.isBlocked(t));
+  S.blockTrack = (track) => {
+    if (!track || !track.id) return false;
+    const label = `${track.title || ''}|${track.artist || ''}`;
+    S.mutate((st) => {
+      const rows = (st.blocks.tracks || []).filter((x) => x.id !== String(track.id));
+      st.blocks.tracks = [{ id: String(track.id), label }, ...rows].slice(0, 500);
+    });
+    return true;
+  };
+  S.blockArtist = (name) => {
+    const clean = String(name || '').trim(); if (!clean) return false;
+    const key = norm(clean);
+    S.mutate((st) => {
+      const list = (st.blocks.artists || []).filter((a) => norm(a) !== key);
+      st.blocks.artists = [clean, ...list].slice(0, 300);
+    });
+    return true;
+  };
+  S.unblockTrack = (track) => { if (track && track.id) S.mutate((st) => { st.blocks.tracks = (st.blocks.tracks || []).filter((x) => x.id !== String(track.id)); }); };
+  S.unblockArtist = (name) => { const key = norm(name); S.mutate((st) => { st.blocks.artists = (st.blocks.artists || []).filter((a) => norm(a) !== key); }); };
+  S.blockCounts = () => ({ tracks: (S.state.blocks.tracks || []).length, artists: (S.state.blocks.artists || []).length });
+  S.clearBlocks = () => { S.mutate((st) => { st.blocks = { tracks: [], artists: [] }; }); };
 
   // ---------- Korean names for rows that were saved in English ----------
   // A row stored before the Korean lookup existed — a chart row, a like synced from
@@ -298,15 +407,16 @@
       st.playEvents = [];
       st.recent = [];
       st.downloads = [];
-      if (all) { st.favorites = []; st.playlists = []; st.likedTimes = {}; st.hiddenLikes = []; st.followedArtists = []; }
+      if (all) { st.favorites = []; st.playlists = []; st.albums = []; st.likedTimes = {}; st.hiddenLikes = []; st.followedArtists = []; }
       else { st.hiddenLikes = st.favorites.map((f) => f.id).concat(st.hiddenLikes); st.favorites = []; st.likedTimes = {}; }
     });
     if (window.Sync) window.Sync.afterWipe();
   };
 
   // ---------- taste ----------
-  S.taste = () => {
-    const st = S.state;
+  // `from` lets a profile that is not on screen be scored from its own slot.
+  S.taste = (from) => {
+    const st = from || S.state;
     const arts = {}, tracks = {}, albums = {}, hours = new Array(24).fill(0), weekdays = new Array(7).fill(0), sources = {};
     let plays = 0, completed = 0, skipped = 0, totalMs = 0;
     const newest = st.playEvents[0] ? st.playEvents[0].startedAt : 0;
@@ -387,22 +497,43 @@
   };
 
   // ---------- merge (mirror of Android SyncMerge) ----------
-  S.toPayload = (device) => {
-    const st = S.state;
-    const taste = S.taste();
+  const tasteJson = (taste) => ({
+    v: 1, updatedAt: taste.updatedAt, artists: taste.artists, tracks: taste.tracks, albums: taste.albums,
+    hours: taste.hours, weekdays: taste.weekdays, completed: taste.completed, skipped: taste.skipped,
+    plays: taste.plays, totalMs: taste.totalMs, sources: taste.sources,
+  });
+
+  // The payload of one profile — the `profileData[profileId]` block both VeloMusic Web
+  // 1.6.0 and the Android app from v2.15.0 write into `user_sync_data`.
+  S.profilePayload = (from, extra) => {
+    const st = from || S.state;
+    const o = extra || {};
     return {
-      v: 1, savedAt: now(), device: device || 'Web',
       favorites: st.favorites.map(S.trackJson),
       hiddenLikes: st.hiddenLikes.slice(),
       followedArtists: st.followedArtists.slice(),
+      followedAt: { ...(st.followedAt || {}) },
+      hiddenHistoryArtists: (st.hiddenHistoryArtists || []).slice(),
       likedTimes: { ...st.likedTimes },
       playlists: st.playlists.map(S.playlistJson),
       events: st.playEvents.map(S.eventJson),
-      taste: {
-        v: 1, updatedAt: taste.updatedAt, artists: taste.artists, tracks: taste.tracks, albums: taste.albums,
-        hours: taste.hours, weekdays: taste.weekdays, completed: taste.completed, skipped: taste.skipped,
-        plays: taste.plays, totalMs: taste.totalMs, sources: taste.sources,
-      },
+      taste: tasteJson(S.taste(st)),
+      blocks: blocksFrom(st.blocks),
+      albums: (st.albums || []).map(S.albumJson),
+      queue: (o.queue || []).map(S.trackJson),
+      queueTitle: o.queueTitle || null,
+      queueAt: o.queueAt || 0,
+      savedAt: now(),
+    };
+  };
+
+  // The shape 1.5.0 wrote and the Android app before 2.15 still reads: the root fields.
+  S.toPayload = (device, from, extra) => {
+    const p = S.profilePayload(from, extra);
+    return {
+      v: 1, savedAt: p.savedAt, device: device || 'Web',
+      favorites: p.favorites, hiddenLikes: p.hiddenLikes, followedArtists: p.followedArtists,
+      likedTimes: p.likedTimes, playlists: p.playlists, events: p.events, taste: p.taste,
     };
   };
 
@@ -432,7 +563,39 @@
       favorites: favorites.filter((t) => !hidden.has(t.id)),
       hiddenLikes: Array.from(hidden),
       playlists, playEvents: events, likedTimes, followedArtists: artists,
+      blocks: S.mergeBlocks(local.blocks, remote.blocks),
+      albums: S.mergeAlbums(local.albums || [], remote.albums || []),
     };
+  };
+
+  // "추천 안 함" is a union: a row blocked on either device is blocked here as well.
+  S.mergeBlocks = (local, remote) => {
+    const a = blocksFrom(local), b = blocksFrom(remote);
+    const tracks = a.tracks.slice();
+    const seen = new Set(tracks.map((x) => x.id));
+    b.tracks.forEach((x) => { if (!seen.has(x.id)) { tracks.push(x); seen.add(x.id); } });
+    const artists = a.artists.slice();
+    const have = new Set(artists.map(norm));
+    b.artists.forEach((x) => { if (!have.has(norm(x))) { artists.push(x); have.add(norm(x)); } });
+    return { tracks, artists };
+  };
+
+  S.mergeAlbums = (local, remote) => {
+    if (!remote.length) return local;
+    const map = new Map();
+    (local || []).forEach((a) => map.set(String(a.id), a));
+    remote.forEach((o) => {
+      if (!o || !o.id) return;
+      const id = String(o.id);
+      const mine = map.get(id);
+      if (!mine) { map.set(id, S.albumFrom(o)); return; }
+      // the same album saved on both: keep the larger track list, the newest row's name
+      const rows = mine.tracks.slice();
+      const seen = new Set(rows.map((t) => t.id));
+      (o.tracks || []).forEach((t) => { if (t.id && !seen.has(t.id)) { rows.push(t); seen.add(t.id); } });
+      map.set(id, { ...mine, title: o.title || mine.title, artist: o.artist || mine.artist, cover: mine.cover || o.cover || null, tracks: rows, savedAt: Math.max(mine.savedAt || 0, Number(o.savedAt) || 0) });
+    });
+    return Array.from(map.values()).sort((x, y) => (y.savedAt || 0) - (x.savedAt || 0));
   };
 
   S.mergePlaylists = (local, remote) => {
@@ -471,6 +634,24 @@
       map.set(o.id, { ...keep, durationMs: Math.max(mine.durationMs || 0, o.durationMs || 0), completed, skipped, thumbnail: keep.thumbnail || mine.thumbnail || o.thumbnail, album: keep.album || mine.album || o.album });
     });
     return Array.from(map.values()).sort((a, b) => b.startedAt - a.startedAt).slice(0, MAX_EVENTS);
+  };
+
+  // ---------- persistence across profiles ----------
+  // Merge a payload-shaped block into a profile's slot on this device without putting
+  // it on screen: a profile the listener is not using keeps merging in the background,
+  // so switching to it later shows what the other device did meanwhile.
+  S.mergeToStorage = (key, remote) => {
+    if (!remote) return S.stateAt(key);
+    const merged = S.mergeInto(S.stateAt(key), remote);
+    try { localStorage.setItem(key, JSON.stringify(libraryTo(merged))); } catch {}
+    return merged;
+  };
+  // payload in, payload out — used when the old root fields have to join a profile block
+  S.mergePayloads = (a, b) => {
+    if (!a) return b || null;
+    if (!b) return a;
+    const merged = S.mergeInto(libraryFrom(a), b);
+    return S.profilePayload(merged);
   };
 
   S.applyRemote = (remote) => {
