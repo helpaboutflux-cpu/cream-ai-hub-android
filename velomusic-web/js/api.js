@@ -143,15 +143,16 @@
       }
       return best;
     },
-    /** Album rows (a collection has no trackId, so the song mapper would drop it). */
+    /** Album rows (a collection has no trackId, so the song mapper would drop it).
+     *  `country=KR` with `entity=album` answers zero rows, so the search is asked without
+     *  a storefront — it still returns the Korean albums, with their Korean names. */
     async albums(term, limit) {
-      const params = { term, country: 'KR', media: 'music', entity: 'album', limit: limit || 8, lang: 'ko_kr' };
       let data = null;
       for (const withLang of [true, false]) {
         try {
-          const p = { ...params };
-          if (!withLang) delete p.lang;
-          data = await jRetry('https://itunes.apple.com/search?' + U.qs(p), null, 12000, 2);
+          const params = { term, media: 'music', entity: 'album', limit: limit || 8 };
+          if (withLang) params.lang = 'ko_kr';
+          data = await jRetry('https://itunes.apple.com/search?' + U.qs(params), null, 12000, 2);
           if (data && (data.results || []).length) break;
         } catch (e) { /* next spelling */ }
       }

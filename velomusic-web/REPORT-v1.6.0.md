@@ -96,7 +96,11 @@
   `mergeToStorage`/`mergePayloads` · `taste(from)`.
 - `js/sync.js` — 프로필별 세션, `buildPayload`/`absorbRemote` 호출, 프로필 전환 시 재동기화.
 - `js/player.js` — 대기열 키가 프로필을 따라감, `resetForProfile`.
-- `js/api.js` — `albums()`, `albumOf()`, `lookup`의 `country` 폴백, 차트 행 `collectionId`.
+- `js/api.js` — `albums()`, `albumOf()`, `lookup`/`albums`의 `country` 폴백, 차트 행 `collectionId`.
+  `country=KR`이 `entity=album` 검색과 `lookup`에서 결과를 비우는 것을 확인해 두 경로 모두
+  storefront 없이 먼저 묻습니다(한국 앨범도 한국어 이름 그대로 옵니다).
+- `js/views-search.js` — 검색의 `앨범` 선반이 비어 있던 원인(곡 전용 매퍼로 앨범 행을 버림)을
+  고쳐 `API.itunes.albums`를 쓰고, 카드를 누르면 새 앨범 화면(`#/album/<id>`)이 열립니다.
 - `js/app.js` — `#/profile/<id>`·`#/albums` 라우트, `profile-*`·`album-current`·`clear-blocks`
   액션, 길게 누르기/오른쪽 클릭 처리, 시작 시 프로필 선택.
 - `css/app.css` — `--accent` 계열 토큰, 프로필 카드·선택 화면·편집 화면·정보 탭·추천 안 함.

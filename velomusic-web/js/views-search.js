@@ -48,7 +48,7 @@
         if (state.tab === 'music') {
           const [songs, artists, albums] = await Promise.all([
             API.itunes.search(query, { limit: 30 }),
-            API.itunes.search(query, { entity: 'album', limit: 8 }).catch(() => []),
+            API.itunes.albums(query, 8).catch(() => []),
             API.itunes.artist({ term: query }).catch(() => []),
           ]);
           if (mine !== state.seq) return;
