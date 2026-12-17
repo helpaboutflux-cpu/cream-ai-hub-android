@@ -663,7 +663,7 @@
       box.innerHTML = `<div class="pl-hero"><div class="blurband">${a.cover ? `<i style="left:0;background:url('${U.attr(a.cover)}') center/cover"></i><i style="right:0;background:url('${U.attr(a.cover)}') center/cover"></i>` : ''}</div>
         <div class="pl-in"><div class="cover4 ${a.cover ? '' : 'empty'}" style="display:block">${a.cover ? `<img src="${U.attr(a.cover)}" alt="">` : window.Icon('music', 40)}</div>
         <div class="pl-info"><div class="label">ALBUM</div><h1>${U.esc(a.title)}</h1>
-          <div class="meta"><span class="avatar">V</span><span>${U.esc(a.artist || '아티스트')}</span><span>·</span><span>${a.songs.length}곡</span></div>
+          <div class="meta">${window.Profiles.avatarHtml(window.Profiles.active(), 22)}<span>${U.esc(a.artist || '아티스트')}</span><span>·</span><span>${a.songs.length}곡</span></div>
           <div class="actions">
             <button class="btn" data-act="album-play">${window.Icon('play', 17)}전체 재생</button>
             <button class="btn ${savedNow ? 'ghost' : 'line'}" data-act="album-save" data-id="${U.attr(a.id || '')}">${window.Icon(savedNow ? 'check' : 'plus', 17)}${savedNow ? '저장됨' : '보관함에 저장'}</button>

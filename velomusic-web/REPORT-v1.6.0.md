@@ -119,3 +119,34 @@
   그 곡, 홈에서 사라짐. 둘째 카드를 오른쪽 클릭 → `이 아티스트 추천 안 함` → `blocks.artists`.
   다른 프로필은 `blocks`가 비어 있음.
 - 데스크톱·모바일 뷰포트에서 **콘솔 오류 0 · 페이지 오류 0**.
+
+## 검증 — 라이브 (2026-12-17 19:5x KST, `https://helpaboutflux-cpu.github.io/cream-ai-hub-android/velomusic-web/`)
+
+배포 커밋 `e2e7419`(gh-pages) 뒤 라이브에서 같은 세 스크립트를 다시 돌렸습니다.
+
+- `index.html` `?v=160`, `js/profiles.js` 200, `sw.js` `velomusic-v27`, Pages `built`.
+- **`qa.py`** — 프로필 A(민중·퍼플·사진)/B(운동·에메랄드·사진) 생성, B의 재생목록·좋아요·기록·
+  취향이 A로 새지 않고 A의 것도 B로 새지 않음, 설정 카드 → 전환 → picker(카드 `민중·운동`),
+  `시작 시 프로필 선택` ON → 새로고침에 `누구의 음악인가요?`가 최상단, B 선택 시 홈이 B의 것
+  (`B의 곡`, `B 아티스트`)과 `--accent: #059669`. **콘솔 오류 0.**
+- **`qa2.py`** — 홈 첫 카드를 0.75초 길게 눌러 `이 노래 추천 안 함` → `blocks.tracks`에 그 곡,
+  홈 선반에서 사라짐. 둘째 카드를 오른쪽 클릭 → `이 아티스트 추천 안 함` → `blocks.artists`.
+  플레이어 `정보` 탭이 `Love Poem - EP · IU · 6곡`을 채우고 `앨범 보기` → 6행, `보관함에 저장` →
+  `저장됨` · `profileData[active].albums` 1개 · 보관함 `저장한 앨범` 1장. 다른 프로필은 앨범 0개·
+  `blocks` 빈 값. **콘솔 오류 0.**
+- **`qa_sync.py`** — 라이브에서 `v:2` · `profiles` 2개(여섯 필드) · 두 블록이 요구 키 + `albums`를
+  가짐, 루트 필드는 `default` 사본. 루트만 있는 옛 행 → `default` 병합(좋아요 유지), 휴대폰이
+  만든 `phone-only` 프로필 → 이 브라우저에 생성되고 자기 데이터만, B는 `from-phone` 수신에
+  기존 재생목록 유지. **오류 0.**
+
+스크린샷: `downloads/velomusic-web-160/` — `profiles-picker.png`, `settings-profiles.png`,
+`home-profile-b.png`(요청 3장) + `player-info.png`, `album-view.png`, `album-saved.png`,
+`library-albums.png`, `home-longpress.png`, `qa-report.json`.
+
+## 남은 것
+
+- 앱(`v2.15.0`)이 `profileData[profileId]`에 `albums`를 함께 쓰고 읽으면 앨범도 폰↔웹으로
+  그대로 오갑니다. 앱이 쓰지 않으면 웹의 앨범은 웹 슬롯에 남고(병합은 로컬을 지우지 않음)
+  폰에는 보이지 않습니다. `blocks`는 앱의 `Blocklist.toJson()`과 같은 모양이라 그대로 오갑니다.
+- Velo Connect는 활성 프로필의 계정으로 동작하지만, 프로필을 바꿀 때 기기 행
+  (`velomusic:now:web-…`)은 다음 발행(≤12초)에서 새 프로필의 상태로 덮어씁니다.
