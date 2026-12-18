@@ -30,17 +30,39 @@ window.Photo = (function () {
 
   async function mapillaryPhoto(lat, lng, token) {
     if (!token) return null;
-    const d = 0.0012;
-    const bbox = [lng - d, lat - d, lng + d, lat + d].join(',');
-    const data = await U.fetchJSON(
-      'https://graph.mapillary.com/images?access_token=' + encodeURIComponent(token) +
-      '&fields=id,thumb_1024_url,captured_at&bbox=' + bbox + '&limit=1', null, 9000);
-    const item = data && data.data && data.data[0];
-    if (!item || !item.thumb_1024_url) return null;
+    const fields = 'id,thumb_1024_url,captured_at,geometry,is_pano,quality_score';
+    const fetchBox = async (d) => {
+      const bbox = [lng - d, lat - d, lng + d, lat + d].join(',');
+      const data = await U.fetchJSON(
+        'https://graph.mapillary.com/images?access_token=' + encodeURIComponent(token) +
+        '&fields=' + fields + '&bbox=' + bbox + '&limit=50', null, 9000);
+      return (data && data.data) || [];
+    };
+    let items = await fetchBox(0.0012);
+    if (!items.length) items = await fetchBox(0.0032);
+    if (!items.length) return null;
+    const here = { lat: lat, lng: lng };
+    const scored = [];
+    items.forEach((it) => {
+      const g = it.geometry && it.geometry.coordinates;
+      if (!g || !it.thumb_1024_url) return;
+      const dist = U.haversine(here, { lat: g[1], lng: g[0] });
+      if (dist > 320) return;
+      const q = Number(it.quality_score) || 0;
+      const at = Number(it.captured_at) || 0;
+      const year = at ? new Date(at).getFullYear() : 0;
+      const fresh = year >= 2022 ? 0.6 : (year >= 2019 ? 0.3 : 0);
+      scored.push({ it: it, pano: it.is_pano ? 1 : 0, rank: q + fresh - Math.min(dist, 320) / 3200, dist: dist });
+    });
+    if (!scored.length) return null;
+    // 일반 사진 우선 → 품질·최신도·거리 순으로 고른다.
+    scored.sort((a, b) => (a.pano - b.pano) || (b.rank - a.rank));
+    const best = scored[0].it;
+    const when = best.captured_at ? new Date(Number(best.captured_at)).toISOString().slice(0, 10) : '';
     return {
-      url: item.thumb_1024_url,
-      title: '거리뷰 · ' + (item.captured_at ? String(item.captured_at).slice(0, 10) : 'Mapillary'),
-      link: 'https://www.mapillary.com/app/?focus=photo&pKey=' + encodeURIComponent(item.id),
+      url: best.thumb_1024_url,
+      title: 'Mapillary 기여자' + (when ? ' · ' + when : ''),
+      link: 'https://www.mapillary.com/app/?focus=photo&pKey=' + encodeURIComponent(best.id),
       source: 'Mapillary',
     };
   }

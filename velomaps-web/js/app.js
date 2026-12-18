@@ -712,19 +712,26 @@
       });
     } catch (e) { photo = null; }
     if (token !== App.photoSeq || !$('#dp')) return;
+    const showMiniMap = () => {
+      const live = $('#dp');
+      if (!live) return;
+      const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(p.name || ('장소 ' + p.lat.toFixed(4)));
+      live.innerHTML = '<canvas class="dp-canvas" width="640" height="300"></canvas>' +
+        '<span class="dp-pin">' + I.svg('pin') + '</span>' +
+        '<span class="dp-tag">' + I.svg('map') + '지도 미리보기</span>' +
+        '<a class="dp-kakao" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">카카오맵에서 사진 보기' + I.svg('arrow') + '</a>';
+      const c = live.querySelector('canvas');
+      if (c) Photo.drawMiniMap(c, p.lat, p.lng, 16);
+    };
     if (photo && photo.url) {
       box.innerHTML = '<img class="dp-img" alt="' + U.esc(p.name || '') + ' 사진" loading="lazy" src="' + U.esc(photo.url) + '">' +
         '<span class="dp-tag">' + I.svg('satellite') + U.esc(photo.source) + '</span>' +
         '<a class="dp-credit" href="' + U.esc(photo.link || '#') + '" target="_blank" rel="noopener">' + U.esc(photo.title || '사진 보기') + '</a>';
+      const img = box.querySelector('img');
+      if (img) img.addEventListener('error', showMiniMap, { once: true });
       return;
     }
-    const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(p.name || ('장소 ' + p.lat.toFixed(4)));
-    box.innerHTML = '<canvas class="dp-canvas" width="640" height="300"></canvas>' +
-      '<span class="dp-pin">' + I.svg('pin') + '</span>' +
-      '<span class="dp-tag">' + I.svg('map') + '지도 미리보기</span>' +
-      '<a class="dp-kakao" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">카카오맵에서 사진 보기' + I.svg('arrow') + '</a>';
-    const c = box.querySelector('canvas');
-    if (c) Photo.drawMiniMap(c, p.lat, p.lng, 16);
+    showMiniMap();
   }
 
   function openSaveForm(place, opts) {

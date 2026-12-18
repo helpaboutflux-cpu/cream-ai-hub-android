@@ -11,7 +11,7 @@ window.Store = (function () {
     kakaoJs: '8485d7b6686ff4d131d8a85285714656',
     kakaoRest: '',
     foursquareKey: '',
-    mapillaryToken: '',
+    mapillaryToken: 'MLY|29468160749460899|24706a0d57b6be4b044dbef30a57993b',
   };
 
   const state = {
@@ -53,6 +53,7 @@ window.Store = (function () {
       state.settings.kakaoJs = DEFAULT_SETTINGS.kakaoJs;
       state.settings.engine = 'kakao';
     }
+    if (!state.settings.mapillaryToken) state.settings.mapillaryToken = DEFAULT_SETTINGS.mapillaryToken;
     state.camera = raw.camera && isFinite(raw.camera.lat) ? raw.camera : null;
     state.updatedAt = Number(raw.updatedAt) || 0;
   }
