@@ -1,35 +1,306 @@
-/* Velo Flow — Water Flow interactive demo
-   Shared-element FLIP flight (cover) + panel inflate with one curve:
-   cubic-bezier(0.208, 0, 0.043, 0.997) · 640ms */
+/* Velo Flow — page motion & Water Flow interactive demo
+   One curve everywhere: cubic-bezier(0.208, 0, 0.043, 0.997) · 400ms */
 (function () {
   'use strict';
 
-  var stage = document.getElementById('demoStage');
-  var board = document.getElementById('flowDemo');
+  var EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
+  var DUR = 400;
+  var SWITCH_DUR = 360;
+  var reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function reduce() { return reduceQuery.matches; }
+  function dur(ms) { return reduce() ? 1 : ms; }
+  function $(id) { return document.getElementById(id); }
+  function toArray(list) { return Array.prototype.slice.call(list); }
+  function readDelay(el) {
+    var v = getComputedStyle(el).getPropertyValue('--rd');
+    var n = parseFloat(v);
+    return isNaN(n) ? 0 : n;
+  }
+
+  /* ==================================================================
+     Hero entrance sequence — eyebrow → title → lead → desc → CTA → facts
+     ================================================================== */
+
+  var heroSeqs = toArray(document.querySelectorAll('.hero-seq'));
+
+  function runHero() {
+    if (!heroSeqs.length) return;
+    if (reduce()) {
+      heroSeqs.forEach(function (el) { el.classList.add('is-ready', 'is-settled'); });
+      return;
+    }
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(function () {
+        heroSeqs.forEach(function (el) {
+          el.classList.remove('is-settled');
+          el.classList.add('is-ready');
+          var rd = readDelay(el);
+          window.setTimeout(function () {
+            el.classList.add('is-settled');
+          }, DUR + rd + 80);
+        });
+      });
+    });
+  }
+
+  runHero();
+
+  /* ==================================================================
+     Scroll reveal — every section, card and row flows in once
+     ================================================================== */
+
+  var revealEls = toArray(document.querySelectorAll('[data-reveal]'));
+  var revealGroups = toArray(document.querySelectorAll('[data-reveal-group]'));
+
+  function groupCols(group) {
+    var cs = getComputedStyle(group);
+    if (cs.display && cs.display.indexOf('grid') !== -1) {
+      var cols = (cs.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean).length;
+      return Math.max(1, cols);
+    }
+    return 1;
+  }
+
+  function applyStagger(group, onlyPending) {
+    var cols = groupCols(group);
+    toArray(group.children).forEach(function (el, i) {
+      if (!el.hasAttribute('data-reveal')) return;
+      if (onlyPending && el.classList.contains('is-in')) return;
+      /* stagger per visual row, 36ms steps, capped so long lists stay snappy */
+      var row = Math.floor(i / cols);
+      el.style.setProperty('--rd', (Math.min(row, 4) * 36) + 'ms');
+    });
+  }
+
+  function settleReveal(el) {
+    if (el.classList.contains('is-settled')) return;
+    var total = DUR + readDelay(el) + 80;
+    window.setTimeout(function () { el.classList.add('is-settled'); }, total);
+  }
+
+  if (!('IntersectionObserver' in window) || reduce()) {
+    revealEls.forEach(function (el) { el.classList.add('is-in', 'is-settled'); });
+  } else {
+    revealGroups.forEach(function (group) { applyStagger(group, false); });
+
+    var revealObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var el = entry.target;
+        el.classList.add('is-in');
+        settleReveal(el);
+        revealObserver.unobserve(el);
+      });
+    }, { rootMargin: '0px 0px -7% 0px', threshold: 0.06 });
+
+    revealEls.forEach(function (el) { revealObserver.observe(el); });
+
+    var staggerTimer = 0;
+    window.addEventListener('resize', function () {
+      window.clearTimeout(staggerTimer);
+      staggerTimer = window.setTimeout(function () {
+        revealGroups.forEach(function (group) { applyStagger(group, true); });
+      }, 180);
+    });
+  }
+
+  /* ==================================================================
+     Copy feedback — typography specs and colour tokens (inline, no popup)
+     ================================================================== */
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { legacyCopy(text); });
+    }
+    legacyCopy(text);
+    return Promise.resolve();
+  }
+
+  toArray(document.querySelectorAll('.copy-flag')).forEach(function (flag) {
+    flag.textContent = '';
+  });
+
+  function flashCopied(el, flag) {
+    el.classList.remove('is-copied');
+    void el.offsetWidth; /* restart the pulse animation on repeat clicks */
+    el.classList.add('is-copied');
+    if (flag) flag.textContent = '복사됨';
+    if (el._copyTimer) window.clearTimeout(el._copyTimer);
+    el._copyTimer = window.setTimeout(function () {
+      el.classList.remove('is-copied');
+      if (flag) flag.textContent = '';
+    }, 1400);
+  }
+
+  toArray(document.querySelectorAll('.type-row')).forEach(function (row) {
+    row.addEventListener('click', function () {
+      copyText(row.getAttribute('data-copy') || '');
+      flashCopied(row, row.querySelector('.copy-flag'));
+    });
+  });
+
+  toArray(document.querySelectorAll('.token-btn')).forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      copyText(btn.getAttribute('data-hex') || '');
+      flashCopied(btn, btn.querySelector('.token-flag'));
+    });
+  });
+
+  /* ==================================================================
+     Radius scale preview — corners & size morph with the Water Flow curve
+     ================================================================== */
+
+  var radiusRows = toArray(document.querySelectorAll('.radius-row'));
+  var radiusShape = $('radiusShape');
+  var radiusName = $('radiusName');
+  var radiusSpec = $('radiusSpec');
+  var radiusSelected = radiusRows.filter(function (b) { return b.classList.contains('is-active'); })[0] || radiusRows[0];
+
+  function applyRadius(btn, animateReadout) {
+    if (!btn || !radiusShape) return;
+    var r = btn.getAttribute('data-radius');
+    var w = btn.getAttribute('data-w');
+    var h = btn.getAttribute('data-h');
+    radiusShape.style.width = w + 'px';
+    radiusShape.style.height = h + 'px';
+    radiusShape.style.borderRadius = r + 'px';
+    if (radiusName) radiusName.textContent = btn.getAttribute('data-name') || '';
+    if (radiusSpec) radiusSpec.textContent = r + 'px · ' + w + ' × ' + h;
+    if (animateReadout && !reduce() && radiusSpec && radiusSpec.animate) {
+      radiusSpec.animate(
+        [{ opacity: 0.2, transform: 'translate3d(4px, 0, 0)' }, { opacity: 1, transform: 'none' }],
+        { duration: 360, easing: EASE }
+      );
+    }
+  }
+
+  function selectRadius(btn) {
+    if (!btn) return;
+    radiusSelected = btn;
+    radiusRows.forEach(function (b) {
+      var on = b === btn;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    applyRadius(btn, true);
+  }
+
+  radiusRows.forEach(function (btn) {
+    btn.addEventListener('mouseenter', function () { applyRadius(btn, true); });
+    btn.addEventListener('mouseleave', function () { applyRadius(radiusSelected, false); });
+    btn.addEventListener('focus', function () { applyRadius(btn, true); });
+    btn.addEventListener('blur', function () { applyRadius(radiusSelected, false); });
+    btn.addEventListener('click', function () { selectRadius(btn); });
+  });
+
+  if (radiusSelected) {
+    radiusRows.forEach(function (b) {
+      var on = b === radiusSelected;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    applyRadius(radiusSelected, false);
+  }
+
+  /* ==================================================================
+     Scroll-linked progress, hero parallax & nav scrollspy
+     ================================================================== */
+
+  var scrollFill = $('scrollFill');
+  var heroEl = document.querySelector('.hero');
+  var heroBlur = document.querySelector('.hero-blur');
+  var heroInner = document.querySelector('.hero-inner');
+  var navLinks = toArray(document.querySelectorAll('.nav-links a'));
+  var spySections = ['water-flow', 'specs', 'principles', 'ecosystem', 'news'].map(function (id) { return $(id); });
+  var scrollTicking = false;
+
+  function updateScrollEffects() {
+    scrollTicking = false;
+    var doc = document.documentElement;
+    var y = window.pageYOffset || doc.scrollTop || 0;
+    var max = Math.max(1, doc.scrollHeight - window.innerHeight);
+    var frac = Math.min(1, Math.max(0, y / max));
+
+    if (scrollFill) scrollFill.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
+
+    if (!reduce() && heroEl) {
+      var heroH = heroEl.offsetHeight || 800;
+      var hy = Math.min(y, heroH);
+      if (heroBlur) heroBlur.style.transform = 'translate3d(0,' + (hy * 0.22).toFixed(1) + 'px,0)';
+      if (heroInner) {
+        heroInner.style.transform = 'translate3d(0,' + (hy * 0.06).toFixed(1) + 'px,0)';
+        heroInner.style.opacity = Math.max(0, 1 - (hy / heroH) * 0.55).toFixed(3);
+      }
+    }
+
+    var probe = y + (window.innerHeight || doc.clientHeight) * 0.35;
+    var current = '';
+    spySections.forEach(function (sec) {
+      if (sec && sec.offsetTop <= probe) current = sec.id;
+    });
+    navLinks.forEach(function (a) {
+      if (current && a.getAttribute('href') === '#' + current) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  function requestScrollUpdate() {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    window.requestAnimationFrame(updateScrollEffects);
+  }
+
+  window.addEventListener('scroll', requestScrollUpdate, { passive: true });
+  window.addEventListener('resize', requestScrollUpdate);
+  window.addEventListener('load', requestScrollUpdate);
+  updateScrollEffects();
+
+  /* ==================================================================
+     Water Flow demo — shared-element FLIP flight (cover) + panel inflate
+     ================================================================== */
+
+  var stage = $('demoStage');
+  var board = $('flowDemo');
   if (!stage || !board) return;
 
-  var panelFull = document.getElementById('panelFull');
-  var panelInfo = document.getElementById('panelInfo');
-  var bigCover = document.getElementById('bigCover');
-  var bigCoverBtn = document.getElementById('bigCoverBtn');
-  var miniCover = document.getElementById('miniCover');
-  var panelMini = document.getElementById('panelMini');
-  var expandBtn = document.getElementById('expandBtn');
-  var collapseBtn = document.getElementById('collapseBtn');
-  var playBtn = document.getElementById('playBtn');
-  var miniPlayBtn = document.getElementById('miniPlayBtn');
-  var prevBtn = document.getElementById('prevBtn');
-  var nextBtn = document.getElementById('nextBtn');
-  var bigTitle = document.getElementById('bigTitle');
-  var bigArtist = document.getElementById('bigArtist');
-  var timeCur = document.getElementById('timeCur');
-  var timeTot = document.getElementById('timeTot');
-  var progressFill = document.getElementById('progressFill');
-  var miniTitle = document.getElementById('miniTitle');
-  var miniSub = document.getElementById('miniSub');
-  var demoStatus = document.getElementById('demoStatus');
+  var panelFull = $('panelFull');
+  var panelInfo = $('panelInfo');
+  var bigCover = $('bigCover');
+  var bigCoverBtn = $('bigCoverBtn');
+  var miniCover = $('miniCover');
+  var panelMini = $('panelMini');
+  var expandBtn = $('expandBtn');
+  var collapseBtn = $('collapseBtn');
+  var playBtn = $('playBtn');
+  var miniPlayBtn = $('miniPlayBtn');
+  var prevBtn = $('prevBtn');
+  var nextBtn = $('nextBtn');
+  var bigTitle = $('bigTitle');
+  var bigArtist = $('bigArtist');
+  var timeCur = $('timeCur');
+  var timeTot = $('timeTot');
+  var progressFill = $('progressFill');
+  var miniTitle = $('miniTitle');
+  var miniSub = $('miniSub');
+  var demoStatus = $('demoStatus');
 
-  var cards = Array.prototype.slice.call(document.querySelectorAll('.album-card'));
+  var cards = toArray(document.querySelectorAll('.album-card'));
 
   var ORDER = ['a', 'b', 'c'];
   var ALBUMS = {
@@ -38,20 +309,12 @@
     c: { title: '깊은 집중', sub: 'Velo Music · 18곡', artist: 'Velo Music · 18곡 · 58분', cur: '2:07', tot: '58:00', pct: 27 }
   };
 
-  var EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
-  var DUR = 640;
-  var SWITCH_DUR = 560;
-  var reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-
   var flying = document.createElement('span');
   flying.className = 'flying-cover';
   flying.setAttribute('aria-hidden', 'true');
   board.appendChild(flying);
 
   var state = { expanded: false, album: 'a', playing: false, busy: false };
-
-  function reduce() { return reduceQuery.matches; }
-  function dur(ms) { return reduce() ? 1 : ms; }
 
   function radiusPx(el) {
     return parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
