@@ -106,6 +106,209 @@
   }
 
   /* ==================================================================
+     Page router — Velo Soft views: home · products · velo-flow · news
+     Nav tabs and legacy hashes (#demo, #specs, #principles …) all route.
+     ================================================================== */
+
+  var VIEW_IDS = { home: 'view-home', products: 'view-products', 'velo-flow': 'view-velo-flow', news: 'view-news' };
+  var VIEW_TITLES = {
+    home: 'Velo Soft — 매일 쓰는 도구를 직접 만드는 프로덕트 브랜드',
+    products: '제품 — Velo Soft',
+    'velo-flow': 'Velo Flow — Velo Soft 디자인 언어',
+    news: '소식 — Velo Soft'
+  };
+  var HASH_ROUTES = {
+    '': 'home', 'home': 'home', 'top': 'home',
+    'products': 'products', 'ecosystem': 'products',
+    'velo-flow': 'velo-flow', 'water-flow': 'velo-flow', 'demo': 'velo-flow', 'specs': 'velo-flow', 'principles': 'velo-flow',
+    'news': 'news'
+  };
+  var HASH_SECTION = { 'demo': 'water-flow' };
+  var LEAVE_MS = 180;
+  var navLinks = toArray(document.querySelectorAll('.nav-links a[data-nav]'));
+  var viewEls = {};
+  Object.keys(VIEW_IDS).forEach(function (k) { viewEls[k] = $(VIEW_IDS[k]); });
+  var activeView = '';
+  var viewToken = 0;
+
+  function routeFromHash(hash) {
+    var key = String(hash || '').replace(/^#/, '');
+    if (!HASH_ROUTES.hasOwnProperty(key)) return { view: 'home', target: '' };
+    var view = HASH_ROUTES[key];
+    var target = key ? (HASH_SECTION[key] || key) : '';
+    return { view: view, target: target };
+  }
+
+  function setNav(viewName) {
+    navLinks.forEach(function (a) {
+      if (a.getAttribute('data-nav') === viewName) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  function scrollOffset() {
+    var nav = document.querySelector('.topnav');
+    return (nav ? nav.offsetHeight : 60) + 14;
+  }
+
+  function scrollToSection(id, behavior) {
+    var el = id ? $(id) : null;
+    if (!el) { window.scrollTo({ top: 0, left: 0, behavior: 'auto' }); return; }
+    var y = window.pageYOffset + el.getBoundingClientRect().top - scrollOffset();
+    window.scrollTo({ top: Math.max(0, y), left: 0, behavior: behavior || 'auto' });
+  }
+
+  function docTop(el) {
+    var y = 0;
+    while (el) { y += el.offsetTop; el = el.offsetParent; }
+    return y;
+  }
+
+  function prepareView(viewEl) {
+    if (!viewEl) return;
+    /* Stagger depends on the visible grid columns, so recompute once the view is laid out. */
+    toArray(viewEl.querySelectorAll('[data-reveal-group]')).forEach(function (group) { applyStagger(group, true); });
+    /* Elements already in the viewport reveal right away; the observer handles the rest.
+       offsetTop ignores the transition transforms, so this is stable mid-flight. */
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var limit = sy + vh * 0.97;
+    toArray(viewEl.querySelectorAll('[data-reveal]')).forEach(function (el) {
+      if (el.classList.contains('is-in')) return;
+      var top = docTop(el);
+      if (top < limit && top + el.offsetHeight > sy) {
+        el.classList.add('is-in');
+        settleReveal(el);
+      }
+    });
+  }
+
+  function activateInstant(viewName, target) {
+    Object.keys(viewEls).forEach(function (k) {
+      var el = viewEls[k];
+      if (!el) return;
+      el.hidden = k !== viewName;
+      el.classList.remove('view-entering', 'view-leaving');
+    });
+    activeView = viewName;
+    document.title = VIEW_TITLES[viewName];
+    setNav(viewName);
+    if (target) scrollToSection(target, 'auto');
+    prepareView(viewEls[viewName]);
+    requestScrollUpdate();
+  }
+
+  function navigate(viewName, target, opts) {
+    opts = opts || {};
+    var nextEl = viewEls[viewName];
+    if (!nextEl) return;
+    if (opts.instant) { activateInstant(viewName, target); return; }
+    if (viewName === activeView) {
+      if (target) scrollToSection(target, reduce() ? 'auto' : 'smooth');
+      else window.scrollTo({ top: 0, left: 0, behavior: reduce() ? 'auto' : 'smooth' });
+      return;
+    }
+    var prevEl = viewEls[activeView];
+    var my = ++viewToken;
+    activeView = viewName;
+    document.title = VIEW_TITLES[viewName];
+    setNav(viewName);
+
+    /* Any view left over from a rapid earlier tap is put away right now. */
+    Object.keys(viewEls).forEach(function (k) {
+      var el = viewEls[k];
+      if (!el || el === prevEl || k === viewName) return;
+      el.hidden = true;
+      el.classList.remove('view-entering', 'view-leaving');
+    });
+
+    function enter() {
+      if (my !== viewToken) return;
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      nextEl.hidden = false;
+      if (reduce()) {
+        nextEl.classList.remove('view-entering', 'view-leaving');
+        if (target) scrollToSection(target, 'auto');
+        prepareView(nextEl);
+        requestScrollUpdate();
+        return;
+      }
+      nextEl.classList.remove('view-leaving');
+      nextEl.classList.add('view-entering');
+      void nextEl.offsetWidth; /* commit the entering state before the Water Flow transition */
+      if (target) scrollToSection(target, 'auto');
+      prepareView(nextEl);
+      requestScrollUpdate();
+      window.requestAnimationFrame(function () {
+        if (my !== viewToken) return;
+        window.requestAnimationFrame(function () {
+          if (my !== viewToken) return;
+          nextEl.classList.remove('view-entering');
+          prepareView(nextEl); /* now the view sits at its resting position */
+          requestScrollUpdate();
+        });
+      });
+    }
+
+    if (!prevEl || reduce()) {
+      if (prevEl) {
+        prevEl.hidden = true;
+        prevEl.classList.remove('view-entering', 'view-leaving');
+      }
+      enter();
+      return;
+    }
+    prevEl.classList.add('view-leaving');
+    window.setTimeout(function () {
+      if (my !== viewToken) return;
+      prevEl.hidden = true;
+      prevEl.classList.remove('view-leaving', 'view-entering');
+      enter();
+    }, LEAVE_MS);
+  }
+
+  function routeFromLocation(instant) {
+    var r = routeFromHash(location.hash);
+    navigate(r.view, r.target, { instant: !!instant });
+  }
+
+  window.addEventListener('hashchange', function () { routeFromLocation(false); });
+
+  navLinks.forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      var viewName = a.getAttribute('data-nav');
+      if (a.getAttribute('href') === location.hash) {
+        /* Re-selecting the tab that is already open scrolls back to the top. */
+        e.preventDefault();
+        navigate(viewName, '', {});
+      }
+    });
+  });
+
+  (function initRoute() {
+    var r = routeFromHash(location.hash);
+    var hasSection = r.target && $(r.target);
+    if (r.view === 'home' && !hasSection) {
+      activeView = 'home';
+      document.title = VIEW_TITLES.home;
+      setNav('home');
+      prepareView(viewEls.home);
+    } else {
+      activateInstant(r.view, hasSection ? r.target : '');
+    }
+    /* A deep link is scrolled before the web font swaps in; once Pretendard is ready,
+       settle the same section again unless the reader has already scrolled away. */
+    if (hasSection && document.fonts && document.fonts.ready) {
+      var wasY = window.scrollY;
+      document.fonts.ready.then(function () {
+        if (Math.abs(window.scrollY - wasY) > 2) return;
+        var now = routeFromHash(location.hash);
+        if (now.view === activeView && now.target && $(now.target)) scrollToSection(now.target, 'auto');
+      });
+    }
+  })();
+
+  /* ==================================================================
      Copy feedback — typography specs and colour tokens (inline, no popup)
      ================================================================== */
 
@@ -219,15 +422,13 @@
   }
 
   /* ==================================================================
-     Scroll-linked progress, hero parallax & nav scrollspy
+     Scroll-linked progress & hero parallax (home view only)
      ================================================================== */
 
   var scrollFill = $('scrollFill');
   var heroEl = document.querySelector('.hero');
   var heroBlur = document.querySelector('.hero-blur');
   var heroInner = document.querySelector('.hero-inner');
-  var navLinks = toArray(document.querySelectorAll('.nav-links a'));
-  var spySections = ['water-flow', 'specs', 'principles', 'ecosystem', 'news'].map(function (id) { return $(id); });
   var scrollTicking = false;
 
   function updateScrollEffects() {
@@ -239,7 +440,7 @@
 
     if (scrollFill) scrollFill.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
 
-    if (!reduce() && heroEl) {
+    if (!reduce() && heroEl && activeView === 'home') {
       var heroH = heroEl.offsetHeight || 800;
       var hy = Math.min(y, heroH);
       if (heroBlur) heroBlur.style.transform = 'translate3d(0,' + (hy * 0.22).toFixed(1) + 'px,0)';
@@ -248,16 +449,6 @@
         heroInner.style.opacity = Math.max(0, 1 - (hy / heroH) * 0.55).toFixed(3);
       }
     }
-
-    var probe = y + (window.innerHeight || doc.clientHeight) * 0.35;
-    var current = '';
-    spySections.forEach(function (sec) {
-      if (sec && sec.offsetTop <= probe) current = sec.id;
-    });
-    navLinks.forEach(function (a) {
-      if (current && a.getAttribute('href') === '#' + current) a.setAttribute('aria-current', 'location');
-      else a.removeAttribute('aria-current');
-    });
   }
 
   function requestScrollUpdate() {
