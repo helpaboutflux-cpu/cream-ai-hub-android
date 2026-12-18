@@ -944,23 +944,23 @@
     var ins = state.installs[app.id];
     var status = appStatus(app);
     if (ins && ins.state === 'downloading') {
-      return '<button class="hero-cta brand" data-action="noop">' + ins.percent + '%</button>';
+      return '<button id="heroCta" class="hero-cta brand" data-action="noop">' + ins.percent + '%</button>';
     }
     if (ins && (ins.state === 'installing' || ins.state === 'done')) {
-      return '<button class="hero-cta brand" data-action="noop">설치 중</button>';
+      return '<button id="heroCta" class="hero-cta brand" data-action="noop">설치 중</button>';
     }
     if (ins && ins.state === 'permission') {
-      return '<button class="hero-cta brand" data-action="permAllow">권한 허용</button>';
+      return '<button id="heroCta" class="hero-cta brand" data-action="permAllow">권한 허용</button>';
     }
     if (status === 'update') {
-      return '<button class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
+      return '<button id="heroCta" class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
         ic('download') + '업데이트</button>';
     }
     if (status === 'open') {
-      return '<button class="hero-cta" data-action="open" data-app="' + esc(app.id) + '">' +
+      return '<button id="heroCta" class="hero-cta" data-action="open" data-app="' + esc(app.id) + '">' +
         ic('launch') + '열기</button>';
     }
-    return '<button class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
+    return '<button id="heroCta" class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
       ic('download') + '설치</button>';
   }
 
@@ -1342,7 +1342,14 @@
     '</div>';
   }
 
-  function storeCardHTML() {
+  /* Which face of the store card is on screen (download ticks are handled apart). */
+  function storeCardSignature() {
+    var ins = state.storeInstall;
+    if (ins) return ins.state === 'error' ? 'error:' + (ins.error || '') : ins.state;
+    return storeUpdateAvailable() ? 'update' : 'idle';
+  }
+
+  function storeCardPartsHTML() {
     var rel = state.storeRelease;
     var ins = state.storeInstall;
     var hasUpdate = storeUpdateAvailable();
@@ -1350,35 +1357,85 @@
     var actionHTML = '';
     var statusHTML = '';
     if (ins && ins.state === 'downloading') {
-      actionHTML = '<button class="pill brand sm busy" data-action="noop">' + ins.percent + '%</button>';
-      statusHTML = '<div class="store-progress"><span class="store-progress-fill" style="width:' + ins.percent + '%"></span></div>' +
-        '<div class="store-status">v' + esc(rel ? rel.versionName : '') + ' 내려받는 중 ' + ins.percent + '%</div>';
+      var pct = Math.max(0, Math.min(100, Math.round(Number(ins.percent) || 0)));
+      actionHTML = '<button class="pill brand sm busy" id="storeActionBtn" data-action="noop">' + pct + '%</button>';
+      statusHTML = '<div class="store-progress"><span class="store-progress-fill" id="storeProgressFill" style="width:' + pct + '%"></span></div>' +
+        '<div class="store-status" id="storeStatus">v' + esc(rel ? rel.versionName : '') + ' 내려받는 중 ' + pct + '%</div>';
     } else if (ins && (ins.state === 'installing' || ins.state === 'done')) {
-      actionHTML = '<button class="pill brand sm busy" data-action="noop">설치 중</button>';
-      statusHTML = '<div class="store-status accent">설치 화면 여는 중…</div>';
+      actionHTML = '<button class="pill brand sm busy" id="storeActionBtn" data-action="noop">설치 중</button>';
+      statusHTML = '<div class="store-status accent" id="storeStatus">설치 화면 여는 중…</div>';
     } else if (ins && ins.state === 'permission') {
-      actionHTML = '<button class="pill brand sm" data-action="permAllow">권한 허용</button>';
-      statusHTML = '<div class="store-status warn">알 수 없는 앱 설치를 허용해 주세요</div>';
+      actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="permAllow">권한 허용</button>';
+      statusHTML = '<div class="store-status warn" id="storeStatus">알 수 없는 앱 설치를 허용해 주세요</div>';
     } else if (ins && ins.state === 'error') {
-      actionHTML = '<button class="pill brand sm" data-action="storeUpdate">다시 시도</button>';
-      statusHTML = '<div class="store-status error">' + esc(ins.error || '업데이트에 실패했어요.') + '</div>';
+      actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="storeUpdate">다시 시도</button>';
+      statusHTML = '<div class="store-status error" id="storeStatus">' + esc(ins.error || '업데이트에 실패했어요.') + '</div>';
     } else if (hasUpdate && rel) {
-      actionHTML = '<button class="pill brand sm store-update-btn" data-action="storeUpdate">새 버전 v' + esc(rel.versionName) + ' 업데이트</button>';
-      statusHTML = '<div class="store-status warn">새 버전 v' + esc(rel.versionName) + ' 준비됨' + (rel.sizeBytes ? ' · ' + fmtSize(rel.sizeBytes) : '') + '</div>';
+      actionHTML = '<button class="pill brand sm store-update-btn" id="storeActionBtn" data-action="storeUpdate">새 버전 v' + esc(rel.versionName) + ' 업데이트</button>';
+      statusHTML = '<div class="store-status warn" id="storeStatus">새 버전 v' + esc(rel.versionName) + ' 준비됨' + (rel.sizeBytes ? ' · ' + fmtSize(rel.sizeBytes) : '') + '</div>';
     } else if (rel) {
-      actionHTML = '<button class="pill plain sm" data-action="checkUpdate">업데이트 확인</button>';
-      statusHTML = '<div class="store-status ok"><span class="store-ok">' + ic('shield') + '</span><span>최신 버전 (v' + esc(rel.versionName) + ')</span></div>';
+      actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">업데이트 확인</button>';
+      statusHTML = '<div class="store-status ok" id="storeStatus"><span class="store-ok">' + ic('shield') + '</span><span>최신 버전 (v' + esc(rel.versionName) + ')</span></div>';
     } else {
-      actionHTML = '<button class="pill plain sm" data-action="checkUpdate">업데이트 확인</button>';
+      actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">업데이트 확인</button>';
     }
+    return { actionHTML: actionHTML, statusHTML: statusHTML, hasUpdate: hasUpdate, curLabel: curLabel };
+  }
+
+  function storeCardHTML() {
+    var rel = state.storeRelease;
+    var parts = storeCardPartsHTML();
     return sectionHTML('store', '스토어 정보',
-      '<div class="store-card' + (hasUpdate ? ' has-update' : '') + '">' +
-        '<img class="store-icon" src="icons/velo-store.png" alt="" draggable="false">' +
-        '<div class="store-main"><div class="store-name">Velo Store</div>' +
-          '<div class="store-sub" data-action="storeSecret">현재 ' + esc(curLabel) + '</div></div>' +
-        actionHTML +
-      '</div>' + statusHTML +
-      (hasUpdate && rel && rel.releaseNotes ? '<p class="store-notes">' + esc(rel.releaseNotes) + '</p>' : ''));
+      '<div id="storeCardBody" data-state="' + esc(storeCardSignature()) + '">' +
+        '<div class="store-card' + (parts.hasUpdate ? ' has-update' : '') + '" id="storeCardShell">' +
+          '<img class="store-icon" src="icons/velo-store.png" alt="" draggable="false">' +
+          '<div class="store-main"><div class="store-name">Velo Store</div>' +
+            '<div class="store-sub" data-action="storeSecret">현재 ' + esc(parts.curLabel) + '</div></div>' +
+          parts.actionHTML +
+        '</div>' +
+        '<div id="storeStatusSlot">' + parts.statusHTML + '</div>' +
+      '</div>' +
+      (parts.hasUpdate && rel && rel.releaseNotes ? '<p class="store-notes">' + esc(rel.releaseNotes) + '</p>' : ''));
+  }
+
+  /** Repaints just the button and the status area of the store card; the card, icon and tab stay. */
+  function applyStoreCardParts(body) {
+    var parts = storeCardPartsHTML();
+    var oldBtn = document.getElementById('storeActionBtn');
+    var statusSlot = document.getElementById('storeStatusSlot');
+    var shell = document.getElementById('storeCardShell');
+    if (!oldBtn || !statusSlot || !shell) return false;
+    oldBtn.outerHTML = parts.actionHTML;
+    statusSlot.innerHTML = parts.statusHTML;
+    shell.classList.toggle('has-update', parts.hasUpdate);
+    body.setAttribute('data-state', storeCardSignature());
+    return true;
+  }
+
+  /** Writes a download tick straight into the store card, never repainting the `나` tab. */
+  function syncStoreUpdateUi() {
+    if (state.tab !== 'me') return;
+    var body = document.getElementById('storeCardBody');
+    if (!body) return;
+    var ins = state.storeInstall;
+    var rel = state.storeRelease;
+    if (ins && ins.state === 'downloading') {
+      var pct = Math.max(0, Math.min(100, Math.round(Number(ins.percent) || 0)));
+      var fill = document.getElementById('storeProgressFill');
+      var btn = document.getElementById('storeActionBtn');
+      var status = document.getElementById('storeStatus');
+      if (body.getAttribute('data-state') === 'downloading' && fill && btn && status) {
+        fill.style.width = pct + '%';
+        btn.textContent = pct + '%';
+        status.textContent = 'v' + (rel ? rel.versionName : '') + ' 내려받는 중 ' + pct + '%';
+        return;
+      }
+      if (applyStoreCardParts(body)) body.setAttribute('data-state', 'downloading');
+      return;
+    }
+    var sig = storeCardSignature();
+    if (body.getAttribute('data-state') === sig) return;
+    applyStoreCardParts(body);
   }
 
   /* ------------------------------------------------------------------ */
@@ -2247,8 +2304,8 @@
   /* ------------------------------------------------------------------ */
 
   function syncInstallUi(app) {
+    var ins = state.installs[app.id];
     if (state.detailOpen && state.detailId === app.id) {
-      var ins = state.installs[app.id];
       var fill = document.getElementById('ctaFill');
       var lbl = document.getElementById('ctaLabel');
       if (ins && ins.state === 'downloading' && fill && lbl) {
@@ -2267,8 +2324,31 @@
     }
     var hero = document.querySelector('.hero');
     if (hero && hero.getAttribute('data-app') === app.id) {
-      var inner = document.getElementById('heroInner');
-      if (inner) inner.outerHTML = heroCardHTML(app, featuredApps().length);
+      /* Only the CTA button changes while the APK downloads — the hero card stays put. */
+      var hcta = document.getElementById('heroCta');
+      if (hcta) {
+        if (ins && ins.state === 'downloading') {
+          hcta.textContent = ins.percent + '%';
+          hcta.className = 'hero-cta brand';
+          hcta.setAttribute('data-action', 'noop');
+          hcta.removeAttribute('data-app');
+        } else if (ins && ins.state === 'permission') {
+          hcta.textContent = '권한 허용';
+          hcta.className = 'hero-cta brand';
+          hcta.setAttribute('data-action', 'permAllow');
+          hcta.removeAttribute('data-app');
+        } else if (ins && (ins.state === 'installing' || ins.state === 'done')) {
+          hcta.textContent = '설치 중';
+          hcta.className = 'hero-cta brand';
+          hcta.setAttribute('data-action', 'noop');
+          hcta.removeAttribute('data-app');
+        } else {
+          hcta.outerHTML = heroCta(app);
+        }
+      } else {
+        var inner = document.getElementById('heroInner');
+        if (inner) inner.outerHTML = heroCardHTML(app, featuredApps().length);
+      }
     }
     var bell = document.getElementById('bellBadge');
     if (bell) {
@@ -2375,16 +2455,16 @@
     if (cur && (cur.state === 'downloading' || cur.state === 'installing' || cur.state === 'done')) return;
     if (state.native && window.VeloStore && window.VeloStore.downloadAndInstall) {
       state.storeInstall = { state: 'downloading', percent: 0, error: '' };
-      if (state.tab === 'me') renderTab(false);
+      syncStoreUpdateUi();
       try {
         window.VeloStore.downloadAndInstall('velo-store', rel.apkUrl);
       } catch (e) {
         state.storeInstall = { state: 'error', error: '업데이트를 시작하지 못했어요.' };
-        if (state.tab === 'me') renderTab(false);
+        syncStoreUpdateUi();
       }
     } else if (state.demo) {
       state.storeInstall = { state: 'downloading', percent: 0, error: '' };
-      if (state.tab === 'me') renderTab(false);
+      syncStoreUpdateUi();
       clearInterval(state.simTimers.store);
       state.simTimers.store = setInterval(function () {
         var ins = state.storeInstall;
@@ -2393,15 +2473,15 @@
         if (ins.percent >= 100) {
           clearInterval(state.simTimers.store);
           ins.state = 'installing';
-          if (state.tab === 'me') renderTab(false);
+          syncStoreUpdateUi();
           setTimeout(function () {
             state.storeInstall = null;
             showToast('Velo Store ' + rel.versionName + ' 설치 화면을 열었어요 (미리보기)');
-            if (state.tab === 'me') renderTab(false);
+            syncStoreUpdateUi();
           }, 1000);
           return;
         }
-        if (state.tab === 'me') renderTab(false);
+        syncStoreUpdateUi();
       }, 160);
     } else {
       showToast('스토어 업데이트는 안드로이드 Velo Store 앱에서 설치돼요');
@@ -2455,7 +2535,7 @@
         state.storeInstall = { state: 'error', percent: 0, error: payload.error || '업데이트에 실패했어요.' };
         showToast(payload.error || '업데이트에 실패했어요');
       }
-      if (state.tab === 'me') renderTab(false);
+      if (state.tab === 'me') syncStoreUpdateUi();
       return;
     }
     var app = state.byId.get(payload.appId);
