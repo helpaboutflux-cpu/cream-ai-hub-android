@@ -17,6 +17,64 @@
   var LOGIN_PAGE = 'auth.html?next=';
   var MAX_LOG = 60;
 
+  /* ---------------- Velo Flow line icons (1.75px · shared by portal + admin) ---------------- */
+
+  var ICON_BODY = {
+    spark: '<path d="M12 3.6 13.9 9l5.5 1.9-5.5 1.9L12 18.3l-1.9-5.5L4.6 10.9 10.1 9z"/><path d="M18.5 16.5 19 18l1.5.5-1.5.5-.5 1.5-.5-1.5L16.5 18l1.5-.5z"/>',
+    check: '<path d="M4.6 12.4l4.8 4.8L19.4 7"/>',
+    login: '<path d="M13.5 4H17a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3.5"/><path d="M4 12h10.5"/><path d="m10.5 8 4 4-4 4"/>',
+    logout: '<path d="M10.5 4H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3.5"/><path d="M9.5 12H20"/><path d="m16 8 4 4-4 4"/>',
+    package: '<path d="M12 3.5 19.5 7.5v9L12 20.5 4.5 16.5v-9z"/><path d="M4.5 7.5 12 11.5l7.5-4"/><path d="M12 11.5v9"/>',
+    eye: '<path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>',
+    eyeOff: '<path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 5.8c5.8 0 9.2 6.2 9.2 6.2a16.8 16.8 0 0 1-3.1 3.9"/><path d="M6.4 7.8A16.2 16.2 0 0 0 2.8 12S6.2 18.2 12 18.2c1.5 0 2.9-.4 4.1-1"/><path d="M10 10a2.8 2.8 0 0 0 4 4"/>',
+    install: '<rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4"/><path d="M12 7.2v6"/><path d="m9.4 10.6 2.6 2.6 2.6-2.6"/>',
+    checkCircle: '<circle cx="12" cy="12" r="8.5"/><path d="m8.4 12.2 2.4 2.4 4.8-5.2"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.4V12l3 1.8"/>',
+    history: '<path d="M4.2 12a7.8 7.8 0 1 0 2.3-5.5"/><path d="M4 4.6v3.8h3.8"/><path d="M12 8v4.2l2.8 1.7"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.6 12h16.8"/><path d="M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.2-3.9-8.5S9.4 5.9 12 3.5z"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3"/>',
+    trash: '<path d="M4.5 7h15"/><path d="M9.5 7V4.8h5V7"/><path d="M6.3 7l.9 12.2a1.4 1.4 0 0 0 1.4 1.3h6.8a1.4 1.4 0 0 0 1.4-1.3L17.7 7"/><path d="M10 11v5.6M14 11v5.6"/>',
+    pencil: '<path d="M4.5 19.5l1-4.2L16 4.8a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.7 18.5z"/><path d="m14.8 6 3.2 3.2"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    chevronUp: '<path d="m6 14.5 6-6 6 6"/>',
+    download: '<path d="M12 4v11"/><path d="m8 11 4 4 4-4"/><path d="M5 19.5h14"/>',
+    rocket: '<path d="M12 3.5c3 2.2 4.6 5.5 4.6 9.3l-2.3 2.3H9.7l-2.3-2.3c0-3.8 1.6-7.1 4.6-9.3z"/><circle cx="12" cy="10.2" r="1.7"/><path d="m9.7 15.1-2.2 2.3 2.6-.5M14.3 15.1l2.2 2.3-2.6-.5"/><path d="M10.6 18.3c.3 1 .8 1.7 1.4 2.1.6-.4 1.1-1.1 1.4-2.1"/>',
+    tag: '<path d="M12.6 3.8H19a1.3 1.3 0 0 1 1.3 1.3v6.4l-8.5 8.5a1.5 1.5 0 0 1-2.1 0L4 14.4a1.5 1.5 0 0 1 0-2.1z"/><circle cx="15.8" cy="8.2" r="1.2"/>',
+    shield: '<path d="M12 3.5 19 6v5.3c0 4.2-2.7 7.4-7 9.2-4.3-1.8-7-5-7-9.2V6z"/><path d="m8.8 12.2 2.3 2.3 4.2-4.6"/>',
+    bell: '<path d="M6.4 16.5h11.2l-1.4-2.1V10a4.2 4.2 0 0 0-8.4 0v4.4z"/><path d="M10.1 19.3a2 2 0 0 0 3.8 0"/>',
+    megaphone: '<path d="M4 10v4a1.4 1.4 0 0 0 1.4 1.4H8l5 3.6V5L8 8.6H5.4A1.4 1.4 0 0 0 4 10z"/><path d="M16.4 8.6a4.6 4.6 0 0 1 0 6.8"/><path d="M19 6.2a8 8 0 0 1 0 11.6"/>',
+    wrench: '<path d="M14.5 6.3a4 4 0 0 0-5.2 5.2L4 16.8V20h3.2l5.3-5.3a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.3-.6-.6-2.3z"/>',
+    inbox: '<path d="M4 13.5 6.5 5h11L20 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13.5h4.2l1.2 2h5.2l1.2-2H20"/>',
+    key: '<circle cx="8" cy="15.2" r="3.4"/><path d="m10.5 12.7 8.3-8.3"/><path d="m15.6 7.6 2.4 2.4M13 10.2l2.2 2.2"/>',
+    calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.4"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+    external: '<path d="M13 5h6v6"/><path d="M19 5l-8.5 8.5"/><path d="M18 14v4.2a1.3 1.3 0 0 1-1.3 1.3H5.6a1.3 1.3 0 0 1-1.3-1.3V7.1a1.3 1.3 0 0 1 1.3-1.3H10"/>',
+    users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0"/><path d="M16.2 5.7a3 3 0 0 1 0 5.6M17.8 13.8a5.6 5.6 0 0 1 3.4 5.7"/>',
+    user: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+    send: '<path d="M20 4 3.8 10.5l5.2 2.2L11.2 18z"/><path d="m9 12.7 11-8.7"/>',
+    stats: '<path d="M4 19.5h16"/><path d="M7 19.5v-6M12 19.5V7M17 19.5v-9"/>',
+    layers: '<path d="m12 3.8 8.5 4.5-8.5 4.5L3.5 8.3z"/><path d="m4.2 12.6 7.8 4.1 7.8-4.1"/><path d="m4.2 16.4 7.8 4.1 7.8-4.1"/>',
+    star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/>',
+    route: '<circle cx="6" cy="4.5" r="1.8"/><circle cx="18" cy="19.5" r="1.8"/><path d="M6 6.3v3.2a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v2.2"/>',
+    code: '<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.3 1.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.3-1.3"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.4"/><circle cx="8.6" cy="9.5" r="1.5"/><path d="m4.5 17 5.2-4.6 3.4 3 2.6-2.2 3.8 3.4"/>',
+    hash: '<path d="M9.5 4 7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16"/>',
+    note: '<path d="M6 3.8h9l3.5 3.5v12.9H6z"/><path d="M15 3.8V7.5h3.5"/><path d="M9 12h6M9 15.5h4.2"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+    palette: '<path d="M12 3.6a8.4 8.4 0 1 0 0 16.8c1.2 0 1.9-.9 1.9-1.9 0-.6-.2-1-.5-1.4-.3-.3-.4-.7-.4-1.1 0-1 .8-1.7 1.7-1.7h1.6a4.1 4.1 0 0 0 4.1-4.1c0-3.6-3.6-6.6-8.4-6.6z"/><circle cx="7.8" cy="12" r="1"/><circle cx="9.8" cy="8.4" r="1"/><circle cx="14" cy="7.8" r="1"/>',
+    size: '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><path d="M8.5 12h7"/>',
+    camera: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2L9 5h6l1.5 2h2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.2"/>',
+    pin: '<path d="M12 20.5s6.5-5.4 6.5-10.5a6.5 6.5 0 0 0-13 0c0 5.1 6.5 10.5 6.5 10.5z"/><circle cx="12" cy="10" r="2.3"/>',
+    folder: '<path d="M3.8 7.2A1.7 1.7 0 0 1 5.5 5.5h4l2 2h7A1.7 1.7 0 0 1 20.2 9v8.3a1.7 1.7 0 0 1-1.7 1.7h-13a1.7 1.7 0 0 1-1.7-1.7z"/>',
+    save: '<rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M8 4.5v4.5h7V4.5M8 19.5v-5.5h8v5.5"/>',
+    quote: '<path d="M9.5 7H5.8A1.8 1.8 0 0 0 4 8.8v3A1.8 1.8 0 0 0 5.8 13.6h2.4v1.2a2.6 2.6 0 0 1-2.4 2.6M19.5 7h-3.7a1.8 1.8 0 0 0-1.8 1.8v3a1.8 1.8 0 0 0 1.8 1.8h2.4v1.2a2.6 2.6 0 0 1-2.4 2.6"/>'
+  };
+  function icon(name) {
+    var b = ICON_BODY[name];
+    if (!b) return '';
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
+  }
+
   /* ---------------- helpers ---------------- */
 
   function esc(v) {
@@ -458,6 +516,7 @@
   window.VP = {
     SB_URL: SB_URL, SB_KEY: SB_KEY, CATALOG: CATALOG, CATALOG_BASE: CATALOG_BASE,
     STORE_PAGE: STORE_PAGE, ROW_KEY: ROW_KEY,
+    ic: icon,
     esc: esc, num: num, fmtSize: fmtSize, timeAgo: timeAgo, dateLabel: dateLabel,
     slugId: slugId, absolute: absolute, initials: initials, tone: tone, tones: TONES,
     cats: CATS, catLabel: catLabel,

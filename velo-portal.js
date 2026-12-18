@@ -43,7 +43,11 @@
     arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 12.4l4.8 4.8L19.4 7"/></svg>'
   };
-  function ic(name) { return ICONS[name] || ''; }
+  function ic(name) { return ICONS[name] || (window.VP && VP.ic ? VP.ic(name) : ''); }
+  function emptyHTML(iconName, title, body) {
+    return '<div class="empty"><span class="empty-ic" aria-hidden="true">' + ic(iconName || 'inbox') + '</span>' +
+      '<div><strong>' + esc(title) + '</strong>' + (body ? '<p>' + esc(body) + '</p>' : '') + '</div></div>';
+  }
 
   /* Velo Flow — Water Flow (640ms) card/tile continuity between renders */
   var FLOW_EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
@@ -96,7 +100,7 @@
     try {
       await VP.ready();
     } catch (e) {
-      mainEl.innerHTML = gateHTML('연결을 확인하지 못했어요', '잠시 뒤 새로고침해 주세요.');
+      mainEl.innerHTML = gateHTML('연결을 확인하지 못했어요', '잠시 뒤 새로고침해 주세요.', '', 'inbox');
       return;
     }
     state.account = await VP.account();
@@ -158,8 +162,9 @@
   /* gate                                                                */
   /* ------------------------------------------------------------------ */
 
-  function gateHTML(title, body, actionHTML) {
+  function gateHTML(title, body, actionHTML, iconName) {
     return '<div class="center-card">' +
+      '<span class="center-ic" aria-hidden="true">' + ic(iconName || 'inbox') + '</span>' +
       '<h1>' + esc(title) + '</h1>' +
       '<p>' + body + '</p>' +
       '<div class="acts">' + (actionHTML || '') + '</div>' +
@@ -185,27 +190,38 @@
       pts: ['이메일 인증 코드 · Google 로그인', '관리자 · 개발자 권한 분기', '변경 기록 최대 60건'] }
   ];
 
+  var LP_FACTS = [
+    { ic: 'key', k: '계정', v: 'LK Group 통합 계정' },
+    { ic: 'package', k: '배포', v: 'APK · 웹앱' },
+    { ic: 'stats', k: '통계', v: '조회 · 설치 · 다운로드' },
+    { ic: 'shield', k: '권한', v: '개발자 · 관리자 분기' }
+  ];
+
+  var LP_STEPS = [
+    { ic: 'login', no: '01', t: 'LK 계정으로 로그인', d: 'Velo Store · VeloMusic과 같은 계정으로 바로 들어갑니다.' },
+    { ic: 'package', no: '02', t: '앱 등록 · 편집', d: 'APK 주소, 버전, 아이콘, 스크린샷, 릴리스 노트를 채웁니다.' },
+    { ic: 'send', no: '03', t: '게시 · 검토', d: '관리자는 바로 게시, 개발자는 검토 대기로 저장합니다.' },
+    { ic: 'stats', no: '04', t: '통계 확인', d: '최근 7일 조회와 설치 시작, 다운로드를 확인합니다.' }
+  ];
+
   function landingHTML() {
     var login = VP.loginUrl('velo-portal.html');
     return '<div class="lp">' +
       '<section class="lp-hero">' +
-        '<p class="lp-eyebrow">VELO SOFT DEVELOPER PORTAL · VELO FLOW</p>' +
+        '<p class="lp-eyebrow">' + ic('spark') + '<span>VELO SOFT DEVELOPER PORTAL · VELO FLOW</span></p>' +
         '<h1>Velo Developer Portal</h1>' +
         '<p class="lp-lead">APK 등록부터 버전 배포, 개발자 페이지와 통계까지.<br>Velo Store에 올리는 모든 앱을 한 곳에서 관리합니다.</p>' +
         '<p class="lp-desc">LK 계정 하나로 로그인하면 앱 등록 · 편집, 웹 → APK 변환, 기기별 통계, 개발자 페이지 설정이 바로 열립니다.</p>' +
         '<div class="lp-actions">' +
-          '<a class="btn primary lp-cta" href="' + login + '">LK 계정으로 로그인하여 시작하기' + ic('arrow') + '</a>' +
-          '<a class="btn line" href="' + VP.STORE_PAGE + '">' + ic('store') + 'Velo Store 둘러보기</a>' +
+          '<a class="btn primary lp-cta" href="' + login + '">' + ic('login') + 'LK 계정으로 로그인하여 시작하기' + ic('arrow') + '</a>' +
+          '<a class="btn line lp-cta2" href="' + VP.STORE_PAGE + '">' + ic('store') + 'Velo Store 둘러보기' + ic('external') + '</a>' +
         '</div>' +
-        '<ul class="lp-facts">' +
-          '<li><span class="k">계정</span><span class="v">LK Group 통합 계정</span></li>' +
-          '<li><span class="k">배포</span><span class="v">APK · 웹앱</span></li>' +
-          '<li><span class="k">통계</span><span class="v">조회 · 설치 · 다운로드</span></li>' +
-          '<li><span class="k">권한</span><span class="v">개발자 · 관리자 분기</span></li>' +
-        '</ul>' +
+        '<ul class="lp-facts">' + LP_FACTS.map(function (f) {
+          return '<li><span class="k">' + ic(f.ic) + f.k + '</span><span class="v">' + f.v + '</span></li>';
+        }).join('') + '</ul>' +
       '</section>' +
       '<section class="lp-sec" id="features">' +
-        '<div class="lp-sec-head"><p class="lp-eyebrow">기능</p><h2>개발자가 Velo Store에 앱을 올리는 데 필요한 전부</h2></div>' +
+        '<div class="lp-sec-head"><p class="lp-eyebrow">' + ic('layers') + '<span>기능</span></p><h2>개발자가 Velo Store에 앱을 올리는 데 필요한 전부</h2></div>' +
         '<div class="lp-grid">' + LP_FEATURES.map(function (f) {
           return '<article class="lp-card">' +
             '<div class="lp-card-top"><span class="lp-ic" aria-hidden="true">' + ic(f.ic) + '</span><span class="lp-no">' + f.no + '</span></div>' +
@@ -215,26 +231,24 @@
         }).join('') + '</div>' +
       '</section>' +
       '<section class="lp-sec">' +
-        '<div class="lp-sec-head"><p class="lp-eyebrow">시작 흐름</p><h2>로그인에서 게시까지, 네 단계</h2></div>' +
-        '<ol class="lp-steps">' +
-          '<li><b>01</b><h3>LK 계정으로 로그인</h3><p>Velo Store · VeloMusic과 같은 계정으로 바로 들어갑니다.</p></li>' +
-          '<li><b>02</b><h3>앱 등록 · 편집</h3><p>APK 주소, 버전, 아이콘, 스크린샷, 릴리스 노트를 채웁니다.</p></li>' +
-          '<li><b>03</b><h3>게시 · 검토</h3><p>관리자는 바로 게시, 개발자는 검토 대기로 저장합니다.</p></li>' +
-          '<li><b>04</b><h3>통계 확인</h3><p>최근 7일 조회와 설치 시작, 다운로드를 확인합니다.</p></li>' +
-        '</ol>' +
+        '<div class="lp-sec-head"><p class="lp-eyebrow">' + ic('route') + '<span>시작 흐름</span></p><h2>로그인에서 게시까지, 네 단계</h2></div>' +
+        '<ol class="lp-steps">' + LP_STEPS.map(function (s) {
+          return '<li><div class="lp-step-top"><span class="lp-step-ic" aria-hidden="true">' + ic(s.ic) + '</span><b>' + s.no + '</b></div>' +
+            '<h3>' + s.t + '</h3><p>' + s.d + '</p></li>';
+        }).join('') + '</ol>' +
       '</section>' +
       '<section class="lp-band">' +
-        '<div><p class="lp-eyebrow">시작하기</p><h2>지금 LK 계정으로 로그인하세요</h2><p class="lp-band-d">로그인하면 이 소개 페이지 대신 바로 개발자 포털 콘솔이 열립니다.</p></div>' +
-        '<a class="btn primary" href="' + login + '">LK 계정으로 로그인하여 시작하기' + ic('arrow') + '</a>' +
+        '<div><p class="lp-eyebrow">' + ic('rocket') + '<span>시작하기</span></p><h2>지금 LK 계정으로 로그인하세요</h2><p class="lp-band-d">로그인하면 이 소개 페이지 대신 바로 개발자 포털 콘솔이 열립니다.</p></div>' +
+        '<a class="btn primary" href="' + login + '">' + ic('login') + 'LK 계정으로 로그인하여 시작하기' + ic('arrow') + '</a>' +
       '</section>' +
-      '<footer class="lp-foot"><span>Velo Developer Portal · Velo Soft</span><span>Soft Hub · LK Group</span></footer>' +
+      '<footer class="lp-foot"><span class="lp-foot-i">' + ic('spark') + 'Velo Developer Portal · Velo Soft</span><span class="lp-foot-i">' + ic('globe') + 'Soft Hub · LK Group</span></footer>' +
     '</div>';
   }
 
   function renderGate() {
     topEl.innerHTML =
       '<a class="btn line sm" href="' + VP.STORE_PAGE + '">' + ic('store') + '스토어</a>' +
-      '<a class="btn ghost sm" href="' + VP.loginUrl('velo-portal.html') + '">로그인</a>';
+      '<a class="btn ghost sm" href="' + VP.loginUrl('velo-portal.html') + '">' + ic('login') + '로그인</a>';
     mainEl.innerHTML = landingHTML();
   }
 
@@ -243,6 +257,7 @@
     if (!a) { topEl.innerHTML = ''; return; }
     topEl.innerHTML =
       '<a class="btn ghost sm" href="' + VP.STORE_PAGE + '">' + ic('store') + '스토어</a>' +
+      (state.admin ? '<span class="vp-role portal-only">' + ic('shield') + '관리자</span>' : '') +
       '<span class="vp-who"><span class="avatar">' + esc(VP.initials(a.name)) + '</span>' +
       '<span class="name">' + esc(a.name) + '</span></span>';
   }
@@ -288,8 +303,9 @@
     '</nav>';
   }
 
-  function tile(k, v, s) {
-    return '<div class="tile"><div class="k">' + esc(k) + '</div>' +
+  function tile(k, v, s, iconName) {
+    return '<div class="tile"><div class="tile-head"><span class="tile-ic" aria-hidden="true">' + ic(iconName || 'layers') + '</span>' +
+      '<div class="k">' + esc(k) + '</div></div>' +
       '<div class="v">' + esc(v) + '</div>' +
       (s ? '<div class="s">' + esc(s) + '</div>' : '') + '</div>';
   }
@@ -307,17 +323,18 @@
         '</div><span class="day">' + d.label + '</span></div>';
     }).join('');
     return '<div class="chart-card"><div class="chart">' + cols + '</div>' +
-      '<div class="chart-legend"><i></i>조회<i class="install"></i>설치 시작</div></div>';
+      '<div class="chart-legend"><span class="lg">' + ic('eye') + '조회</span><span class="lg install">' + ic('install') + '설치 시작</span></div></div>';
   }
 
   function logHTML(limit) {
     var reg = state.reg || { log: [] };
     var items = (reg.log || []).slice(0, limit || 8);
     if (!items.length) {
-      return '<div class="empty"><strong>아직 기록이 없어요</strong><p>앱을 등록하거나 고치면 여기에 남습니다.</p></div>';
+      return emptyHTML('history', '아직 기록이 없어요', '앱을 등록하거나 고치면 여기에 남습니다.');
     }
     return '<div class="log-list">' + items.map(function (l) {
-      return '<div class="log-row"><span class="when">' + esc(VP.timeAgo(l.at)) + '</span>' +
+      var lk = l.kind === 'admin' ? 'shield' : (l.kind === 'save' ? 'pencil' : 'history');
+      return '<div class="log-row"><span class="log-ic" aria-hidden="true">' + ic(lk) + '</span><span class="when">' + esc(VP.timeAgo(l.at)) + '</span>' +
         '<span class="what">' + (l.target ? '<b>' + esc(l.target) + '</b> · ' : '') + esc(l.note || l.kind) + '</span></div>';
     }).join('') + '</div>';
   }
@@ -348,25 +365,26 @@
       }).join('') + '</tbody></table>';
 
     return '<div class="vp-head">' +
+        '<p class="vp-eyebrow">' + ic('overview') + '<span>OVERVIEW · 개발자 포털</span></p>' +
         '<h1>' + esc(state.account.name) + '님의 포털</h1>' +
         '<p>' + Object.keys((state.reg && state.reg.developers) || {}).join(' · ') +
           ' · 앱 ' + c.apps + '개 · 게시 ' + c.published + '개' +
           (c.pending ? ' · 검토 대기 ' + c.pending + '개' : '') + '</p>' +
       '</div>' +
       '<div class="tiles">' +
-        tile('게시 중인 앱', num(c.published), c.pending ? '검토 대기 ' + c.pending : '') +
-        tile('조회', num(sum ? sum.views : 0), sum && sum.todayViews ? '오늘 ' + num(sum.todayViews) : '') +
-        tile('설치 시작', num(sum ? sum.installs : 0), sum && sum.todayInstalls ? '오늘 ' + num(sum.todayInstalls) : '') +
-        tile('다운로드 완료', num(sum ? sum.downloads : 0), '') +
+        tile('게시 중인 앱', num(c.published), c.pending ? '검토 대기 ' + c.pending : '', 'package') +
+        tile('조회', num(sum ? sum.views : 0), sum && sum.todayViews ? '오늘 ' + num(sum.todayViews) : '', 'eye') +
+        tile('설치 시작', num(sum ? sum.installs : 0), sum && sum.todayInstalls ? '오늘 ' + num(sum.todayInstalls) : '', 'install') +
+        tile('다운로드 완료', num(sum ? sum.downloads : 0), '', 'checkCircle') +
       '</div>' +
-      (sum ? chartHTML(sum) : '<div class="empty"><strong>' + esc(state.statsError || '통계를 불러오는 중이에요') + '</strong><p>조회와 설치는 Velo Store 앱이 켜져 있을 때 한 줄씩 쌓입니다.</p></div>') +
+      (sum ? chartHTML(sum) : emptyHTML('stats', state.statsError || '통계를 불러오는 중이에요', '조회와 설치는 Velo Store 앱이 켜져 있을 때 한 줄씩 쌓입니다.')) +
       '<div class="vp-sec" style="margin-top:32px">' +
-        '<div class="vp-sec-head"><h2>앱별 통계</h2>' +
+        '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('stats') + '</span>앱별 통계</h2>' +
           '<span class="meta">' + (state.statsAt ? '최근 7일 · ' + esc(VP.timeAgo(new Date(state.statsAt).toISOString())) + ' 불러옴' : '') + '</span></div>' +
-        (appRows.length ? table : '<div class="empty"><strong>등록된 앱이 없어요</strong><p>앱 탭에서 첫 앱을 등록해 보세요.</p></div>') +
+        (appRows.length ? table : emptyHTML('package', '등록된 앱이 없어요', '앱 탭에서 첫 앱을 등록해 보세요.')) +
       '</div>' +
       '<div class="vp-sec">' +
-        '<div class="vp-sec-head"><h2>최근 변경</h2></div>' + logHTML(6) +
+        '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('history') + '</span>최근 변경</h2></div>' + logHTML(6) +
       '</div>';
   }
 
@@ -379,7 +397,8 @@
 
   function statusChip(status) {
     var cls = status === 'published' ? 'pub' : (status === 'pending' ? 'wait' : 'hide');
-    return '<span class="chip ' + cls + '">' + esc(statusLabel(status)) + '</span>';
+    var icn = status === 'published' ? 'checkCircle' : (status === 'pending' ? 'clock' : 'eyeOff');
+    return '<span class="chip ' + cls + '">' + ic(icn) + esc(statusLabel(status)) + '</span>';
   }
 
   /* ------------------------------------------------------------------ */
@@ -409,11 +428,11 @@
       '<div class="top">' +
         '<img class="icon" src="' + esc(iconSrc(a)) + '" alt="">' +
         '<div class="body"><div class="name">' + esc(a.name || '새 앱') + statusChip(a.status) +
-          (a.source === 'catalog' ? '<span class="chip src">카탈로그</span>' : '') +
-          (a.featured ? '<span class="chip pub">추천</span>' : '') + '</div>' +
+          (a.source === 'catalog' ? '<span class="chip src">' + ic('globe') + '카탈로그</span>' : '') +
+          (a.featured ? '<span class="chip pub">' + ic('star') + '추천</span>' : '') + '</div>' +
           '<div class="sub">' + esc(meta.join(' · ')) + '</div></div>' +
         '<div class="acts">' +
-          '<button class="btn ghost sm" data-action="appEdit" data-id="' + esc(a.id) + '">' + (editing ? '닫기' : '편집') + '</button>' +
+          '<button class="btn ghost sm" data-action="appEdit" data-id="' + esc(a.id) + '">' + ic(editing ? 'chevronUp' : 'pencil') + (editing ? '닫기' : '편집') + '</button>' +
         '</div>' +
       '</div>' +
       (editing ? appEditorHTML(a) : '') +
@@ -437,8 +456,14 @@
       input = '<input type="' + (o.type || 'text') + '" id="' + id + '" value="' + esc(value || '') +
         '" placeholder="' + esc(o.placeholder || '') + '"' + (o.step ? ' step="' + o.step + '"' : '') + '>';
     }
-    return '<div class="field' + (o.full ? ' full' : '') + '"><label for="' + id + '">' + esc(label) + '</label>' +
+    return '<div class="field' + (o.full ? ' full' : '') + '"><label for="' + id + '">' + (o.icon ? ic(o.icon) : '') + esc(label) + '</label>' +
       input + (o.note ? '<span class="note">' + esc(o.note) + '</span>' : '') + '</div>';
+  }
+
+  function edGroupHTML(iconName, title, meta, fieldsHTML) {
+    return '<div class="ed-group"><div class="ed-group-head"><span class="ed-group-ic" aria-hidden="true">' + ic(iconName) + '</span>' +
+      '<h4>' + esc(title) + '</h4>' + (meta ? '<span class="meta">' + esc(meta) + '</span>' : '') + '</div>' +
+      '<div class="grid2">' + fieldsHTML + '</div></div>';
   }
 
   function appEditorHTML(a) {
@@ -446,28 +471,32 @@
     var devNames = Object.keys((state.reg && state.reg.developers) || {});
     if (a.developer && devNames.indexOf(a.developer) < 0) devNames.push(a.developer);
     var catOpts = VP.cats.map(function (c) { return { id: c.id, label: c.label }; });
+    var basic = field('앱 이름', 'f-name', a.name, { placeholder: 'VeloMusic', icon: 'apps' }) +
+        field('개발자', 'f-developer', a.developer, { type: 'select', options: devNames.map(function (d) { return { id: d, label: d }; }), icon: 'developers' }) +
+        field('패키지 이름', 'f-package', a.packageName, { placeholder: 'com.lkgroup.velostore', icon: 'code' }) +
+        field('카테고리', 'f-category', a.category, { type: 'select', options: catOpts, icon: 'layers' });
+    var release = field('버전 이름', 'f-version', a.versionName, { placeholder: '1.0.4', icon: 'tag' }) +
+        field('버전 코드', 'f-code', a.versionCode, { type: 'number', placeholder: '5', icon: 'hash' }) +
+        field('APK 주소', 'f-apk', a.apkUrl, { type: 'url', full: true, placeholder: 'https://…/VeloStore-v1.0.4.apk', icon: 'link' }) +
+        field('APK 크기 (바이트)', 'f-size', a.sizeBytes, { type: 'number', placeholder: '4594313', icon: 'size' }) +
+        field('아이콘 주소', 'f-icon', a.icon, { placeholder: 'icons/velomusic.png 또는 https://…png', icon: 'image' });
+    var notes = field('한 줄 소개', 'f-tagline', a.tagline, { full: true, placeholder: '유튜브 뮤직을 백그라운드로, 끊김 없이.', icon: 'quote' }) +
+        field('설명', 'f-desc', a.description, { type: 'textarea', full: true, icon: 'note' }) +
+        field('새로운 기능 (릴리스 노트)', 'f-whats', a.whatsNew, { type: 'textarea', full: true, note: '첫 줄에 버전과 한 줄 요약을 쓰면 상세 화면 상단에 그대로 보입니다.', icon: 'megaphone' }) +
+        field('스크린샷 주소', 'f-shots', (a.screenshots || []).join('\n'), { type: 'textarea', full: true, note: '한 줄에 하나씩. 비워 두면 기존 스크린샷을 그대로 씁니다.', icon: 'image' });
     return '<div class="editor">' +
-      '<div class="grid2">' +
-        field('앱 이름', 'f-name', a.name, { placeholder: 'VeloMusic' }) +
-        field('개발자', 'f-developer', a.developer, { type: 'select', options: devNames.map(function (d) { return { id: d, label: d }; }) }) +
-        field('패키지 이름', 'f-package', a.packageName, { placeholder: 'com.lkgroup.velostore' }) +
-        field('카테고리', 'f-category', a.category, { type: 'select', options: catOpts }) +
-        field('버전 이름', 'f-version', a.versionName, { placeholder: '1.0.4' }) +
-        field('버전 코드', 'f-code', a.versionCode, { type: 'number', placeholder: '5' }) +
-        field('APK 주소', 'f-apk', a.apkUrl, { type: 'url', full: true, placeholder: 'https://…/VeloStore-v1.0.4.apk' }) +
-        field('APK 크기 (바이트)', 'f-size', a.sizeBytes, { type: 'number', placeholder: '4594313' }) +
-        field('아이콘 주소', 'f-icon', a.icon, { placeholder: 'icons/velomusic.png 또는 https://…png' }) +
-        field('한 줄 소개', 'f-tagline', a.tagline, { full: true, placeholder: '유튜브 뮤직을 백그라운드로, 끊김 없이.' }) +
-        field('설명', 'f-desc', a.description, { type: 'textarea', full: true }) +
-        field('새로운 기능 (릴리스 노트)', 'f-whats', a.whatsNew, { type: 'textarea', full: true, note: '첫 줄에 버전과 한 줄 요약을 쓰면 상세 화면 상단에 그대로 보입니다.' }) +
-        field('스크린샷 주소', 'f-shots', (a.screenshots || []).join('\n'), { type: 'textarea', full: true, note: '한 줄에 하나씩. 비워 두면 기존 스크린샷을 그대로 씁니다.' }) +
-      '</div>' +
+      '<div class="editor-head"><span class="editor-ic" aria-hidden="true">' + ic(isNew ? 'plus' : 'package') + '</span>' +
+        '<div><strong>' + (isNew ? '새 앱 등록' : esc(a.name || '앱') + ' 편집') + '</strong>' +
+        '<span class="sub">' + (isNew ? '기본 정보 · 버전 배포 · 릴리스 노트를 채워 주세요' : '기본 정보 · 버전 배포 · 릴리스 노트를 고칩니다') + '</span></div></div>' +
+      edGroupHTML('apps', '기본 정보', '앱 · 개발자 · 패키지 · 카테고리', basic) +
+      edGroupHTML('rocket', '버전 배포', '버전 · APK · 아이콘', release) +
+      edGroupHTML('megaphone', '소개 · 릴리스 노트', '태그라인 · 설명 · 스크린샷', notes) +
       '<div class="foot" style="margin-top:16px">' +
-        '<label class="switch"><input type="checkbox" id="f-featured"' + (a.featured ? ' checked' : '') + '>홈 추천에 올리기</label>' +
-        (state.admin ? '<label class="switch"><input type="checkbox" id="f-publish" checked>바로 게시</label>' : '') +
-        '<button class="btn purple" data-action="appSave" data-id="' + esc(a.id) + '">' + (isNew ? '앱 등록' : '저장') + '</button>' +
-        '<button class="btn ghost" data-action="appEdit" data-id="' + esc(a.id) + '">취소</button>' +
-        (isNew ? '' : '<button class="btn danger sm" style="margin-left:auto" data-action="appDelete" data-id="' + esc(a.id) + '">' +
+        '<label class="switch"><input type="checkbox" id="f-featured"' + (a.featured ? ' checked' : '') + '>' + ic('star') + '홈 추천에 올리기</label>' +
+        (state.admin ? '<label class="switch"><input type="checkbox" id="f-publish" checked>' + ic('send') + '바로 게시</label>' : '') +
+        '<button class="btn purple" data-action="appSave" data-id="' + esc(a.id) + '">' + ic(isNew ? 'plus' : 'check') + (isNew ? '앱 등록' : '저장') + '</button>' +
+        '<button class="btn ghost" data-action="appEdit" data-id="' + esc(a.id) + '">' + ic('close') + '취소</button>' +
+        (isNew ? '' : '<button class="btn danger sm" style="margin-left:auto" data-action="appDelete" data-id="' + esc(a.id) + '">' + ic('trash') +
           (state.confirmDelete === a.id ? '정말 삭제' : '삭제') + '</button>') +
       '</div>' +
     '</div>';
@@ -481,19 +510,21 @@
       return d || String(x.name).localeCompare(String(y.name), 'ko');
     });
     return '<div class="vp-head">' +
+        '<p class="vp-eyebrow">' + ic('apps') + '<span>APPS · 등록과 버전</span></p>' +
         '<h1>앱</h1>' +
         '<p>APK를 등록하고 버전·설명·아이콘·스크린샷을 고칩니다. 게시한 앱은 같은 계정으로 로그인한 Velo Store에 바로 반영돼요.</p>' +
         '<div class="row-actions"><button class="btn primary" data-action="appNew">' + ic('plus') + '새 앱 등록</button>' +
-        '<a class="btn line" href="' + VP.CATALOG + '" target="_blank" rel="noopener">' + ic('catalog') + '공개 카탈로그 보기</a></div>' +
+        '<a class="btn line" href="' + VP.CATALOG + '" target="_blank" rel="noopener">' + ic('globe') + '공개 카탈로그 보기' + ic('external') + '</a></div>' +
       '</div>' +
-      '<div class="cards">' + list.map(appCardHTML).join('') + '</div>' +
+      (list.length ? '<div class="cards">' + list.map(appCardHTML).join('') + '</div>' : emptyHTML('package', '등록된 앱이 없어요', '새 앱 등록으로 첫 앱을 올려 보세요.')) +
       '<div class="vp-sec" style="margin-top:32px">' +
-        '<div class="vp-sec-head"><h2>공개 카탈로그</h2>' +
+        '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('globe') + '</span>공개 카탈로그</h2>' +
           '<span class="meta">' + (state.catalog ? '앱 ' + state.catalog.apps.length + '개 · 스토어 v' + esc((state.catalog.storeRelease || {}).versionName || '') : '불러오지 못함') + '</span></div>' +
         '<p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">' +
           '로그인한 기기의 Velo Store는 이 계정의 포털 내용을 그대로 읽습니다. 로그인하지 않은 방문자에게도 같은 목록을 보여 주려면 아래 파일을 공개 카탈로그로 올리면 돼요.</p>' +
-        '<button class="btn ghost" data-action="catalogDownload">' + ic('catalog') + '공개 카탈로그 JSON 내려받기</button> ' +
-        '<button class="btn line" data-action="catalogCopy">' + ic('catalog') + 'JSON 복사</button>' +
+        '<div class="row-actions" style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn ghost" data-action="catalogDownload">' + ic('download') + '공개 카탈로그 JSON 내려받기</button>' +
+        '<button class="btn line" data-action="catalogCopy">' + ic('copy') + 'JSON 복사</button></div>' +
       '</div>';
   }
 
@@ -612,22 +643,24 @@
       '<h3>' + esc(d.name) + '</h3>' +
       '<div class="tag">' + esc(d.tagline || '한 줄 소개를 넣어 주세요') + '</div>' +
       '<div class="about">' + esc(d.about || '') + '</div>' +
-      '<div class="facts"><span>앱 ' + appCount + '개</span><span>' + esc(d.since || '') + '</span></div>' +
+      '<div class="facts"><span>' + ic('package') + '앱 ' + appCount + '개</span><span>' + ic('calendar') + esc(d.since || '') + '</span></div>' +
     '</div>';
   }
 
   function devEditorHTML(name, d) {
     return '<div class="editor">' +
+      '<div class="editor-head"><span class="editor-ic" aria-hidden="true">' + ic('developers') + '</span>' +
+        '<div><strong>' + esc(name) + ' 페이지 편집</strong><span class="sub">배너 톤 · 모노그램 · 소개 문구</span></div></div>' +
       '<div class="grid2">' +
-        field('개발자 이름', 'd-name', d.name, {}) +
-        field('모노그램', 'd-monogram', d.monogram || VP.initials(name), { note: '배너 왼쪽 사각형에 들어가는 1~2글자' }) +
-        field('한 줄 소개', 'd-tagline', d.tagline, { full: true }) +
-        field('소개', 'd-about', d.about, { type: 'textarea', full: true }) +
-        field('시작', 'd-since', d.since, { placeholder: '2026년부터' }) +
-        field('메시 톤', 'd-tone', d.tone, { type: 'select', options: Object.keys(VP.tones).map(function (k) { return { id: k, label: VP.tones[k].label }; }) }) +
+        field('개발자 이름', 'd-name', d.name, { icon: 'developers' }) +
+        field('모노그램', 'd-monogram', d.monogram || VP.initials(name), { note: '배너 왼쪽 사각형에 들어가는 1~2글자', icon: 'quote' }) +
+        field('한 줄 소개', 'd-tagline', d.tagline, { full: true, icon: 'quote' }) +
+        field('소개', 'd-about', d.about, { type: 'textarea', full: true, icon: 'note' }) +
+        field('시작', 'd-since', d.since, { placeholder: '2026년부터', icon: 'calendar' }) +
+        field('메시 톤', 'd-tone', d.tone, { type: 'select', options: Object.keys(VP.tones).map(function (k) { return { id: k, label: VP.tones[k].label }; }), icon: 'palette' }) +
       '</div>' +
-      '<div class="foot"><button class="btn purple" data-action="devSave" data-name="' + esc(name) + '">저장</button>' +
-        '<button class="btn ghost" data-action="devEdit" data-name="' + esc(name) + '">취소</button>' +
+      '<div class="foot"><button class="btn purple" data-action="devSave" data-name="' + esc(name) + '">' + ic('check') + '저장</button>' +
+        '<button class="btn ghost" data-action="devEdit" data-name="' + esc(name) + '">' + ic('close') + '취소</button>' +
       '</div>' +
     '</div>';
   }
@@ -636,18 +669,18 @@
     var reg = state.reg || { developers: {}, apps: [] };
     var names = Object.keys(reg.developers);
     if (!names.length) {
-      return '<div class="vp-head"><h1>개발자 페이지</h1></div>' +
-        '<div class="empty"><strong>개발자가 없어요</strong><p>앱을 등록하면 그 개발자의 페이지가 여기에 생깁니다.</p></div>';
+      return '<div class="vp-head"><p class="vp-eyebrow">' + ic('developers') + '<span>DEVELOPERS</span></p><h1>개발자 페이지</h1></div>' +
+        emptyHTML('developers', '개발자가 없어요', '앱을 등록하면 그 개발자의 페이지가 여기에 생깁니다.');
     }
-    return '<div class="vp-head"><h1>개발자 페이지</h1>' +
+    return '<div class="vp-head"><p class="vp-eyebrow">' + ic('developers') + '<span>DEVELOPERS · 브랜드 페이지</span></p><h1>개발자 페이지</h1>' +
         '<p>스토어에서 앱 상세의 개발자 이름을 누르면 열리는 페이지입니다. 배너 톤과 소개를 여기서 정해요.</p></div>' +
       names.map(function (name) {
         var d = reg.developers[name] || {};
         var appCount = (reg.apps || []).filter(function (a) { return a.developer === name && a.status === 'published'; }).length;
         var editing = state.editingDev === name;
         return '<div class="vp-sec">' +
-          '<div class="vp-sec-head"><h2>' + esc(name) + '</h2>' +
-            '<button class="btn ghost sm" data-action="devEdit" data-name="' + esc(name) + '">' + (editing ? '닫기' : '편집') + '</button></div>' +
+          '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('developers') + '</span>' + esc(name) + '</h2>' +
+            '<button class="btn ghost sm" data-action="devEdit" data-name="' + esc(name) + '">' + ic(editing ? 'chevronUp' : 'pencil') + (editing ? '닫기' : '편집') + '</button></div>' +
           devPreviewHTML(d, appCount) +
           (editing ? devEditorHTML(name, d) : '') +
         '</div>';
@@ -681,11 +714,11 @@
   /* ------------------------------------------------------------------ */
 
   var PERMS = [
-    { id: 'camera', label: '카메라', android: 'android.permission.CAMERA' },
-    { id: 'location', label: '위치', android: 'android.permission.ACCESS_FINE_LOCATION' },
-    { id: 'notify', label: '알림', android: 'android.permission.POST_NOTIFICATIONS' },
-    { id: 'files', label: '파일', android: 'android.permission.READ_EXTERNAL_STORAGE' },
-    { id: 'storage', label: '저장', android: 'android.permission.WRITE_EXTERNAL_STORAGE' }
+    { id: 'camera', label: '카메라', android: 'android.permission.CAMERA', ic: 'camera' },
+    { id: 'location', label: '위치', android: 'android.permission.ACCESS_FINE_LOCATION', ic: 'pin' },
+    { id: 'notify', label: '알림', android: 'android.permission.POST_NOTIFICATIONS', ic: 'bell' },
+    { id: 'files', label: '파일', android: 'android.permission.READ_EXTERNAL_STORAGE', ic: 'folder' },
+    { id: 'storage', label: '저장', android: 'android.permission.WRITE_EXTERNAL_STORAGE', ic: 'save' }
   ];
 
   function shellSpec(url, name, pkg, perms, color) {
@@ -701,40 +734,41 @@
   function renderWeb2Apk() {
     var reg = state.reg || { builds: [] };
     var builds = (reg.builds || []).slice(0, 8);
-    return '<div class="vp-head"><h1>웹 → APK</h1>' +
+    return '<div class="vp-head"><p class="vp-eyebrow">' + ic('web2apk') + '<span>WEB → APK · 빌드 요청</span></p><h1>웹 → APK</h1>' +
         '<p>웹 주소를 넣으면 그 사이트를 감싼 WebView 앱의 셸(패키지·시작 주소·권한)을 만들고 빌드 요청으로 남깁니다. 같은 흐름이 Soft Hub의 Web to APK에 그대로 이어집니다.</p></div>' +
       '<div class="vp-sec">' +
         '<div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:14px">' +
-          field('웹 주소', 'b-url', '', { type: 'url', full: true, placeholder: 'https://example.com' }) +
-          field('앱 이름', 'b-name', '', { placeholder: 'My Web App' }) +
-          field('패키지 이름', 'b-package', '', { placeholder: 'com.velo.mywebapp' }) +
-          field('아이콘 색', 'b-color', '#7C3AED', { placeholder: '#7C3AED' }) +
+          field('웹 주소', 'b-url', '', { type: 'url', full: true, placeholder: 'https://example.com', icon: 'globe' }) +
+          field('앱 이름', 'b-name', '', { placeholder: 'My Web App', icon: 'package' }) +
+          field('패키지 이름', 'b-package', '', { placeholder: 'com.velo.mywebapp', icon: 'code' }) +
+          field('아이콘 색', 'b-color', '#7C3AED', { placeholder: '#7C3AED', icon: 'palette' }) +
         '</div>' +
-        '<div class="field" style="margin-top:14px"><label>권한</label>' +
+        '<div class="field" style="margin-top:14px"><label>' + ic('sliders') + '권한</label>' +
           '<div style="display:flex;flex-wrap:wrap;gap:14px">' + PERMS.map(function (p) {
-            return '<label class="switch"><input type="checkbox" id="b-perm-' + p.id + '">' + p.label + '</label>';
+            return '<label class="switch"><input type="checkbox" id="b-perm-' + p.id + '">' + ic(p.ic) + p.label + '</label>';
           }).join('') + '</div></div>' +
         '<div class="editor" style="margin-top:16px;border-radius:16px">' +
-          '<div class="field"><label for="b-spec">셸 사양</label>' +
+          '<div class="field"><label for="b-spec">' + ic('code') + '셸 사양</label>' +
             '<textarea id="b-spec" readonly style="min-height:96px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px">' +
             esc(shellSpec('', '', '', [], '#7C3AED')) + '</textarea>' +
             '<span class="note">주소와 이름을 넣으면 이 값이 바로 갱신됩니다.</span></div>' +
           '<div class="foot">' +
-            '<button class="btn purple" data-action="buildSave">빌드 요청 등록</button>' +
-            '<button class="btn line" data-action="buildSpecCopy">셸 사양 복사</button>' +
-            '<a class="btn ghost" href="index.html?tab=maker" target="_blank" rel="noopener">Soft Hub Web to APK</a>' +
+            '<button class="btn purple" data-action="buildSave">' + ic('rocket') + '빌드 요청 등록</button>' +
+            '<button class="btn line" data-action="buildSpecCopy">' + ic('copy') + '셸 사양 복사</button>' +
+            '<a class="btn ghost" href="index.html?tab=maker" target="_blank" rel="noopener">' + ic('external') + 'Soft Hub Web to APK</a>' +
             '<span class="hint">요청은 이 계정에 저장됩니다</span>' +
           '</div>' +
         '</div>' +
       '</div>' +
       '<div class="vp-sec">' +
-        '<div class="vp-sec-head"><h2>빌드 요청</h2><span class="meta">' + builds.length + '건</span></div>' +
+        '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('rocket') + '</span>빌드 요청</h2><span class="meta">' + builds.length + '건</span></div>' +
         (builds.length ? '<div class="log-list">' + builds.map(function (b) {
-          return '<div class="log-row"><span class="when">' + esc(VP.timeAgo(b.createdAt)) + '</span>' +
+          var built = b.status === 'built';
+          return '<div class="log-row"><span class="log-ic" aria-hidden="true">' + ic(built ? 'checkCircle' : 'rocket') + '</span><span class="when">' + esc(VP.timeAgo(b.createdAt)) + '</span>' +
             '<span class="what"><b>' + esc(b.name || b.url) + '</b> · ' + esc(b.packageName || '') + ' · ' +
-            esc(b.statusLabel || (b.status === 'built' ? '빌드 완료' : '요청됨')) + '</span></div>';
+            esc(b.statusLabel || (built ? '빌드 완료' : '요청됨')) + '</span></div>';
         }).join('') + '</div>'
-          : '<div class="empty"><strong>요청이 없어요</strong><p>웹 주소를 넣고 빌드 요청을 등록해 보세요.</p></div>') +
+          : emptyHTML('rocket', '요청이 없어요', '웹 주소를 넣고 빌드 요청을 등록해 보세요.')) +
       '</div>';
   }
 
@@ -780,25 +814,25 @@
   function renderAccount() {
     var a = state.account;
     var reg = state.reg || { apps: [], builds: [], log: [] };
-    return '<div class="vp-head"><h1>계정</h1><p>이 포털은 Velo Store와 같은 LK 계정을 씁니다.</p></div>' +
+    return '<div class="vp-head"><p class="vp-eyebrow">' + ic('account') + '<span>ACCOUNT · LK GROUP</span></p><h1>계정</h1><p>이 포털은 Velo Store와 같은 LK 계정을 씁니다.</p></div>' +
       '<div class="tiles" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
-        tile('계정', a.name, a.email) +
-        tile('권한', state.admin ? '관리자' : '개발자', state.admin ? '등록한 앱을 바로 게시할 수 있어요' : '저장하면 관리자 검토를 거쳐 게시돼요') +
+        tile('계정', a.name, a.email, 'developers') +
+        tile('권한', state.admin ? '관리자' : '개발자', state.admin ? '등록한 앱을 바로 게시할 수 있어요' : '저장하면 관리자 검토를 거쳐 게시돼요', 'shield') +
       '</div>' +
       '<div class="vp-sec">' +
-        '<div class="vp-sec-head"><h2>내 기록</h2><span class="meta">' + (state.regAt ? esc(VP.timeAgo(state.regAt)) + ' 저장' : '') + '</span></div>' +
+        '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('catalog') + '</span>내 기록</h2><span class="meta">' + (state.regAt ? esc(VP.timeAgo(state.regAt)) + ' 저장' : '') + '</span></div>' +
         '<table class="table"><tbody>' +
-          '<tr><td>등록한 앱</td><td>' + num(reg.apps.length) + '개</td></tr>' +
-          '<tr><td>게시 중</td><td>' + num(counts().published) + '개</td></tr>' +
-          '<tr><td>빌드 요청</td><td>' + num((reg.builds || []).length) + '건</td></tr>' +
-          '<tr><td>변경 기록</td><td>' + num((reg.log || []).length) + '건</td></tr>' +
+          '<tr><td><span class="td-lbl">' + ic('package') + '등록한 앱</span></td><td>' + num(reg.apps.length) + '개</td></tr>' +
+          '<tr><td><span class="td-lbl">' + ic('checkCircle') + '게시 중</span></td><td>' + num(counts().published) + '개</td></tr>' +
+          '<tr><td><span class="td-lbl">' + ic('rocket') + '빌드 요청</span></td><td>' + num((reg.builds || []).length) + '건</td></tr>' +
+          '<tr><td><span class="td-lbl">' + ic('history') + '변경 기록</span></td><td>' + num((reg.log || []).length) + '건</td></tr>' +
         '</tbody></table>' +
       '</div>' +
       '<div class="vp-sec">' +
-        '<div class="vp-sec-head"><h2>데이터</h2></div>' +
+        '<div class="vp-sec-head"><h2><span class="sec-ic" aria-hidden="true">' + ic('sliders') + '</span>데이터</h2></div>' +
         '<div class="row-actions" style="display:flex;gap:8px;flex-wrap:wrap">' +
-          '<button class="btn ghost" data-action="reseed">카탈로그에서 다시 불러오기</button>' +
-          '<button class="btn line" data-action="signOut">로그아웃</button>' +
+          '<button class="btn ghost" data-action="reseed">' + ic('refresh') + '카탈로그에서 다시 불러오기</button>' +
+          '<button class="btn line" data-action="signOut">' + ic('logout') + '로그아웃</button>' +
         '</div>' +
       '</div>';
   }
@@ -821,8 +855,7 @@
     if (!state.reg) {
       renderTop();
       mainEl.innerHTML = '<div class="vp-shell">' + railHTML() +
-        '<div class="vp-body flow-in"><div class="empty"><strong>' + esc(state.loadError || '내 앱 목록을 불러오지 못했어요') + '</strong>' +
-        '<p>잠시 뒤 새로고침해 주세요.</p></div></div></div>';
+        '<div class="vp-body flow-in">' + emptyHTML('inbox', state.loadError || '내 앱 목록을 불러오지 못했어요', '잠시 뒤 새로고침해 주세요.') + '</div></div>';
       playFlow(prev);
       return;
     }
