@@ -52,11 +52,18 @@
     shield: '<path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z"/><path d="m8.8 12.2 2.3 2.3 4.2-4.4"/>',
     refresh: '<path d="M19.5 12a7.5 7.5 0 0 1-13 5.1"/><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.5 3.5v3.6h-3.6"/><path d="M6.5 20.5v-3.6h3.6"/>',
     phone: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18.6h2"/>',
-    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r="1.05" fill="currentColor" stroke="none"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.9" r=".9"/>',
     spark: '<path d="M12 3.6 13.6 9 19 10.6 13.6 12.2 12 17.6 10.4 12.2 5 10.6 10.4 9z"/>',
     chev: '<path d="m9 5 7 7-7 7"/>',
     tag: '<path d="M20.5 13.2 13.2 20.5a2 2 0 0 1-2.8 0L3.5 13.7V3.5h10.2l6.8 6.9a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
-    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/>'
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/>',
+    sliders: '<path d="M4 6.5h6M14 6.5h6M4 12h2.5M10.5 12h9.5M4 17.5h8.5M16.5 17.5h3.5"/><circle cx="12" cy="6.5" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="14.5" cy="17.5" r="2"/>',
+    eye: '<path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+    check: '<path d="m5 12.5 4.4 4.4L19 7.6"/>',
+    devices: '<rect x="2.8" y="4.8" width="12.4" height="9.4" rx="1.8"/><path d="M6.2 18h5.6M9 14.2V18"/><rect x="16.6" y="8.2" width="4.9" height="11.2" rx="1.5"/><path d="M18.7 17.2h.7"/>',
+    layers: '<path d="M12 3.8 4 8l8 4.2L20 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.4 8 4.2 8-4.2"/>',
+    star: '<path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
+    logout: '<path d="M14.5 5H18a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 18 19h-3.5"/><path d="m10 8-4 4 4 4"/><path d="M6 12h9"/>'
   };
 
   var CATS = [
@@ -160,6 +167,20 @@
   function catLabel(id) {
     var c = CATS.filter(function (x) { return x.id === id; })[0];
     return c ? c.label : id;
+  }
+
+  function catIcon(id) {
+    var c = CATS.filter(function (x) { return x.id === id; })[0];
+    return c ? c.icon : 'grid';
+  }
+
+  /* Small inline icon + text pair used in meta lines (version, size, category). */
+  function metaPiece(icon, html) {
+    return '<span class="rmeta">' + ic(icon) + '<span>' + html + '</span></span>';
+  }
+
+  function pillLabel(act) {
+    return (act.icon ? ic(act.icon) : '') + '<span class="pill-label">' + act.label + '</span>';
   }
 
   function resolveAsset(base, path) {
@@ -870,6 +891,7 @@
       '<div class="tb-brand"><img class="tb-mark" src="icons/velo-store.png" alt="">' +
         '<h1 class="tb-title" id="tbTitle">Store</h1></div>' +
       '<div class="tb-actions">' +
+        '<button class="icon-btn" id="searchTrigger" data-action="search" aria-label="앱 검색">' + ic('search') + '</button>' +
         '<button class="icon-btn" data-action="bell" aria-label="업데이트 알림">' + ic('bell') +
           '<span class="dot-badge hidden" id="bellBadge">0</span></button>' +
         '<button class="icon-btn filled" id="profileBtn" data-action="profile" aria-label="내 앱">' + ic('person') + '</button>' +
@@ -897,6 +919,8 @@
     navEl.classList.toggle('hidden', !!state.detailOpen);
     topbarEl.classList.toggle('hidden', !!state.detailOpen);
     if (tbTitleEl) tbTitleEl.textContent = TAB_TITLES[state.tab] || 'Store';
+    var stBtn = document.getElementById('searchTrigger');
+    if (stBtn) stBtn.classList.toggle('hidden', state.tab === 'dev');
     Array.prototype.forEach.call(navEl.querySelectorAll('.dock-tab'), function (btn) {
       btn.classList.toggle('on', btn.getAttribute('data-tab') === state.tab);
     });
@@ -963,10 +987,10 @@
       return '<button id="heroCta" class="hero-cta brand" data-action="noop">' + ins.percent + '%</button>';
     }
     if (ins && (ins.state === 'installing' || ins.state === 'done')) {
-      return '<button id="heroCta" class="hero-cta brand" data-action="noop">설치 중</button>';
+      return '<button id="heroCta" class="hero-cta brand" data-action="noop"><span class="spin-ic">' + ic('refresh') + '</span>설치 중</button>';
     }
     if (ins && ins.state === 'permission') {
-      return '<button id="heroCta" class="hero-cta brand" data-action="permAllow">권한 허용</button>';
+      return '<button id="heroCta" class="hero-cta brand" data-action="permAllow">' + ic('shield') + '권한 허용</button>';
     }
     if (status === 'update') {
       return '<button id="heroCta" class="hero-cta brand" data-action="install" data-app="' + esc(app.id) + '">' +
@@ -982,10 +1006,9 @@
 
   function heroCardHTML(app, total) {
     var status = appStatus(app);
-    var flag = status === 'update' ? '업데이트' : (status === 'open' ? '설치됨' : '새 앱');
     return '<div class="hero-inner" id="heroInner">' +
       '<div class="hero-top">' +
-        '<span class="hero-kicker">추천 앱 <span class="hero-count">' + (state.spot + 1) + ' / ' + total + '</span></span>' +
+        '<span class="hero-kicker">' + ic('spark') + '추천 앱 <span class="hero-count">' + (state.spot + 1) + ' / ' + total + '</span></span>' +
       '</div>' +
       '<div class="hero-main">' +
         '<img class="hero-icon" src="' + esc(app._icon) + '" alt="" draggable="false">' +
@@ -994,9 +1017,9 @@
       '</div>' +
       '<div class="hero-foot">' +
         '<div class="tags">' +
-          '<span class="tag">' + esc(versionLabel(app)) + '</span>' +
-          (app.sizeBytes ? '<span class="tag">' + fmtSize(app.sizeBytes) + '</span>' : '') +
-          '<span class="tag accent">' + esc(catLabel(app.category)) + '</span>' +
+          '<span class="tag">' + ic('tag') + esc(versionLabel(app)) + '</span>' +
+          (app.sizeBytes ? '<span class="tag">' + ic('box') + fmtSize(app.sizeBytes) + '</span>' : '') +
+          '<span class="tag accent">' + ic(catIcon(app.category)) + esc(catLabel(app.category)) + '</span>' +
         '</div>' + heroCta(app) +
       '</div>' +
     '</div>' +
@@ -1180,31 +1203,34 @@
   function cardHTML(app) {
     var st = appStatus(app);
     var flag = '';
-    if (app.new) flag = '<span class="card-flag">NEW</span>';
-    else if (st === 'update') flag = '<span class="card-flag">업데이트</span>';
+    if (app.new) flag = '<span class="card-flag">' + ic('spark') + 'NEW</span>';
+    else if (st === 'update') flag = '<span class="card-flag">' + ic('update') + '업데이트</span>';
     var act = rowActionInfo(app);
     return '<div class="card" role="button" tabindex="0" data-app="' + esc(app.id) + '">' +
       '<div class="card-top"><img class="card-icon" src="' + esc(app._icon) + '" alt="" loading="lazy">' + flag + '</div>' +
       '<div class="card-name">' + esc(app.name) + '</div>' +
       '<div class="card-line">' + esc(app.tagline || '') + '</div>' +
       '<div class="card-foot">' +
-        '<span class="card-ver">' + esc(versionLabel(app)) + '</span>' +
+        '<div class="card-meta">' +
+          '<span class="card-ver">' + ic('tag') + '<span>' + esc(versionLabel(app)) + '</span></span>' +
+          (app.sizeBytes ? '<span class="card-size">' + ic('box') + '<span>' + fmtSize(app.sizeBytes) + '</span></span>' : '') +
+        '</div>' +
         '<button class="pill ' + act.cls + ' sm" data-action="rowPrimary" data-app="' + esc(app.id) + '" ' +
-          'data-row-action="' + esc(app.id) + '">' + act.label + '</button>' +
+          'data-row-action="' + esc(app.id) + '">' + pillLabel(act) + '</button>' +
       '</div>' +
     '</div>';
   }
 
   function rowActionInfo(app) {
-    if (app.type === 'web') return { label: '열기', cls: 'soft' };
+    if (app.type === 'web') return { label: '열기', cls: 'soft', icon: 'launch' };
     var ins = state.installs[app.id];
-    if (ins && ins.state === 'downloading') return { label: ins.percent + '%', cls: 'busy' };
-    if (ins && (ins.state === 'installing' || ins.state === 'done')) return { label: '설치 중', cls: 'busy' };
-    if (ins && ins.state === 'permission') return { label: '권한 필요', cls: 'busy' };
+    if (ins && ins.state === 'downloading') return { label: ins.percent + '%', cls: 'busy', icon: 'download' };
+    if (ins && (ins.state === 'installing' || ins.state === 'done')) return { label: '설치 중', cls: 'busy', icon: 'refresh' };
+    if (ins && ins.state === 'permission') return { label: '권한 필요', cls: 'busy', icon: 'shield' };
     var st = appStatus(app);
-    if (st === 'update') return { label: '업데이트', cls: 'brand' };
-    if (st === 'open') return { label: '열기', cls: 'brand' };
-    return { label: '설치', cls: 'brand' };
+    if (st === 'update') return { label: '업데이트', cls: 'brand', icon: 'update' };
+    if (st === 'open') return { label: '열기', cls: 'brand', icon: 'launch' };
+    return { label: '설치', cls: 'brand', icon: 'download' };
   }
 
   function rowHTML(app) {
@@ -1212,32 +1238,35 @@
     var inst = state.installed[app.packageName];
     var sub;
     if (app.type === 'web') {
-      sub = esc(app.developer) + ' · 웹 앱';
+      sub = metaPiece('globe', esc(app.developer)) + '<span class="rdot">·</span>' + metaPiece('grid', '웹 앱');
     } else if (st === 'update') {
-      sub = 'v' + esc(inst.versionName) + ' <span class="accent">→ v' + esc(app.versionName) + '</span>';
+      sub = metaPiece('update', 'v' + esc(inst.versionName) + ' <span class="accent">→ v' + esc(app.versionName) + '</span>');
     } else if (st === 'open') {
-      sub = 'v' + esc(app.versionName) + ' · 설치됨 · ' + (app.sizeBytes ? fmtSize(app.sizeBytes) : catLabel(app.category));
+      sub = metaPiece('tag', 'v' + esc(app.versionName)) + '<span class="rdot">·</span>' + metaPiece('check', '설치됨') +
+        (app.sizeBytes ? '<span class="rdot">·</span>' + metaPiece('box', fmtSize(app.sizeBytes)) : '');
     } else {
-      sub = (app.sizeBytes ? fmtSize(app.sizeBytes) + ' · ' : '') + catLabel(app.category) + ' · ' + esc(app.developer);
+      sub = (app.sizeBytes ? metaPiece('box', fmtSize(app.sizeBytes)) + '<span class="rdot">·</span>' : '') +
+        metaPiece(catIcon(app.category), esc(catLabel(app.category))) + '<span class="rdot">·</span>' + metaPiece('code', esc(app.developer));
     }
     var act = rowActionInfo(app);
     return '<div class="row" role="button" tabindex="0" data-app="' + esc(app.id) + '">' +
       '<img class="row-icon" src="' + esc(app._icon) + '" alt="" loading="lazy">' +
       '<div class="row-main"><div class="row-name">' + esc(app.name) + '</div><div class="row-sub">' + sub + '</div></div>' +
       '<button class="pill ' + act.cls + '" data-action="rowPrimary" data-app="' + esc(app.id) + '" ' +
-        'data-row-action="' + esc(app.id) + '">' + act.label + '</button>' +
+        'data-row-action="' + esc(app.id) + '">' + pillLabel(act) + '</button>' +
     '</div>';
   }
 
-  function sectionHTML(id, title, body, more, moreAction) {
+  function sectionHTML(id, title, body, more, moreAction, iconName) {
     var moreHTML = '';
     if (more) {
       moreHTML = moreAction
         ? '<button class="sec-more accent" data-action="' + moreAction + '">' + more + '</button>'
         : '<span class="sec-more">' + more + '</span>';
     }
+    var headIcon = iconName ? '<span class="sec-ic">' + ic(iconName) + '</span>' : '';
     return '<section class="sec" id="sec-' + id + '">' +
-      '<div class="sec-head"><h2 class="sec-title">' + title + '</h2>' + moreHTML + '</div>' +
+      '<div class="sec-head"><div class="sec-heading">' + headIcon + '<h2 class="sec-title">' + title + '</h2></div>' + moreHTML + '</div>' +
       body + '</section>';
   }
 
@@ -1252,7 +1281,7 @@
       '<span class="ub-ic">' + ic('update') + '</span>' +
       '<div class="ub-main"><div class="ub-title">업데이트 ' + ups.length + '개 준비됨</div>' +
         '<div class="ub-sub">' + esc(head) + '</div></div>' +
-      '<button class="pill brand sm" data-action="updateAll">모두 업데이트</button>' +
+      '<button class="pill brand sm" data-action="updateAll">' + ic('download') + '<span class="pill-label">모두 업데이트</span></button>' +
     '</div>';
   }
 
@@ -1271,7 +1300,7 @@
     return (updatableApps().length ? updateBannerHTML() : '') +
       sectionHTML('all', '모든 앱',
         '<div class="grid">' + state.apps.map(cardHTML).join('') + '</div>',
-        state.apps.length + '개') +
+        state.apps.length + '개', null, 'grid') +
       '<p class="me-note">Velo Store v' + esc(state.storeVersion) + ' (빌드 ' + esc(state.storeVersionCode) + ') · LK Group</p>';
   }
 
@@ -1313,17 +1342,21 @@
       var hay = [a.name, a.developer, catLabel(a.category), a.tagline || '', a.description || ''].join(' ').toLowerCase();
       return hay.indexOf(q) !== -1;
     });
-    var head;
-    if (q) head = '‘' + esc(state.query.trim()) + '’ 검색 결과 ' + list.length + '개';
-    else if (state.category === 'updates') head = '업데이트 가능한 앱 · ' + list.length + '개';
-    else if (state.category !== 'all') head = esc(catLabel(state.category)) + ' · ' + list.length + '개';
+    var head, headIcon = 'grid', filtered = false;
+    if (q) { head = '‘' + esc(state.query.trim()) + '’ 검색 결과 ' + list.length + '개'; headIcon = 'search'; filtered = true; }
+    else if (state.category === 'updates') { head = '업데이트 가능한 앱 · ' + list.length + '개'; headIcon = 'update'; filtered = true; }
+    else if (state.category !== 'all') { head = esc(catLabel(state.category)) + ' · ' + list.length + '개'; headIcon = catIcon(state.category); filtered = true; }
     else head = '전체 앱 · ' + list.length + '개';
     if (!list.length) {
-      return '<div class="empty"><div class="empty-art">' + ic('search') + '</div>' +
+      return '<div class="empty"><div class="empty-art">' + ic(q ? 'search' : catIcon(state.category)) + '</div>' +
         '<h3>' + (q ? '검색 결과가 없어요' : '앱이 없어요') + '</h3>' +
         '<p>' + (q ? '다른 이름이나 카테고리로 찾아보세요.' : '이 카테고리의 앱은 아직 없어요.') + '</p></div>';
     }
-    return '<div class="result-head">' + head + '</div><div class="rows">' + list.map(rowHTML).join('') + '</div>';
+    var reset = filtered
+      ? '<button class="result-reset" data-action="clearFilter">' + ic('close') + '필터 해제</button>'
+      : '';
+    return '<div class="result-head"><span class="result-ico">' + ic(headIcon) + '</span><span class="result-text">' + head + '</span>' + reset + '</div>' +
+      '<div class="rows">' + list.map(rowHTML).join('') + '</div>';
   }
 
   function renderSearch() {
@@ -1389,26 +1422,33 @@
     var statusHTML = '';
     if (ins && ins.state === 'downloading') {
       var pct = Math.max(0, Math.min(100, Math.round(Number(ins.percent) || 0)));
-      actionHTML = '<button class="pill brand sm busy" id="storeActionBtn" data-action="noop">' + pct + '%</button>';
+      actionHTML = '<button class="pill brand sm busy" id="storeActionBtn" data-action="noop">' + ic('download') +
+        '<span class="pill-label" id="storeActionLabel">' + pct + '%</span></button>';
       statusHTML = '<div class="store-progress"><span class="store-progress-fill" id="storeProgressFill" style="width:' + pct + '%"></span></div>' +
         '<div class="store-status" id="storeStatus">v' + esc(rel ? rel.versionName : '') + ' 내려받는 중 ' + pct + '%</div>';
     } else if (ins && (ins.state === 'installing' || ins.state === 'done')) {
-      actionHTML = '<button class="pill brand sm busy" id="storeActionBtn" data-action="noop">설치 중</button>';
-      statusHTML = '<div class="store-status accent" id="storeStatus">설치 화면 여는 중…</div>';
+      actionHTML = '<button class="pill brand sm busy" id="storeActionBtn" data-action="noop"><span class="spin-ic">' + ic('refresh') +
+        '</span><span class="pill-label" id="storeActionLabel">설치 중</span></button>';
+      statusHTML = '<div class="store-status accent" id="storeStatus">' + ic('phone') + '설치 화면 여는 중…</div>';
     } else if (ins && ins.state === 'permission') {
-      actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="permAllow">권한 허용</button>';
+      actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="permAllow">' + ic('shield') +
+        '<span class="pill-label" id="storeActionLabel">권한 허용</span></button>';
       statusHTML = '<div class="store-status warn" id="storeStatus">알 수 없는 앱 설치를 허용해 주세요</div>';
     } else if (ins && ins.state === 'error') {
-      actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="storeUpdate">다시 시도</button>';
+      actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="storeUpdate">' + ic('download') +
+        '<span class="pill-label" id="storeActionLabel">다시 시도</span></button>';
       statusHTML = '<div class="store-status error" id="storeStatus">' + esc(ins.error || '업데이트에 실패했어요.') + '</div>';
     } else if (hasUpdate && rel) {
-      actionHTML = '<button class="pill brand sm store-update-btn" id="storeActionBtn" data-action="storeUpdate">v' + esc(rel.versionName) + ' 업데이트</button>';
-      statusHTML = '<div class="store-status warn" id="storeStatus">새 버전 v' + esc(rel.versionName) + ' 준비됨' + (rel.sizeBytes ? ' · ' + fmtSize(rel.sizeBytes) : '') + '</div>';
+      actionHTML = '<button class="pill brand sm store-update-btn" id="storeActionBtn" data-action="storeUpdate">' + ic('update') +
+        '<span class="pill-label" id="storeActionLabel">v' + esc(rel.versionName) + ' 업데이트</span></button>';
+      statusHTML = '<div class="store-status warn" id="storeStatus">' + ic('spark') + '새 버전 v' + esc(rel.versionName) + ' 준비됨' + (rel.sizeBytes ? ' · ' + fmtSize(rel.sizeBytes) : '') + '</div>';
     } else if (rel) {
-      actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">업데이트 확인</button>';
+      actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">' + ic('refresh') +
+        '<span class="pill-label" id="storeActionLabel">업데이트 확인</span></button>';
       statusHTML = '<div class="store-status ok" id="storeStatus"><span class="store-ok">' + ic('shield') + '</span><span>최신 버전 (v' + esc(rel.versionName) + ')</span></div>';
     } else {
-      actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">업데이트 확인</button>';
+      actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">' + ic('refresh') +
+        '<span class="pill-label" id="storeActionLabel">업데이트 확인</span></button>';
     }
     return { actionHTML: actionHTML, statusHTML: statusHTML, hasUpdate: hasUpdate, curLabel: curLabel };
   }
@@ -1426,7 +1466,8 @@
         '</div>' +
         '<div id="storeStatusSlot">' + parts.statusHTML + '</div>' +
       '</div>' +
-      (parts.hasUpdate && rel && rel.releaseNotes ? '<p class="store-notes">' + esc(rel.releaseNotes) + '</p>' : ''));
+      (parts.hasUpdate && rel && rel.releaseNotes ? '<p class="store-notes">' + esc(rel.releaseNotes) + '</p>' : ''),
+      null, null, 'box');
   }
 
   /** Repaints just the button and the status area of the store card; the card, icon and tab stay. */
@@ -1454,10 +1495,11 @@
       var pct = Math.max(0, Math.min(100, Math.round(Number(ins.percent) || 0)));
       var fill = document.getElementById('storeProgressFill');
       var btn = document.getElementById('storeActionBtn');
+      var lbl = document.getElementById('storeActionLabel');
       var status = document.getElementById('storeStatus');
       if (body.getAttribute('data-state') === 'downloading' && fill && btn && status) {
         fill.style.width = pct + '%';
-        btn.textContent = pct + '%';
+        if (lbl) lbl.textContent = pct + '%'; else btn.textContent = pct + '%';
         status.textContent = 'v' + (rel ? rel.versionName : '') + ' 내려받는 중 ' + pct + '%';
         return;
       }
@@ -1554,7 +1596,7 @@
           '<div class="lk-who"><div class="lk-name">LK 계정으로 로그인</div>' +
             '<div class="lk-mail">다른 기기 설치 요청과 앱 버전을 한 계정으로 맞춰요</div></div>' +
         '</div>' +
-        '<button class="lk-login" data-action="login">LK 계정으로 로그인</button>' +
+        '<button class="lk-login" data-action="login">' + ic('person') + '<span>LK 계정으로 로그인</span></button>' +
       '</div>';
     }
     var devices = otherDevices().length;
@@ -1568,14 +1610,14 @@
         '<span class="lk-avatar">' + esc(accountInitial()) + '</span>' +
         '<div class="lk-who"><div class="lk-name">' + esc(accountName()) + '</div>' +
           '<div class="lk-mail">' + esc(accountEmail()) + '</div></div>' +
-        '<button class="pill plain sm" data-action="logout">로그아웃</button>' +
+        '<button class="pill plain sm" data-action="logout">' + ic('logout') + '<span class="pill-label">로그아웃</span></button>' +
       '</div>' +
       '<div class="lk-foot">' +
         '<span class="lk-state' + (state.auth.error ? ' warn' : ' ok') + '">' +
           (state.auth.syncing ? '<span class="lk-spin"></span>' : ic('shield')) + '<span>' + esc(status) + '</span></span>' +
         '<span class="lk-devices">' +
           '<span class="lk-chip">' + ic('phone') + '이 기기 ' + esc(deviceName()) + '</span>' +
-          '<span class="lk-chip accent">다른 기기 ' + devices + '대</span>' +
+          '<span class="lk-chip accent">' + ic('devices') + '다른 기기 ' + devices + '대</span>' +
         '</span>' +
       '</div>' +
     '</div>';
@@ -1584,20 +1626,21 @@
   function deviceAppRow(dev, entry) {
     var app = state.byId.get(entry.appId) || null;
     var known = app ? appStatus(app) : 'install';
-    var label, cls;
-    if (!app) { label = '없는 앱'; cls = 'plain'; }
-    else if (known === 'open') { label = '최신'; cls = 'plain'; }
-    else if (known === 'update') { label = '업데이트'; cls = 'soft'; }
-    else { label = '설치'; cls = 'brand'; }
-    var icon = app ? app._icon : 'icons/velo-store.png';
+    var label, cls, icon;
+    if (!app) { label = '없는 앱'; cls = 'plain'; icon = ''; }
+    else if (known === 'open') { label = '최신'; cls = 'plain'; icon = 'check'; }
+    else if (known === 'update') { label = '업데이트'; cls = 'soft'; icon = 'update'; }
+    else { label = '설치'; cls = 'brand'; icon = 'download'; }
+    var appIcon = app ? app._icon : 'icons/velo-store.png';
     var name = app ? app.name : (entry.name || entry.packageName);
     var ver = entry.versionName ? 'v' + entry.versionName : '';
     return '<div class="devapp' + (app ? '' : ' muted') + '" role="button" tabindex="0" ' +
       (app ? 'data-app="' + esc(app.id) + '"' : '') + '>' +
-      '<img class="devapp-ic" src="' + esc(icon) + '" alt="" loading="lazy">' +
+      '<img class="devapp-ic" src="' + esc(appIcon) + '" alt="" loading="lazy">' +
       '<span class="devapp-main"><span class="devapp-name">' + esc(name) + '</span>' +
-        '<span class="devapp-ver">' + esc(ver) + '</span></span>' +
-      (app ? '<button class="pill ' + cls + ' sm" data-action="devAppGo" data-app="' + esc(app.id) + '">' + label + '</button>' : '') +
+        '<span class="devapp-ver">' + ic('tag') + esc(ver) + '</span></span>' +
+      (app ? '<button class="pill ' + cls + ' sm" data-action="devAppGo" data-app="' + esc(app.id) + '">' +
+        (icon ? ic(icon) : '') + '<span class="pill-label">' + label + '</span></button>' : '') +
     '</div>';
   }
 
@@ -1618,9 +1661,10 @@
   }
 
   function devicesSectionHTML() {
+    var headIcon = '<span class="sec-ic">' + ic('devices') + '</span>';
     if (!signedIn()) {
       return '<section class="sec" id="sec-devices">' +
-        '<div class="sec-head"><h2 class="sec-title">다른 기기의 앱</h2></div>' +
+        '<div class="sec-head"><div class="sec-heading">' + headIcon + '<h2 class="sec-title">다른 기기의 앱</h2></div></div>' +
         '<div class="dev-empty"><span class="dev-empty-art">' + ic('phone') + '</span>' +
           '<h3>로그인하면 기기가 표시돼요</h3>' +
           '<p>같은 LK 계정으로 로그인한 기기의 앱과 버전이 여기에 모입니다.</p></div>' +
@@ -1636,9 +1680,9 @@
       body = '<div class="devcards">' + others.map(deviceCardHTML).join('') + '</div>';
     }
     return '<section class="sec" id="sec-devices">' +
-      '<div class="sec-head"><h2 class="sec-title">다른 기기의 앱</h2>' +
+      '<div class="sec-head"><div class="sec-heading">' + headIcon + '<h2 class="sec-title">다른 기기의 앱</h2></div>' +
         '<button class="sec-more' + (state.auth.syncing ? '' : ' accent') + '" data-action="syncNow">' +
-          (state.auth.syncing ? '동기화 중' : '동기화') + '</button></div>' +
+          ic('refresh') + (state.auth.syncing ? '동기화 중' : '동기화') + '</button></div>' +
       body +
     '</section>';
   }
@@ -1653,7 +1697,7 @@
         '<div class="reqcard-title">' + esc(req.fromDeviceName || '다른 기기') + '에서 보낸 설치 요청</div>' +
         '<div class="reqcard-sub">' + esc(name) + (req.versionName ? ' ' + esc(req.versionName) : '') + ' · ' + esc(timeAgo(req.createdAt)) + '</div>' +
       '</div>' +
-      '<button class="pill brand sm" data-action="doRequest" data-req="' + esc(req.id) + '">설치</button>' +
+      '<button class="pill brand sm" data-action="doRequest" data-req="' + esc(req.id) + '">' + ic('download') + '<span class="pill-label">설치</span></button>' +
       '<button class="reqcard-x" data-action="dropRequest" data-req="' + esc(req.id) + '" aria-label="요청 닫기">' + ic('close') + '</button>' +
     '</div>';
   }
@@ -1662,7 +1706,7 @@
     var list = pendingRequests();
     if (!list.length) return '';
     return '<section class="sec reqsec' + (compact ? ' compact' : '') + '" id="sec-requests">' +
-      '<div class="sec-head"><h2 class="sec-title">설치 요청<span class="count">' + list.length + '</span></h2></div>' +
+      '<div class="sec-head"><div class="sec-heading"><span class="sec-ic">' + ic('bell') + '</span><h2 class="sec-title">설치 요청<span class="count">' + list.length + '</span></h2></div></div>' +
       '<div class="reqlist">' + list.map(requestCardHTML).join('') + '</div>' +
     '</section>';
   }
@@ -1739,7 +1783,7 @@
       '<div class="sheet-scrim" data-action="sheetClose"></div>' +
       '<div class="sheet" role="dialog" aria-modal="true" aria-label="다른 기기에 설치">' +
         '<span class="sheet-grab"></span>' +
-        '<h3 class="sheet-title">다른 기기에 설치</h3>' +
+        '<h3 class="sheet-title"><span class="sec-ic sm">' + ic('phone') + '</span>다른 기기에 설치</h3>' +
         '<p class="sheet-sub">' + esc(app.name) + ' ' + esc(versionLabel(app)) +
           (app.sizeBytes ? ' (' + fmtSize(app.sizeBytes) + ')' : '') + ' 설치 요청을 어느 기기에 보낼까요?</p>' +
         '<div class="sheet-list">' + devices.map(function (d) {
@@ -1748,9 +1792,9 @@
             '<span class="sheet-ic">' + ic('phone') + '</span>' +
             '<span class="sheet-main"><span class="sheet-name">' + esc(d.name || '기기') + '</span>' +
               '<span class="sheet-sub">' + esc(d.os || '') + ' · ' + esc(timeAgo(d.updatedAt) || '동기화 전') + '</span></span>' +
-            '<span class="sheet-go">' + (busy ? '보내는 중' : '보내기') + '</span></button>';
+            '<span class="sheet-go">' + (busy ? '보내는 중' : '보내기') + ic('chev') + '</span></button>';
         }).join('') + '</div>' +
-        '<button class="sheet-cancel" data-action="sheetClose">취소</button>' +
+        '<button class="sheet-cancel" data-action="sheetClose">' + ic('close') + '<span>취소</span></button>' +
       '</div>';
     host.classList.add('open');
   }
@@ -1887,12 +1931,12 @@
           '<span class="dev-mark-lg">' + esc(initials) + '</span>' +
           '<div class="dev-banner-text"><h1>' + esc(meta.name) + '</h1>' +
             '<p>' + esc(meta.tagline || '') + '</p>' +
-            '<div class="dev-badges"><span class="dev-badge">앱 ' + apps.length + '개</span>' +
-              (meta.since ? '<span class="dev-badge ghost">' + esc(meta.since) + '</span>' : '') + '</div></div>' +
+            '<div class="dev-badges"><span class="dev-badge">' + ic('layers') + '앱 ' + apps.length + '개</span>' +
+              (meta.since ? '<span class="dev-badge ghost">' + ic('calendar') + esc(meta.since) + '</span>' : '') + '</div></div>' +
         '</header>' +
         (meta.about ? '<p class="dev-about">' + esc(meta.about) + '</p>' : '') +
-        (spot ? '<section class="d-sec dev-spot-sec"><h2>대표 앱</h2></section>' + devSpotHTML(spot) : '') +
-        '<section class="d-sec"><h2>' + esc(meta.name) + '의 앱<span class="count">' + apps.length + '</span></h2>' +
+        (spot ? '<section class="d-sec dev-spot-sec"><h2 class="d-sec-title"><span class="sec-ic sm">' + ic('star') + '</span>대표 앱</h2></section>' + devSpotHTML(spot) : '') +
+        '<section class="d-sec"><h2 class="d-sec-title"><span class="sec-ic sm">' + ic('grid') + '</span>' + esc(meta.name) + '의 앱<span class="count">' + apps.length + '</span></h2>' +
           '<div class="grid dev-grid">' + apps.map(cardHTML).join('') + '</div></section>' +
       '</div>';
   }
@@ -1900,18 +1944,26 @@
   function devSpotHTML(app) {
     var st = appStatus(app);
     var action = st === 'update'
-      ? '<button class="pill brand" data-action="install" data-app="' + esc(app.id) + '">' + ic('download') + '업데이트</button>'
+      ? '<button class="pill brand" data-action="install" data-app="' + esc(app.id) + '">' + ic('update') + '<span class="pill-label">업데이트</span></button>'
       : st === 'open'
-        ? '<button class="pill plain" data-action="open" data-app="' + esc(app.id) + '">' + ic('launch') + '열기</button>'
-        : '<button class="pill brand" data-action="install" data-app="' + esc(app.id) + '">' + ic('download') + '설치</button>';
+        ? '<button class="pill plain" data-action="open" data-app="' + esc(app.id) + '">' + ic('launch') + '<span class="pill-label">열기</span></button>'
+        : '<button class="pill brand" data-action="install" data-app="' + esc(app.id) + '">' + ic('download') + '<span class="pill-label">설치</span></button>';
     return '<div class="dev-spot" data-app="' + esc(app.id) + '">' +
       '<img class="dev-spot-ic" src="' + esc(app._icon) + '" alt="">' +
       '<div class="dev-spot-main"><div class="dev-spot-name">' + esc(app.name) + '</div>' +
         '<div class="dev-spot-line">' + esc(app.tagline || app.description || '') + '</div>' +
-        '<div class="dev-spot-tags"><span class="tag">' + esc(versionLabel(app)) + '</span>' +
-          (app.sizeBytes ? '<span class="tag">' + fmtSize(app.sizeBytes) + '</span>' : '') + '</div></div>' +
+        '<div class="dev-spot-tags"><span class="tag">' + ic('tag') + esc(versionLabel(app)) + '</span>' +
+          (app.sizeBytes ? '<span class="tag">' + ic('box') + fmtSize(app.sizeBytes) + '</span>' : '') + '</div></div>' +
       action +
     '</div>';
+  }
+
+  function portalCardHTML() {
+    return '<button class="portal-card" data-action="goDev">' +
+      '<span class="portal-ic">' + ic('code') + '</span>' +
+      '<span class="portal-main"><span class="portal-title">개발자 포털</span>' +
+        '<span class="portal-sub">앱별 조회·설치 통계와 Velo Developer Portal</span></span>' +
+      '<span class="portal-go">' + ic('chev') + '</span></button>';
   }
 
   function renderMe() {
@@ -1928,14 +1980,14 @@
 
     var updatesHTML = updates.length
       ? sectionHTML('updates', '업데이트 가능<span class="count">' + updates.length + '</span>',
-          '<div class="rows">' + updates.map(rowHTML).join('') + '</div>', '모두 업데이트', 'updateAll')
+          '<div class="rows">' + updates.map(rowHTML).join('') + '</div>', ic('download') + '모두 업데이트', 'updateAll', 'update')
       : sectionHTML('updates', '업데이트 가능',
-          '<p class="me-note">설치된 앱이 모두 최신 버전이에요.</p>');
+          '<p class="me-note">설치된 앱이 모두 최신 버전이에요.</p>', null, null, 'update');
 
     var installedHTML = sectionHTML('installed', '설치된 앱' + (installed.length ? '<span class="count">' + installed.length + '</span>' : ''),
       installed.length
         ? '<div class="rows">' + installed.map(rowHTML).join('') + '</div>'
-        : '<p class="me-note">아직 Velo Store에서 설치한 앱이 없어요. 홈에서 앱을 찾아 설치해 보세요.</p>');
+        : '<p class="me-note">아직 Velo Store에서 설치한 앱이 없어요. 홈에서 앱을 찾아 설치해 보세요.</p>', null, null, 'check');
 
     var lastCheckedText;
     var checkedClass = '';
@@ -1961,7 +2013,7 @@
       permValue = state.canInstall ? '허용됨' : '앱 설치 권한이 필요해요';
       permClass = state.canInstall ? 'ok' : 'warn';
       if (!state.canInstall) {
-        permAction = '<button class="pill brand sm" data-action="permAllow">허용</button>';
+        permAction = '<button class="pill brand sm" data-action="permAllow">' + ic('shield') + '<span class="pill-label">허용</span></button>';
       }
     } else {
       permValue = '이 기기에서는 앱 설치 화면이 열려요';
@@ -1972,9 +2024,9 @@
       '<div class="panel">' +
         settingRow('shield', '앱 설치 권한', permValue, permClass, permAction) +
         settingRow('refresh', '업데이트 확인', esc(lastCheckedText), checkedClass,
-          '<button class="pill plain sm" data-action="checkUpdate">확인</button>') +
+          '<button class="pill plain sm" data-action="checkUpdate">' + ic('refresh') + '<span class="pill-label">확인</span></button>') +
         settingRow('phone', '이 기기', deviceLabel, '') +
-      '</div>');
+      '</div>', null, null, 'sliders');
 
     var deviceShort = state.device && state.device.model
       ? state.device.model
@@ -1984,7 +2036,8 @@
       accountCardHTML() +
       '<div id="requestsBox">' + requestsSectionHTML(false) + '</div>' +
       '<div id="devicesBox">' + devicesSectionHTML() + '</div>' +
-      updatesHTML + installedHTML + storeCardHTML() + settingsHTML +
+      updatesHTML + installedHTML + storeCardHTML() + portalCardHTML() + settingsHTML +
+      '<p class="me-note">Velo Store v' + esc(state.storeVersion) + ' (빌드 ' + esc(state.storeVersionCode) + ') · LK Group</p>' +
     '</div>';
   }
 
@@ -1992,9 +2045,10 @@
   /* developer portal                                                    */
   /* ------------------------------------------------------------------ */
 
-  function statTile(label, value, sub) {
+  function statTile(iconName, label, value, sub) {
     return '<div class="stat-tile">' +
-      '<div class="stat-num">' + value + '</div>' +
+      '<div class="stat-top"><div class="stat-num">' + value + '</div>' +
+        '<span class="stat-ic">' + ic(iconName) + '</span></div>' +
       '<div class="stat-label">' + label + '</div>' +
       (sub ? '<div class="stat-sub">' + sub + '</div>' : '') +
     '</div>';
@@ -2005,13 +2059,13 @@
       var s = sum.apps[app.id] || { views: 0, installs: 0, downloads: 0 };
       var inst = state.installed[app.packageName];
       var bits = [];
-      bits.push(s.views ? '조회 ' + fmtCount(s.views) : '조회 0');
-      bits.push(s.installs ? '설치 ' + fmtCount(s.installs) : '설치 0');
-      if (inst) bits.push('내 기기 v' + esc(inst.versionName || ''));
+      bits.push(metaPiece('eye', s.views ? '조회 ' + fmtCount(s.views) : '조회 0'));
+      bits.push(metaPiece('download', s.installs ? '설치 ' + fmtCount(s.installs) : '설치 0'));
+      if (inst) bits.push(metaPiece('phone', '내 기기 v' + esc(inst.versionName || '')));
       return '<div class="row dev-row" role="button" tabindex="0" data-app="' + esc(app.id) + '">' +
         '<img class="row-icon" src="' + esc(app._icon || '') + '" alt="" loading="lazy">' +
         '<div class="row-main"><div class="row-name">' + esc(app.name) + '</div>' +
-          '<div class="row-sub">' + bits.join(' · ') + '</div></div>' +
+          '<div class="row-sub">' + bits.join('') + '</div></div>' +
         '<span class="dev-ver">v' + esc(app.versionName || '') + '</span>' +
       '</div>';
     }).join('');
@@ -2038,15 +2092,15 @@
   function renderDev() {
     var sum = statsSummary();
     var total = sum.views + sum.installs + sum.downloads + sum.opens;
-    var chart = '<div class="sec"><div class="sec-head"><h2 class="sec-title">최근 7일</h2>' +
+    var chart = '<div class="sec"><div class="sec-head"><div class="sec-heading"><span class="sec-ic">' + ic('calendar') + '</span><h2 class="sec-title">최근 7일</h2></div>' +
       '<span class="dev-stamp">' + (state.stats.loading ? '불러오는 중' : (state.stats.error || '지금')) + '</span></div>' +
       devChartHTML(sum) + '</div>';
 
     var stats = '<div class="stat-tiles">' +
-      statTile('조회', fmtCount(sum.views), sum.todayViews ? '오늘 ' + fmtCount(sum.todayViews) : '') +
-      statTile('설치 시작', fmtCount(sum.installs), sum.todayInstalls ? '오늘 ' + fmtCount(sum.todayInstalls) : '') +
-      statTile('다운로드 완료', fmtCount(sum.downloads), '') +
-      statTile('열기', fmtCount(sum.opens), '') +
+      statTile('eye', '조회', fmtCount(sum.views), sum.todayViews ? '오늘 ' + fmtCount(sum.todayViews) : '') +
+      statTile('download', '설치 시작', fmtCount(sum.installs), sum.todayInstalls ? '오늘 ' + fmtCount(sum.todayInstalls) : '') +
+      statTile('box', '다운로드 완료', fmtCount(sum.downloads), '') +
+      statTile('launch', '열기', fmtCount(sum.opens), '') +
     '</div>';
 
     var emptyNote = total ? '' :
@@ -2059,17 +2113,18 @@
       : '<div class="panel"><div class="panel-row"><span class="panel-ic">' + ic('shield') + '</span>' +
           '<div class="panel-main"><div class="panel-title">로그인하면 포털의 수정 내용도 함께 보여요</div>' +
             '<div class="panel-sub">웹 포털에서 올린 앱·개발자 페이지가 이 기기에도 반영됩니다</div></div>' +
-          '<button class="pill brand sm" data-action="login">로그인</button></div></div>';
+          '<button class="pill brand sm" data-action="login">' + ic('person') + '<span class="pill-label">로그인</span></button></div></div>';
 
     return '<div class="page">' +
       '<header class="mast"><p>앱 ' + state.apps.length + '개 · 최근 7일 조회 ' + fmtCount(sum.views) + ' · 설치 시작 ' + fmtCount(sum.installs) + '</p></header>' +
       stats + emptyNote + chart +
-      sectionHTML('dev-apps', '앱별 현황', '<div class="rows">' + devAppsHTML(sum) + '</div>') +
+      sectionHTML('dev-apps', '앱별 현황', '<div class="rows">' + devAppsHTML(sum) + '</div>', null, null, 'grid') +
       sectionHTML('dev-portal', '웹 포털',
-        '<div class="panel"><div class="panel-row"><span class="panel-ic">' + ic('globe') + '</span>' +
+        '<div class="panel"><div class="panel-row"><span class="panel-ic purple">' + ic('globe') + '</span>' +
           '<div class="panel-main"><div class="panel-title">Velo Developer Portal</div>' +
             '<div class="panel-sub">앱 등록·편집, 개발자 페이지, 웹→APK 변환, 전체 통계</div></div>' +
-          '<button class="pill brand sm" data-action="portal">열기</button></div></div>') +
+          '<button class="pill brand sm" data-action="portal">' + ic('launch') + '<span class="pill-label">열기</span></button></div></div>',
+        null, null, 'globe') +
       account +
       '<p class="me-note">Velo Store ' + esc(state.storeVersion) + ' · LK Group</p>' +
     '</div>';
@@ -2208,11 +2263,11 @@
     if (ins.state === 'downloading') {
       return '<button class="cta busy" data-action="noop" aria-label="다운로드 중">' +
         '<span class="cta-fill" id="ctaFill" style="width:' + ins.percent + '%"></span>' +
-        '<span class="cta-label" id="ctaLabel">다운로드 중 ' + ins.percent + '%</span></button>' +
+        '<span class="cta-label"><span class="spin-ic">' + ic('refresh') + '</span><span id="ctaLabel">다운로드 중 ' + ins.percent + '%</span></span></button>' +
         '<div class="cta-hint">내려받는 동안 앱을 나가도 계속돼요</div>';
     }
     if (ins.state === 'installing' || ins.state === 'done') {
-      return '<button class="cta busy" data-action="noop"><span class="cta-label">설치 화면 여는 중…</span></button>' +
+      return '<button class="cta busy" data-action="noop"><span class="cta-label"><span class="spin-ic">' + ic('refresh') + '</span><span>설치 화면 여는 중…</span></span></button>' +
         '<div class="cta-hint">안드로이드 설치 화면에서 설치를 눌러 주세요</div>';
     }
     if (ins.state === 'permission') {
@@ -2257,15 +2312,15 @@
 
   function infoRowsHTML(app) {
     var rows = [];
-    rows.push(['개발자', esc(app.developer)]);
-    if (app.type === 'web') rows.push(['웹 주소', esc(app.webUrl || '')]);
-    else rows.push(['패키지명', '<span class="mono">' + esc(app.packageName) + '</span>']);
-    rows.push(['버전', esc(app.versionName) + (app.versionCode ? ' (' + app.versionCode + ')' : '')]);
-    if (app.type === 'apk') rows.push(['용량', esc(fmtSize(app.sizeBytes) || '-')]);
-    rows.push(['카테고리', esc(catLabel(app.category))]);
-    rows.push(['업데이트', esc(fmtDate(app.updatedAt))]);
+    rows.push(['person', '개발자', esc(app.developer)]);
+    if (app.type === 'web') rows.push(['globe', '웹 주소', esc(app.webUrl || '')]);
+    else rows.push(['code', '패키지명', '<span class="mono">' + esc(app.packageName) + '</span>']);
+    rows.push(['tag', '버전', esc(app.versionName) + (app.versionCode ? ' (' + app.versionCode + ')' : '')]);
+    if (app.type === 'apk') rows.push(['box', '용량', esc(fmtSize(app.sizeBytes) || '-')]);
+    rows.push([catIcon(app.category), '카테고리', esc(catLabel(app.category))]);
+    rows.push(['calendar', '업데이트', esc(fmtDate(app.updatedAt))]);
     return rows.map(function (r) {
-      return '<div class="d-info-row"><span class="k">' + r[0] + '</span><span class="v">' + r[1] + '</span></div>';
+      return '<div class="d-info-row"><span class="k">' + ic(r[0]) + '<span>' + r[1] + '</span></span><span class="v">' + r[2] + '</span></div>';
     }).join('');
   }
 
@@ -2315,7 +2370,7 @@
           '<div class="d-titles"><h1>' + esc(app.name) + '</h1>' +
             (app.tagline ? '<p class="d-tagline">' + esc(app.tagline) + '</p>' : '') +
             (devName
-              ? '<button class="d-dev-link" data-action="developer" data-dev="' + esc(devName) + '">' + esc(devName) +
+              ? '<button class="d-dev-link" data-action="developer" data-dev="' + esc(devName) + '">' + ic('code') + esc(devName) +
                   '<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>'
               : '<div class="d-dev"></div>') +
           '</div>' +
@@ -2328,10 +2383,10 @@
               return '<img src="' + esc(s) + '" alt="' + esc(app.name) + ' 스크린샷" loading="lazy">';
             }).join('') + '</div>'
           : '') +
-        '<section class="d-sec"><h2>새로운 기능</h2>' +
+        '<section class="d-sec"><h2 class="d-sec-title"><span class="sec-ic sm">' + ic('document') + '</span>새로운 기능</h2>' +
           '<div class="d-sub">' + esc(versionLabel(app)) + ' · ' + esc(fmtDate(app.updatedAt)) + '</div>' +
           '<p class="d-body">' + esc(app.whatsNew || '') + '</p></section>' +
-        '<section class="d-sec"><h2>앱 정보</h2><div class="d-info">' + infoRowsHTML(app) + '</div></section>' +
+        '<section class="d-sec"><h2 class="d-sec-title"><span class="sec-ic sm">' + ic('info') + '</span>앱 정보</h2><div class="d-info">' + infoRowsHTML(app) + '</div></section>' +
       '</div>';
   }
 
@@ -2551,7 +2606,7 @@
     var btn = document.querySelector('[data-row-action="' + app.id + '"]');
     if (btn) {
       var act = rowActionInfo(app);
-      btn.textContent = act.label;
+      btn.innerHTML = pillLabel(act);
       btn.className = 'pill ' + act.cls + (btn.classList.contains('sm') ? ' sm' : '');
     }
     var hero = document.querySelector('.hero');
@@ -2560,17 +2615,17 @@
       var hcta = document.getElementById('heroCta');
       if (hcta) {
         if (ins && ins.state === 'downloading') {
-          hcta.textContent = ins.percent + '%';
+          hcta.innerHTML = ic('download') + ins.percent + '%';
           hcta.className = 'hero-cta brand';
           hcta.setAttribute('data-action', 'noop');
           hcta.removeAttribute('data-app');
         } else if (ins && ins.state === 'permission') {
-          hcta.textContent = '권한 허용';
+          hcta.innerHTML = ic('shield') + '권한 허용';
           hcta.className = 'hero-cta brand';
           hcta.setAttribute('data-action', 'permAllow');
           hcta.removeAttribute('data-app');
         } else if (ins && (ins.state === 'installing' || ins.state === 'done')) {
-          hcta.textContent = '설치 중';
+          hcta.innerHTML = '<span class="spin-ic">' + ic('refresh') + '</span>설치 중';
           hcta.className = 'hero-cta brand';
           hcta.setAttribute('data-action', 'noop');
           hcta.removeAttribute('data-app');
@@ -2874,6 +2929,13 @@
       var appId = actionEl.getAttribute('data-app');
       var app = appId ? state.byId.get(appId) : null;
       if (action === 'bell' || action === 'profile') { switchTab('me'); return; }
+      if (action === 'search') { switchTab('search'); return; }
+      if (action === 'goDev') { switchTab('dev'); return; }
+      if (action === 'clearFilter') {
+        state.category = 'all'; state.query = '';
+        renderTab(false);
+        return;
+      }
       if (action === 'login') { login(); return; }
       if (action === 'logout') { logout(); return; }
       if (action === 'syncNow') { syncDevices({ force: true }).then(function (r) { if (r.ok) { showToast('동기화했어요'); renderTab(false); } else if (r.error) showToast(r.error); }); return; }
