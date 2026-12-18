@@ -38,7 +38,7 @@
     code: '<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m13.5 4.5-3 15"/>',
     grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.7"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.7"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.7"/>',
     update: '<path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M18 3.5v4h-4"/><path d="M6 20.5v-4h4"/>',
-    gamepad: '<path d="M8.2 8.6h7.6a4.6 4.6 0 0 1 4.5 3.7l.7 3.4a2.6 2.6 0 0 1-4.6 2.2l-1.2-1.5H9.8l-1.2 1.5a2.6 2.6 0 0 1-4.6-2.2l.7-3.4a4.6 4.6 0 0 1 3.5-3.7z"/><path d="M9.3 11.4v3M7.8 12.9h3"/><circle cx="15.6" cy="12.2" r="0.9" fill="currentColor" stroke="none"/><circle cx="17.6" cy="14.4" r="0.9" fill="currentColor" stroke="none"/>',
+    gamepad: '<path d="M8.2 8.6h7.6a4.6 4.6 0 0 1 4.5 3.7l.7 3.4a2.6 2.6 0 0 1-4.6 2.2l-1.2-1.5H9.8l-1.2 1.5a2.6 2.6 0 0 1-4.6-2.2l.7-3.4a4.6 4.6 0 0 1 3.5-3.7z"/><path d="M9.3 11.4v3M7.8 12.9h3"/><circle cx="15.6" cy="12.2" r="1.05"/><circle cx="17.6" cy="14.4" r="1.05"/>',
     music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
     tool: '<path d="M4 7h9M18.5 7H20M4 17h1.5M11 17h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8" cy="17" r="2.3"/>',
     document: '<path d="M6.5 3.5h7l5 5v12h-12z"/><path d="M13.5 3.5v5h5"/><path d="M9.2 13h5.6M9.2 16.5h5.6"/>',
@@ -54,7 +54,9 @@
     phone: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18.6h2"/>',
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r="1.05" fill="currentColor" stroke="none"/>',
     spark: '<path d="M12 3.6 13.6 9 19 10.6 13.6 12.2 12 17.6 10.4 12.2 5 10.6 10.4 9z"/>',
-    chev: '<path d="m9 5 7 7-7 7"/>'
+    chev: '<path d="m9 5 7 7-7 7"/>',
+    tag: '<path d="M20.5 13.2 13.2 20.5a2 2 0 0 1-2.8 0L3.5 13.7V3.5h10.2l6.8 6.9a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/>'
   };
 
   var CATS = [
@@ -90,8 +92,11 @@
     storeRelease: null,
     storeInstall: null,
     tab: 'home',
+    tabDir: 0,
     detailId: null,
     detailOpen: false,
+    detailOrigin: null,
+    detailCloseAnim: null,
     category: 'all',
     query: '',
     spot: 0,
@@ -969,7 +974,7 @@
     var flag = status === 'update' ? '업데이트' : (status === 'open' ? '설치됨' : '새 앱');
     return '<div class="hero-inner" id="heroInner">' +
       '<div class="hero-top">' +
-        '<span class="glass-badge">이번 주 스포트라이트</span>' +
+        '<span class="hero-kicker">추천 앱 <span class="hero-count">' + (state.spot + 1) + ' / ' + total + '</span></span>' +
         '<div class="dots">' + Array.from({ length: total }).map(function (_, i) {
           return '<button class="dot' + (i === state.spot ? ' on' : '') + '" data-action="spot" data-idx="' + i +
             '" aria-label="' + (i + 1) + '번째 앱"></button>';
@@ -995,9 +1000,7 @@
     if (!feats.length) return '';
     if (state.spot >= feats.length) state.spot = 0;
     var app = feats[state.spot];
-    return '<section class="hero" data-app="' + esc(app.id) + '" aria-label="스포트라이트">' +
-      '<span class="hero-glow g1"></span><span class="hero-glow g2"></span><span class="hero-glow g3"></span>' +
-      '<span class="hero-ring"></span><span class="hero-ring two"></span>' +
+    return '<section class="hero" data-app="' + esc(app.id) + '" aria-label="추천 앱">' +
       heroCardHTML(app, feats.length) +
     '</section>';
   }
@@ -1029,7 +1032,7 @@
     state.sliding = true;
     inner.__slideAnim = false;
     var width = hero.clientWidth || 340;
-    inner.style.transition = 'transform .2s cubic-bezier(.4,0,.6,1), opacity .16s ease';
+    inner.style.transition = 'transform .22s cubic-bezier(0.209, 0.003, 0.348, 0.876), opacity .16s ease';
     inner.style.transform = 'translate3d(' + (-dir * width * 0.9) + 'px,0,0)';
     inner.style.opacity = '0';
     setTimeout(function () {
@@ -1044,7 +1047,7 @@
       fresh.style.opacity = '0';
       void fresh.offsetWidth;
       fresh.__slideAnim = true;
-      fresh.style.transition = 'transform .58s cubic-bezier(0.22, 1, 0.36, 1), opacity .32s cubic-bezier(0.22, 1, 0.36, 1)';
+      fresh.style.transition = 'transform .68s cubic-bezier(0.208, 0, 0.043, 0.997), opacity .36s cubic-bezier(0.208, 0, 0.043, 0.997)';
       fresh.style.transform = 'translate3d(0,0,0)';
       fresh.style.opacity = '1';
       state.sliding = false;
@@ -1056,7 +1059,7 @@
           f.style.transform = '';
           f.style.opacity = '';
         }
-      }, 600);
+      }, 700);
     }, 190);
   }
 
@@ -1077,7 +1080,7 @@
       var el = inner();
       if (!el) return;
       el.__slideAnim = true;
-      el.style.transition = 'transform .56s cubic-bezier(0.22, 1, 0.36, 1), opacity .3s cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transition = 'transform .64s cubic-bezier(0.208, 0, 0.043, 0.997), opacity .34s cubic-bezier(0.208, 0, 0.043, 0.997)';
       el.style.transform = 'translate3d(0,0,0)';
       el.style.opacity = '1';
       setTimeout(function () {
@@ -1088,7 +1091,7 @@
           f.style.transform = '';
           f.style.opacity = '';
         }
-      }, 580);
+      }, 660);
     }
 
     hero.addEventListener('pointerdown', function (e) {
@@ -1189,9 +1192,9 @@
     if (ins && (ins.state === 'installing' || ins.state === 'done')) return { label: '설치 중', cls: 'busy' };
     if (ins && ins.state === 'permission') return { label: '권한 필요', cls: 'busy' };
     var st = appStatus(app);
-    if (st === 'update') return { label: '업데이트', cls: 'soft' };
-    if (st === 'open') return { label: '열기', cls: 'plain' };
-    return { label: '설치', cls: 'soft' };
+    if (st === 'update') return { label: '업데이트', cls: 'brand' };
+    if (st === 'open') return { label: '열기', cls: 'brand' };
+    return { label: '설치', cls: 'brand' };
   }
 
   function rowHTML(app) {
@@ -1217,17 +1220,24 @@
   }
 
   function sectionHTML(id, title, body, more, moreAction) {
+    var moreHTML = '';
+    if (more) {
+      moreHTML = moreAction
+        ? '<button class="sec-more accent" data-action="' + moreAction + '">' + more + '</button>'
+        : '<span class="sec-more">' + more + '</span>';
+    }
     return '<section class="sec" id="sec-' + id + '">' +
-      '<div class="sec-head"><h2 class="sec-title">' + title + '</h2>' +
-        (more ? '<button class="sec-more' + (moreAction ? ' accent' : '') + '"' +
-          (moreAction ? ' data-action="' + moreAction + '"' : '') + '>' + more + '</button>' : '') +
-      '</div>' + body + '</section>';
+      '<div class="sec-head"><h2 class="sec-title">' + title + '</h2>' + moreHTML + '</div>' +
+      body + '</section>';
   }
 
   function updateBannerHTML() {
     var ups = updatableApps();
     if (!ups.length) return '';
-    var head = ups.length === 1 ? ups[0].name : ups.slice(0, 2).map(function (a) { return a.name; }).join(', ') + (ups.length > 2 ? ' 외 ' + (ups.length - 2) + '개' : '');
+    var head = ups.slice(0, 2).map(function (a) {
+      var inst = state.installed[a.packageName];
+      return a.name + (inst && inst.versionName ? ' v' + inst.versionName + ' →' : '') + ' v' + a.versionName;
+    }).join(' · ') + (ups.length > 2 ? ' 외 ' + (ups.length - 2) + '개' : '');
     return '<div class="update-banner">' +
       '<span class="ub-ic">' + ic('update') + '</span>' +
       '<div class="ub-main"><div class="ub-title">업데이트 ' + ups.length + '개 준비됨</div>' +
@@ -1252,13 +1262,24 @@
       sectionHTML('all', '모든 앱',
         '<div class="grid">' + state.apps.map(cardHTML).join('') + '</div>',
         state.apps.length + '개') +
-      '<p class="me-note">Velo Store ' + esc(state.storeVersion) + ' · LK Group</p>';
+      '<p class="me-note">Velo Store v' + esc(state.storeVersion) + ' (빌드 ' + esc(state.storeVersionCode) + ') · LK Group</p>';
+  }
+
+  function catalogMetaLine() {
+    var counts = {};
+    state.apps.forEach(function (a) {
+      var key = a.developer || '기타';
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    var devText = Object.keys(counts).map(function (name) { return name + ' ' + counts[name] + '개'; }).join(' · ');
+    var date = fmtDate(state.updatedAt);
+    return (devText ? devText + ' · ' : '') + (date ? date + ' 기준' : '카탈로그 기준');
   }
 
   function renderHome() {
     return '<div class="page">' +
-      '<header class="mast"><h1>오늘의 앱</h1>' +
-        '<p>' + developerLine() + ' APK 앱 ' + state.apps.length + '개를 한곳에서</p></header>' +
+      '<header class="mast"><h1>APK 앱 ' + state.apps.length + '개</h1>' +
+        '<p>' + esc(catalogMetaLine()) + '</p></header>' +
       '<div id="homeRequests">' + requestsSectionHTML(true) + '</div>' +
       heroHTML() +
       chipsHTML('home') +
@@ -1297,9 +1318,9 @@
 
   function renderSearch() {
     return '<div class="page">' +
-      '<header class="mast"><h1>검색</h1></header>' +
+      '<header class="mast"><h1>검색</h1><p>앱 이름, 개발자, 카테고리로 찾아요.</p></header>' +
       '<div class="search-field">' + ic('search') +
-        '<input id="searchInput" type="search" placeholder="앱 이름, 카테고리로 찾기" autocomplete="off" ' +
+        '<input id="searchInput" type="search" placeholder="앱 이름이나 개발자 검색" autocomplete="off" ' +
           'enterkeyhint="search" aria-label="앱 검색" value="' + esc(state.query) + '">' +
         '<button class="search-clear' + (state.query ? '' : ' hidden') + '" id="searchClear" aria-label="검색어 지우기">' +
           ic('close') + '</button>' +
@@ -1371,7 +1392,7 @@
       actionHTML = '<button class="pill brand sm" id="storeActionBtn" data-action="storeUpdate">다시 시도</button>';
       statusHTML = '<div class="store-status error" id="storeStatus">' + esc(ins.error || '업데이트에 실패했어요.') + '</div>';
     } else if (hasUpdate && rel) {
-      actionHTML = '<button class="pill brand sm store-update-btn" id="storeActionBtn" data-action="storeUpdate">새 버전 v' + esc(rel.versionName) + ' 업데이트</button>';
+      actionHTML = '<button class="pill brand sm store-update-btn" id="storeActionBtn" data-action="storeUpdate">v' + esc(rel.versionName) + ' 업데이트</button>';
       statusHTML = '<div class="store-status warn" id="storeStatus">새 버전 v' + esc(rel.versionName) + ' 준비됨' + (rel.sizeBytes ? ' · ' + fmtSize(rel.sizeBytes) : '') + '</div>';
     } else if (rel) {
       actionHTML = '<button class="pill plain sm" id="storeActionBtn" data-action="checkUpdate">업데이트 확인</button>';
@@ -1521,7 +1542,7 @@
         '<div class="lk-card-top">' +
           '<span class="lk-avatar ghost">' + ic('person') + '</span>' +
           '<div class="lk-who"><div class="lk-name">LK 계정으로 로그인</div>' +
-            '<div class="lk-mail">다른 기기의 앱과 설치 요청을 한 계정으로 모아요</div></div>' +
+            '<div class="lk-mail">다른 기기 설치 요청과 앱 버전을 한 계정으로 맞춰요</div></div>' +
         '</div>' +
         '<button class="lk-login" data-action="login">LK 계정으로 로그인</button>' +
       '</div>';
@@ -1591,7 +1612,7 @@
       return '<section class="sec" id="sec-devices">' +
         '<div class="sec-head"><h2 class="sec-title">다른 기기의 앱</h2></div>' +
         '<div class="dev-empty"><span class="dev-empty-art">' + ic('phone') + '</span>' +
-          '<h3>로그인하면 기기가 연결돼요</h3>' +
+          '<h3>로그인하면 기기가 표시돼요</h3>' +
           '<p>같은 LK 계정으로 로그인한 기기의 앱과 버전이 여기에 모입니다.</p></div>' +
       '</section>';
     }
@@ -1600,7 +1621,7 @@
     if (!others.length) {
       body = '<div class="dev-empty"><span class="dev-empty-art">' + ic('phone') + '</span>' +
         '<h3>다른 기기에서 Velo Store에 로그인하면 여기에 표시됩니다</h3>' +
-        '<p>이 기기는 동기화를 마쳤어요 · ' + esc(timeAgo(new Date(state.auth.lastSyncAt || state.auth.pulledAt || Date.now()).toISOString())) + ' 기준</p></div>';
+        '<p>이 기기 동기화 ' + esc(timeAgo(new Date(state.auth.lastSyncAt || state.auth.pulledAt || Date.now()).toISOString())) + ' · 연결된 다른 기기 0대</p></div>';
     } else {
       body = '<div class="devcards">' + others.map(deviceCardHTML).join('') + '</div>';
     }
@@ -1709,7 +1730,8 @@
       '<div class="sheet" role="dialog" aria-modal="true" aria-label="다른 기기에 설치">' +
         '<span class="sheet-grab"></span>' +
         '<h3 class="sheet-title">다른 기기에 설치</h3>' +
-        '<p class="sheet-sub">' + esc(app.name) + ' ' + esc(versionLabel(app)) + ' 설치 요청을 어느 기기에 보낼까요?</p>' +
+        '<p class="sheet-sub">' + esc(app.name) + ' ' + esc(versionLabel(app)) +
+          (app.sizeBytes ? ' (' + fmtSize(app.sizeBytes) + ')' : '') + ' 설치 요청을 어느 기기에 보낼까요?</p>' +
         '<div class="sheet-list">' + devices.map(function (d) {
           var busy = state.sheet.sendingTo === d.deviceId;
           return '<button class="sheet-row" data-action="pickDevice" data-dev="' + esc(d.deviceId) + '"' + (busy ? ' disabled' : '') + '>' +
@@ -1851,8 +1873,7 @@
     return '<div class="detail-bar"><button class="icon-btn" data-action="back" aria-label="뒤로">' + ic('back') + '</button>' +
         '<span class="detail-bar-title">개발자</span></div>' +
       '<div class="detail-scroll" id="detailScroll">' +
-        '<header class="dev-banner tone-' + esc(meta.tone || 'violet') + '" style="' + (meta.accent ? '--dev-accent:' + esc(meta.accent) + ';' : '') + '">' +
-          '<span class="dev-mesh m1"></span><span class="dev-mesh m2"></span><span class="dev-mesh m3"></span>' +
+        '<header class="dev-banner tone-' + esc(meta.tone || 'violet') + '">' +
           '<span class="dev-mark-lg">' + esc(initials) + '</span>' +
           '<div class="dev-banner-text"><h1>' + esc(meta.name) + '</h1>' +
             '<p>' + esc(meta.tagline || '') + '</p>' +
@@ -1945,8 +1966,11 @@
         settingRow('phone', '이 기기', deviceLabel, '') +
       '</div>');
 
+    var deviceShort = state.device && state.device.model
+      ? state.device.model
+      : (state.native ? '이 기기' : '웹 미리보기');
     return '<div class="page">' +
-      '<header class="mast"><h1>내 앱</h1><p>이 기기에 설치된 앱을 확인하고 한 번에 업데이트해요.</p></header>' +
+      '<header class="mast"><h1>내 앱</h1><p>이 기기 ' + esc(deviceShort) + ' · 설치 ' + installed.length + '개 · 업데이트 ' + updates.length + '개</p></header>' +
       accountCardHTML() +
       '<div id="requestsBox">' + requestsSectionHTML(false) + '</div>' +
       '<div id="devicesBox">' + devicesSectionHTML() + '</div>' +
@@ -1981,7 +2005,7 @@
         '<span class="dev-ver">v' + esc(app.versionName || '') + '</span>' +
       '</div>';
     }).join('');
-    return rows || '<div class="dev-empty">공개된 앱이 없어요.</div>';
+    return rows || '<div class="dev-empty-note">공개된 앱이 없어요.</div>';
   }
 
   function devChartHTML(sum) {
@@ -2028,7 +2052,7 @@
           '<button class="pill brand sm" data-action="login">로그인</button></div></div>';
 
     return '<div class="page">' +
-      '<header class="mast"><h1>개발자 포털</h1><p>내 앱의 조회·설치 기록과 버전 현황을 봐요.</p></header>' +
+      '<header class="mast"><h1>개발자 포털</h1><p>앱 ' + state.apps.length + '개 · 최근 7일 조회 ' + fmtCount(sum.views) + ' · 설치 시작 ' + fmtCount(sum.installs) + '</p></header>' +
       stats + emptyNote + chart +
       sectionHTML('dev-apps', '앱별 현황', '<div class="rows">' + devAppsHTML(sum) + '</div>') +
       sectionHTML('dev-portal', '웹 포털',
@@ -2074,6 +2098,10 @@
 
   function renderTab(scrollTop) {
     if (scrollTop !== false) window.scrollTo(0, 0);
+    var pageDir = state.tabDir || 0;
+    state.tabDir = 0;
+    mainEl.style.setProperty('--page-dir', String(pageDir));
+    mainEl.style.setProperty('--page-delay', pageDir ? '90ms' : '0ms');
     if (state.tab === 'home') { mainEl.innerHTML = renderHome(); bindHeroSwipe(); }
     else if (state.tab === 'search') { mainEl.innerHTML = renderSearch(); bindSearch(); }
     else if (state.tab === 'me') mainEl.innerHTML = renderMe();
@@ -2087,18 +2115,56 @@
     applyStatusBar();
   }
 
+  /** Water Flow tab switch: the old page drifts out while the new one settles in from its direction. */
+  function animateLeavingPage(oldPage, dir) {
+    if (!oldPage || reducedMotion() || !oldPage.animate) return;
+    var rect = oldPage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    var ghost = oldPage.cloneNode(true);
+    Array.prototype.forEach.call(ghost.querySelectorAll('[id]'), function (el) { el.removeAttribute('id'); });
+    ghost.classList.add('page-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = 'position:fixed;left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width +
+      'px;height:' + rect.height + 'px;margin:0;overflow:hidden;pointer-events:none;z-index:5;animation:none;';
+    document.body.appendChild(ghost);
+    var anim = ghost.animate([
+      { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' },
+      { opacity: 0, transform: 'translate3d(' + (-dir * 12) + 'px,-6px,0) scale(0.994)' }
+    ], { duration: 120, easing: 'cubic-bezier(0.209, 0.003, 0.348, 0.876)', fill: 'both' });
+    var done = function () { if (ghost.parentNode) ghost.parentNode.removeChild(ghost); };
+    anim.onfinish = done;
+    anim.oncancel = done;
+    setTimeout(done, 200);
+  }
+
   function switchTab(tab) {
     if (state.detailOpen) closeAllDetail();
+    var order = { home: 0, search: 1, me: 2, dev: 3 };
+    var prev = order[state.tab] || 0;
+    var next = order[tab] || 0;
+    state.tabDir = next === prev ? 0 : (next > prev ? 1 : -1);
+    var oldPage = mainEl.querySelector('.page');
+    if (oldPage) animateLeavingPage(oldPage, state.tabDir);
     state.tab = tab;
     renderTab();
   }
 
   function closeAllDetail() {
+    if (state.detailCloseAnim) { state.detailCloseAnim.onfinish = null; state.detailCloseAnim.oncancel = null; try { state.detailCloseAnim.cancel(); } catch (e) { /* ignore */ } state.detailCloseAnim = null; }
+    if (detailEl.__introAnim) { detailEl.__introAnim.onfinish = null; detailEl.__introAnim.oncancel = null; try { detailEl.__introAnim.cancel(); } catch (e) { /* ignore */ } detailEl.__introAnim = null; }
+    detailEl.style.pointerEvents = '';
+    detailEl.style.clipPath = '';
+    detailEl.style.transition = '';
+    detailEl.style.transform = '';
+    state.detailOrigin = null;
     if (!state.detailOpen) return;
     state.viewStack = [];
     state.detailOpen = false;
     state.detailId = null;
+    detailEl.style.transition = 'none';
     detailEl.classList.remove('show');
+    void detailEl.offsetWidth;
+    detailEl.style.transition = '';
     detailEl.setAttribute('aria-hidden', 'true');
     updateNav();
     applyStatusBar();
@@ -2167,15 +2233,15 @@
   function stripHTML(app) {
     if (app.type === 'web') {
       return '<div class="d-strip">' +
-        '<div class="cell"><div class="val">웹 앱</div><div class="lbl">종류</div></div>' +
-        '<div class="cell"><div class="val">' + esc(catLabel(app.category)) + '</div><div class="lbl">카테고리</div></div>' +
-        '<div class="cell"><div class="val">' + esc(fmtDate(app.updatedAt)) + '</div><div class="lbl">업데이트</div></div>' +
+        '<div class="cell"><div class="val">웹 앱</div><div class="lbl">' + ic('globe') + '<span>종류</span></div></div>' +
+        '<div class="cell"><div class="val">' + esc(catLabel(app.category)) + '</div><div class="lbl">' + ic('grid') + '<span>카테고리</span></div></div>' +
+        '<div class="cell"><div class="val">' + esc(fmtDate(app.updatedAt)) + '</div><div class="lbl">' + ic('calendar') + '<span>업데이트</span></div></div>' +
       '</div>';
     }
     return '<div class="d-strip">' +
-      '<div class="cell"><div class="val">' + esc(app.versionName) + '</div><div class="lbl">버전</div></div>' +
-      '<div class="cell"><div class="val">' + esc(fmtSize(app.sizeBytes) || '-') + '</div><div class="lbl">용량</div></div>' +
-      '<div class="cell"><div class="val">' + esc(fmtDate(app.updatedAt).replace(/\.$/, '')) + '</div><div class="lbl">업데이트</div></div>' +
+      '<div class="cell"><div class="val">' + esc(app.versionName) + '</div><div class="lbl">' + ic('tag') + '<span>버전</span></div></div>' +
+      '<div class="cell"><div class="val">' + esc(fmtSize(app.sizeBytes) || '-') + '</div><div class="lbl">' + ic('box') + '<span>용량</span></div></div>' +
+      '<div class="cell"><div class="val">' + esc(fmtDate(app.updatedAt).replace(/\.$/, '')) + '</div><div class="lbl">' + ic('calendar') + '<span>업데이트</span></div></div>' +
     '</div>';
   }
 
@@ -2201,7 +2267,7 @@
     if (app.type === 'web') return '';
     if (!signedIn()) {
       return '<button class="remote-link" data-action="login">' + ic('phone') +
-        '<span>다른 기기에 설치<span class="remote-sub">LK 계정으로 로그인하면 한 번에 보낼 수 있어요</span></span>' + ic('chev') + '</button>';
+        '<span>다른 기기에 설치<span class="remote-sub">LK 계정으로 로그인하고 다른 기기를 선택해 보내요</span></span>' + ic('chev') + '</button>';
     }
     var others = otherDevices();
     var hint = others.length
@@ -2237,6 +2303,7 @@
         '<header class="d-head">' +
           '<img class="d-icon" src="' + esc(app._icon) + '" alt="">' +
           '<div class="d-titles"><h1>' + esc(app.name) + '</h1>' +
+            (app.tagline ? '<p class="d-tagline">' + esc(app.tagline) + '</p>' : '') +
             (devName
               ? '<button class="d-dev-link" data-action="developer" data-dev="' + esc(devName) + '">' + esc(devName) +
                   '<svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>'
@@ -2258,20 +2325,136 @@
       '</div>';
   }
 
-  function openDetail(id) {
+  function rectSnap(el) {
+    if (!el || !el.getBoundingClientRect) return null;
+    var r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }
+
+  function insetClip(rect, radius) {
+    var vw = window.innerWidth || document.documentElement.clientWidth;
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    var top = Math.max(0, rect.top), right = Math.max(0, vw - rect.right);
+    var bottom = Math.max(0, vh - rect.bottom), left = Math.max(0, rect.left);
+    return 'inset(' + top.toFixed(2) + 'px ' + right.toFixed(2) + 'px ' + bottom.toFixed(2) + 'px ' + left.toFixed(2) + 'px round ' + radius + 'px)';
+  }
+
+  /** Water Flow: the tapped card's bounds open into the detail sheet while its icon glides into the header. */
+  function animateDetailIn(origin) {
+    var wf = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
+    var head = detailEl.querySelector('.d-head');
+    if (head) head.style.animation = 'none';
+    var bar = detailEl.querySelector('.detail-bar');
+    if (bar) {
+      bar.style.animation = 'none';
+      if (bar.animate) {
+        bar.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 380, delay: 220, easing: wf, fill: 'backwards' });
+      }
+    }
+    var titles = detailEl.querySelector('.d-titles');
+    if (titles && titles.animate) {
+      titles.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 460, delay: 150, easing: wf, fill: 'backwards' });
+    }
+    var icon = detailEl.querySelector('.d-icon');
+    if (icon && origin.icon && icon.animate) {
+      var dest = rectSnap(icon);
+      if (dest) {
+        var sx = origin.icon.width / dest.width;
+        var sy = origin.icon.height / dest.height;
+        var dx = origin.icon.left - dest.left;
+        var dy = origin.icon.top - dest.top;
+        icon.animate([
+          { transform: 'translate(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px) scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')', borderRadius: origin.icon.width < 70 ? '14px' : '18px' },
+          { transform: 'translate(0,0) scale(1,1)' }
+        ], { duration: 680, easing: wf, transformOrigin: 'top left' });
+      }
+    }
+    var anim = detailEl.animate([
+      { clipPath: insetClip(origin.card, 18), opacity: 0.96 },
+      { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 }
+    ], { duration: 640, easing: wf });
+    detailEl.__introAnim = anim;
+    var cleanup = function () {
+      if (detailEl.__introAnim !== anim) return;
+      detailEl.__introAnim = null;
+      anim.onfinish = null;
+      anim.oncancel = null;
+      try { anim.cancel(); } catch (e) { /* ignore */ }
+      if (!state.detailOpen || state.detailCloseAnim) return;
+      detailEl.style.transform = '';
+      detailEl.style.clipPath = '';
+      void detailEl.offsetWidth;
+      detailEl.style.transition = '';
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = function () { if (detailEl.__introAnim === anim) detailEl.__introAnim = null; };
+    setTimeout(cleanup, 780);
+  }
+
+  function openDetail(id, sourceEl) {
     if (!state.byId.has(id)) return;
+    var fromMain = !state.detailOpen;
+    var origin = null;
+    if (fromMain && sourceEl && !detailEl.contains(sourceEl)) {
+      var cardRect = rectSnap(sourceEl);
+      var iconNode = sourceEl.querySelector ? sourceEl.querySelector('.hero-icon, .card-icon, .row-icon, .devapp-ic, .dev-spot-ic') : null;
+      var iconRect = rectSnap(iconNode || (sourceEl.matches && sourceEl.matches('img') ? sourceEl : null));
+      if (cardRect && iconRect) origin = { card: cardRect, icon: iconRect };
+      else if (cardRect) {
+        iconRect = { left: cardRect.left + 12, top: cardRect.top + 12, right: cardRect.left + 54, bottom: cardRect.top + 54, width: 42, height: 42 };
+        origin = { card: cardRect, icon: iconRect };
+      }
+    }
+    if (state.detailCloseAnim) {
+      var ca = state.detailCloseAnim;
+      ca.onfinish = null; ca.oncancel = null;
+      state.detailCloseAnim = null;
+      try { ca.cancel(); } catch (e) { /* ignore */ }
+    }
+    if (detailEl.__introAnim) {
+      var ia = detailEl.__introAnim;
+      ia.onfinish = null; ia.oncancel = null;
+      detailEl.__introAnim = null;
+      try { ia.cancel(); } catch (e) { /* ignore */ }
+    }
+    detailEl.style.pointerEvents = '';
+    detailEl.style.transform = '';
+    detailEl.style.clipPath = '';
+    void detailEl.offsetWidth;
+    detailEl.style.transition = '';
+    if (detailEl.getAnimations) {
+      detailEl.getAnimations().forEach(function (a) { try { a.cancel(); } catch (e) { /* ignore */ } });
+    }
     if (!state.detailOpen) state.viewStack = [];
     statsHit(id, 'view');
     state.viewStack.push({ kind: 'app', id: id });
     state.detailId = id;
     state.detailOpen = true;
+    state.detailOrigin = origin;
     renderDetail();
-    detailEl.classList.add('show');
-    detailEl.setAttribute('aria-hidden', 'false');
-    updateNav();
-    applyStatusBar();
-    var sc = document.getElementById('detailScroll');
-    if (sc) sc.scrollTop = 0;
+    var canMorph = !!(origin && fromMain && !reducedMotion() && detailEl.animate);
+    if (canMorph) {
+      detailEl.style.transition = 'none';
+      detailEl.style.transform = 'none';
+      detailEl.classList.add('show');
+      detailEl.setAttribute('aria-hidden', 'false');
+      updateNav();
+      applyStatusBar();
+      var scm = document.getElementById('detailScroll');
+      if (scm) scm.scrollTop = 0;
+      void detailEl.offsetWidth;
+      animateDetailIn(origin);
+    } else {
+      detailEl.classList.add('show');
+      detailEl.setAttribute('aria-hidden', 'false');
+      updateNav();
+      applyStatusBar();
+      var sc = document.getElementById('detailScroll');
+      if (sc) sc.scrollTop = 0;
+    }
     try { history.pushState({ velo: 'detail', id: id }, ''); } catch (e) { /* ignore */ }
   }
 
@@ -2287,15 +2470,54 @@
       }
       return;
     }
+    var origin = state.detailOrigin;
+    state.detailOrigin = null;
     state.viewStack = [];
     state.detailOpen = false;
     state.detailId = null;
-    detailEl.classList.remove('show');
-    detailEl.setAttribute('aria-hidden', 'true');
+    if (detailEl.__introAnim) {
+      var ia = detailEl.__introAnim;
+      ia.onfinish = null; ia.oncancel = null;
+      detailEl.__introAnim = null;
+      try { ia.cancel(); } catch (e) { /* ignore */ }
+    }
+    detailEl.style.transition = 'none';
+    detailEl.style.transform = '';
+    detailEl.style.clipPath = '';
     updateNav();
     applyStatusBar();
     if (!fromPop) {
       if (history.state && history.state.velo) { state.ignorePop = true; history.back(); }
+    }
+    var finishHide = function () {
+      if (state.detailOpen) return;
+      detailEl.style.transition = 'none';
+      detailEl.classList.remove('show');
+      void detailEl.offsetWidth;
+      detailEl.style.transition = '';
+      detailEl.setAttribute('aria-hidden', 'true');
+      detailEl.style.pointerEvents = '';
+      detailEl.style.clipPath = '';
+    };
+    if (origin && !reducedMotion() && detailEl.animate) {
+      detailEl.style.pointerEvents = 'none';
+      var anim = detailEl.animate([
+        { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 },
+        { clipPath: insetClip(origin.card, 18), opacity: 0 }
+      ], { duration: 420, easing: 'cubic-bezier(0.209, 0.003, 0.348, 0.876)', fill: 'both' });
+      state.detailCloseAnim = anim;
+      var done = function () {
+        if (state.detailCloseAnim === anim) state.detailCloseAnim = null;
+        if (!detailEl.__reopening) finishHide();
+        anim.onfinish = null;
+        anim.oncancel = null;
+        try { anim.cancel(); } catch (e) { /* ignore */ }
+      };
+      anim.onfinish = done;
+      anim.oncancel = done;
+      setTimeout(done, 540);
+    } else {
+      finishHide();
     }
   }
 
@@ -2681,7 +2903,7 @@
       if (action === 'checkUpdate') { checkForUpdates(); return; }
       return;
     }
-    if (cardEl) openDetail(cardEl.getAttribute('data-app'));
+    if (cardEl) openDetail(cardEl.getAttribute('data-app'), cardEl);
   });
 
   document.addEventListener('keydown', function (ev) {
@@ -2689,7 +2911,7 @@
       var el = ev.target;
       if (el && el.getAttribute && el.getAttribute('role') === 'button' && el.getAttribute('data-app')) {
         ev.preventDefault();
-        openDetail(el.getAttribute('data-app'));
+        openDetail(el.getAttribute('data-app'), el);
       }
     }
   });
