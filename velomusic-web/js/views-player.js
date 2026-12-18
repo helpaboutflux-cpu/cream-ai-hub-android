@@ -190,6 +190,9 @@
   async function renderPanel(el, t, which) {
     panel = which;
     el.querySelectorAll('[data-act="player-tab"]').forEach((b) => b.classList.toggle('on', b.dataset.tab === which));
+    // Velo Flow motion — panel swap (200ms). Animation only.
+    const right = el.querySelector('.pright');
+    if (right) { right.classList.remove('flow-swap'); void right.offsetWidth; right.classList.add('flow-swap'); }
     if (which === 'queue') {
       const box = el.querySelector('#lyrics'); const tools = el.querySelector('#lyr-tools');
       if (tools) tools.innerHTML = '';

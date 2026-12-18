@@ -4,7 +4,7 @@
   const I = window.I;
   const S = window.Store;
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const $ = U.$;
   const panel = $('#panel');
   const body = $('#panelBody');
@@ -252,6 +252,85 @@
     foot.hidden = !o.foot;
     if (o.foot) foot.innerHTML = o.foot; else foot.innerHTML = '';
     I.mount(foot);
+    if (panel) panel.classList.remove('is-detail');
+  }
+
+  /* Velo Flow — Water Flow panel transition: tabs/sheets 200ms, detail open 380ms */
+  const FLOW_EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
+  const FLOW_OPEN = 380, FLOW_CLOSE = 280, FLOW_TAB = 200;
+  function reducedMotion() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  function flowPanel(kind) {
+    if (!body) return;
+    body.classList.remove('flow-in', 'is-detail-flow');
+    if (!body.firstElementChild) return;
+    void body.offsetWidth;
+    body.classList.add(kind === 'open' ? 'is-detail-flow' : 'flow-in');
+  }
+  function captureFlowSrc(el) {
+    if (!el || !el.querySelector) return null;
+    const out = {};
+    const ico = el.querySelector('.row-ico');
+    if (ico) {
+      const r = ico.getBoundingClientRect();
+      if (r.width && r.height) {
+        const cs = getComputedStyle(ico);
+        out.ico = { rect: r, html: ico.innerHTML, bg: cs.backgroundColor, color: cs.color };
+      }
+    }
+    const ttl = el.querySelector('.row-title');
+    if (ttl) {
+      const r2 = ttl.getBoundingClientRect();
+      if (r2.width && r2.height) out.ttl = { rect: r2, text: ttl.textContent };
+    }
+    return (out.ico || out.ttl) ? out : null;
+  }
+  function runPlaceFlow(src) {
+    if (!src || reducedMotion() || !body) return;
+    const toIco = body.querySelector('.detail-mark');
+    const toTtl = body.querySelector('.detail-name');
+    if (src.ico && toIco) {
+      const a = src.ico.rect, b = toIco.getBoundingClientRect();
+      if (a.width && b.width && b.width > 0) {
+        const g = document.createElement('div');
+        g.className = 'flow-ghost';
+        g.innerHTML = src.ico.html;
+        g.style.cssText = 'left:' + a.left + 'px;top:' + a.top + 'px;width:' + a.width + 'px;height:' + a.height + 'px;border-radius:10px;background:' + src.ico.bg + ';color:' + src.ico.color;
+        const gs = g.querySelector('svg'); if (gs) gs.style.cssText = 'width:18px;height:18px';
+        document.body.appendChild(g);
+        toIco.style.opacity = '0';
+        const dx = b.left - a.left, dy = b.top - a.top, sx = b.width / a.width, sy = b.height / a.height;
+        try {
+          const an = g.animate([
+            { transform: 'translate(0,0) scale(1)', opacity: 1 },
+            { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ',' + sy + ')', opacity: 1 }
+          ], { duration: FLOW_OPEN, easing: FLOW_EASE, fill: 'forwards' });
+          const done = () => { g.remove(); toIco.style.opacity = ''; };
+          an.onfinish = done; an.oncancel = done;
+        } catch (e) { g.remove(); toIco.style.opacity = ''; }
+      }
+    }
+    if (src.ttl && toTtl) {
+      const a = src.ttl.rect, b = toTtl.getBoundingClientRect();
+      if (a.width && b.height) {
+        const csT = getComputedStyle(toTtl);
+        const g2 = document.createElement('div');
+        g2.className = 'flow-ghost is-title';
+        g2.textContent = src.ttl.text;
+        g2.style.cssText = 'left:' + b.left + 'px;top:' + b.top + 'px;width:' + b.width + 'px;height:' + b.height + 'px;font-family:' + csT.fontFamily + ';font-size:' + csT.fontSize + ';font-weight:' + csT.fontWeight + ';letter-spacing:' + csT.letterSpacing + ';line-height:' + csT.lineHeight + ';color:' + csT.color + ';transform-origin:left top;';
+        document.body.appendChild(g2);
+        toTtl.style.opacity = '0';
+        const dx = a.left - b.left, dy = a.top - b.top;
+        const s = Math.max(0.4, Math.min(2.4, a.height / Math.max(1, b.height)));
+        try {
+          const an = g2.animate([
+            { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')', opacity: 0.6 },
+            { transform: 'translate(0,0) scale(1)', opacity: 1 }
+          ], { duration: FLOW_OPEN, easing: FLOW_EASE, fill: 'forwards' });
+          const done = () => { g2.remove(); toTtl.style.opacity = ''; };
+          an.onfinish = done; an.oncancel = done;
+        } catch (e) { g2.remove(); toTtl.style.opacity = ''; }
+      }
+    }
   }
 
   function openPanel() {
@@ -384,6 +463,7 @@
 
     body.innerHTML = html;
     I.mount(body);
+    flowPanel('tab');
   }
 
   /* ------------------------------------------------------------------ */
@@ -459,6 +539,7 @@
         '<div class="sheet-actions"><button class="btn ghost" data-act="open-settings">카카오맵 검색 켜기</button></div>';
       if (App.engine) App.engine.showResults([], null);
       I.mount(body);
+      flowPanel('tab');
       return;
     }
     let html = '<div class="list">';
@@ -466,6 +547,7 @@
     html += '</div>';
     body.innerHTML = html;
     I.mount(body);
+    flowPanel('tab');
     if (App.engine) App.engine.showResults(App.results, null);
     openPanel();
   }
@@ -510,6 +592,7 @@
       html += '</div>';
       body.innerHTML = html;
       I.mount(body);
+      flowPanel('tab');
       if (App.engine) App.engine.showResults(list, null);
       if (list.length) S.setCamera(App.engine.getCenter());
     } catch (e) {
@@ -534,7 +617,10 @@
     }
     App.detail = p;
     App.detailSaved = S.findNear(p.lat, p.lng, 30);
+    const flowSrc = o.srcEl ? captureFlowSrc(o.srcEl) : null;
     renderDetail();
+    openPanel();
+    if (flowSrc) runPlaceFlow(flowSrc);
     if (App.engine) {
       App.engine.flyTo(p.lat, p.lng, Math.max(App.engine.getCenter().zoom || 14, 16));
       if (App.engine.setActive) App.engine.setActive(p.id);
@@ -573,6 +659,7 @@
     if (!p) return;
     const saved = App.detailSaved;
     setHead(p.name || '장소', kindLabel(p) + (saved ? ' · 저장됨' : ''), { back: true, noClose: false });
+    panel.classList.add('is-detail');
     const dist = App.fix ? U.fmtDist(U.haversine(App.fix, p)) + ' · 현위치에서' : '';
     const coords = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
     let html = '<div class="detail-photo" id="dp"><div class="dp-skel"></div></div>';
@@ -608,6 +695,7 @@
 
     body.innerHTML = html;
     I.mount(body);
+    flowPanel('open');
     loadDetailPhoto(p);
   }
 
@@ -660,6 +748,7 @@
       '<button type="submit" class="btn solid wide">' + I.svg('check') + (existing ? '수정 저장' : '저장하기') + '</button></div>' +
       '</form>';
     I.mount(body);
+    flowPanel('tab');
     let cat = existing ? existing.cat : (o.presetCat || 'other');
     $('#fCats').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-cat]');
@@ -735,6 +824,7 @@
         '<button type="button" class="btn ghost" data-act="export">' + I.svg('download') + '내보내기</button>',
     });
     I.mount(foot);
+    flowPanel('tab');
   }
 
   function saveCenter() {
@@ -822,6 +912,7 @@
     }
     body.innerHTML = html;
     I.mount(body);
+    flowPanel('tab');
     wireRouteInputs();
   }
 
@@ -1036,6 +1127,7 @@
 
     body.innerHTML = html;
     I.mount(body);
+    flowPanel('tab');
     wireSettings();
   }
 
@@ -1100,17 +1192,17 @@
       case 'open-place': {
         const idx = b.dataset.idx;
         const item = (idx !== '' && idx != null && App.results[Number(idx)]) || App.results.find((r) => String(r.id) === String(id));
-        if (item) openPlace(item, { from: 'results' });
+        if (item) openPlace(item, { from: 'results', srcEl: b });
         break;
       }
       case 'open-saved': {
         const p = S.find(id);
-        if (p) openPlace(p, { from: 'saved' });
+        if (p) openPlace(p, { from: 'saved', srcEl: b });
         break;
       }
       case 'recent': {
         const r = S.state.recent[Number(b.dataset.idx)];
-        if (r) openPlace({ id: 'recent:' + r.lat + ',' + r.lng, name: r.text, lat: r.lat, lng: r.lng, address: r.address }, { from: 'explore' });
+        if (r) openPlace({ id: 'recent:' + r.lat + ',' + r.lng, name: r.text, lat: r.lat, lng: r.lng, address: r.address }, { from: 'explore', srcEl: b });
         break;
       }
       case 'clear-recent': S.clearRecent(); renderExplore(); break;

@@ -28,6 +28,56 @@
   var toastEl = document.getElementById('vpToast');
   var toastTimer = null;
 
+  /* Velo Flow — uniform 1.75px line icons */
+  var ICONS = {
+    overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>',
+    apps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M4 10h16M10 10v10"/></svg>',
+    developers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
+    web2apk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m8 11 4 4 4-4"/><path d="M5 19.5h14"/></svg>',
+    account: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2.2"/><circle cx="9" cy="16.5" r="2.2"/></svg>',
+    store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 5.4 4h13.2L20 8.5"/><path d="M4 8.5h16v10.7a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 19.2z"/><path d="M9.5 21v-6h5v6"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.2v4.6h-4.6"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+    catalog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg>',
+    stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5h16"/><path d="M7 19.5v-6M12 19.5V7M17 19.5v-9"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 12.4l4.8 4.8L19.4 7"/></svg>'
+  };
+  function ic(name) { return ICONS[name] || ''; }
+
+  /* Velo Flow — Water Flow (640ms) card/tile continuity between renders */
+  var FLOW_EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
+  var FLOW_MS = 380;
+  function reducedMotion() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  function flowNodes() {
+    var out = [];
+    var cards = mainEl.querySelectorAll('.app-card[id]');
+    var tiles = mainEl.querySelectorAll('.tile');
+    var secs = mainEl.querySelectorAll('.vp-sec');
+    Array.prototype.forEach.call(cards, function (el) { out.push({ key: 'c:' + el.id, el: el }); });
+    Array.prototype.forEach.call(tiles, function (el, i) { out.push({ key: 't:' + i + ':' + ((el.querySelector('.k') || {}).textContent || ''), el: el }); });
+    Array.prototype.forEach.call(secs, function (el, i) { out.push({ key: 's:' + i + ':' + ((el.querySelector('h2') || {}).textContent || ''), el: el }); });
+    return out;
+  }
+  function snapFlow() {
+    var map = {};
+    flowNodes().forEach(function (n) { map[n.key] = n.el.getBoundingClientRect(); });
+    return map;
+  }
+  function playFlow(prev) {
+    if (!prev || reducedMotion()) return;
+    flowNodes().forEach(function (n) {
+      var a = prev[n.key]; if (!a) return;
+      var b = n.el.getBoundingClientRect();
+      var dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      try {
+        n.el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'translate(0,0)' }],
+          { duration: FLOW_MS, easing: FLOW_EASE });
+      } catch (e) { /* ignore */ }
+    });
+  }
+
   function toast(msg) {
     toastEl.textContent = msg;
     toastEl.classList.add('show');
@@ -116,21 +166,83 @@
     '</div>';
   }
 
+  /* ---------- Velo Developer Portal — 소개(랜딩) 페이지 (비로그인) ---------- */
+  var LP_FEATURES = [
+    { ic: 'apps', no: '01', t: 'APK 등록과 버전 배포',
+      d: '패키지 이름 · 버전 이름 · 버전 코드 · 릴리스 노트 · 스크린샷을 등록하고 게시 상태를 게시 중 · 검토 대기 · 비공개로 관리합니다. 게시한 앱은 같은 LK 계정의 Velo Store에 바로 반영됩니다.',
+      pts: ['APK · 웹앱 두 가지 유형', '스크린샷 최대 6장 · 아이콘 주소', 'Velo Store 카탈로그와 동기화'] },
+    { ic: 'developers', no: '02', t: '개발자 브랜드 페이지',
+      d: '스토어에서 앱 상세의 개발자 이름을 누르면 열리는 페이지입니다. 배너 톤과 모노그램, 한 줄 소개, 시작 연도, 소개 문구를 정합니다.',
+      pts: ['바이올렛 · 잉크 · 에메랄드 등 6가지 톤', '모노그램 1~2글자', '앱 목록과 함께 스토어에 노출'] },
+    { ic: 'web2apk', no: '03', t: '웹 → APK 변환 스튜디오',
+      d: '웹 주소와 앱 이름, 패키지 이름을 넣고 권한과 아이콘 색을 고르면 WebView 셸 사양을 만들고 빌드 요청으로 남깁니다. 같은 흐름이 Soft Hub Web to APK로 이어집니다.',
+      pts: ['카메라 · 위치 · 알림 · 파일 · 저장 권한 선택', '셸 사양 미리보기 · 복사', '빌드 요청 기록 최대 8건'] },
+    { ic: 'stats', no: '04', t: '기기별 설치 · 업데이트 통계',
+      d: '조회, 설치 시작, 다운로드 완료, 오늘 숫자를 한 화면에서 봅니다. 최근 7일 막대 차트와 앱별 표로 어느 앱이 얼마나 읽혔는지 확인합니다.',
+      pts: ['최근 7일 조회 · 설치 시작 차트', '앱별 조회 · 설치 · 다운로드 표', '모바일 · 태블릿 · 데스크톱 구분'] },
+    { ic: 'account', no: '05', t: 'LK Group 통합 계정',
+      d: 'Velo Store, VeloMusic, Soft Hub와 같은 LK 계정 하나로 로그인합니다. 관리자 권한은 Supabase is_site_admin()이 판단해 게시 권한과 관리자 콘솔 접근을 나눕니다.',
+      pts: ['이메일 인증 코드 · Google 로그인', '관리자 · 개발자 권한 분기', '변경 기록 최대 60건'] }
+  ];
+
+  function landingHTML() {
+    var login = VP.loginUrl('velo-portal.html');
+    return '<div class="lp">' +
+      '<section class="lp-hero">' +
+        '<p class="lp-eyebrow">VELO SOFT DEVELOPER PORTAL · VELO FLOW</p>' +
+        '<h1>Velo Developer Portal</h1>' +
+        '<p class="lp-lead">APK 등록부터 버전 배포, 개발자 페이지와 통계까지.<br>Velo Store에 올리는 모든 앱을 한 곳에서 관리합니다.</p>' +
+        '<p class="lp-desc">LK 계정 하나로 로그인하면 앱 등록 · 편집, 웹 → APK 변환, 기기별 통계, 개발자 페이지 설정이 바로 열립니다.</p>' +
+        '<div class="lp-actions">' +
+          '<a class="btn primary lp-cta" href="' + login + '">LK 계정으로 로그인하여 시작하기' + ic('arrow') + '</a>' +
+          '<a class="btn line" href="' + VP.STORE_PAGE + '">' + ic('store') + 'Velo Store 둘러보기</a>' +
+        '</div>' +
+        '<ul class="lp-facts">' +
+          '<li><span class="k">계정</span><span class="v">LK Group 통합 계정</span></li>' +
+          '<li><span class="k">배포</span><span class="v">APK · 웹앱</span></li>' +
+          '<li><span class="k">통계</span><span class="v">조회 · 설치 · 다운로드</span></li>' +
+          '<li><span class="k">권한</span><span class="v">개발자 · 관리자 분기</span></li>' +
+        '</ul>' +
+      '</section>' +
+      '<section class="lp-sec" id="features">' +
+        '<div class="lp-sec-head"><p class="lp-eyebrow">기능</p><h2>개발자가 Velo Store에 앱을 올리는 데 필요한 전부</h2></div>' +
+        '<div class="lp-grid">' + LP_FEATURES.map(function (f) {
+          return '<article class="lp-card">' +
+            '<div class="lp-card-top"><span class="lp-ic" aria-hidden="true">' + ic(f.ic) + '</span><span class="lp-no">' + f.no + '</span></div>' +
+            '<h3>' + f.t + '</h3><p>' + f.d + '</p>' +
+            '<ul class="lp-pts">' + f.pts.map(function (x) { return '<li>' + ic('check') + '<span>' + x + '</span></li>'; }).join('') + '</ul>' +
+          '</article>';
+        }).join('') + '</div>' +
+      '</section>' +
+      '<section class="lp-sec">' +
+        '<div class="lp-sec-head"><p class="lp-eyebrow">시작 흐름</p><h2>로그인에서 게시까지, 네 단계</h2></div>' +
+        '<ol class="lp-steps">' +
+          '<li><b>01</b><h3>LK 계정으로 로그인</h3><p>Velo Store · VeloMusic과 같은 계정으로 바로 들어갑니다.</p></li>' +
+          '<li><b>02</b><h3>앱 등록 · 편집</h3><p>APK 주소, 버전, 아이콘, 스크린샷, 릴리스 노트를 채웁니다.</p></li>' +
+          '<li><b>03</b><h3>게시 · 검토</h3><p>관리자는 바로 게시, 개발자는 검토 대기로 저장합니다.</p></li>' +
+          '<li><b>04</b><h3>통계 확인</h3><p>최근 7일 조회와 설치 시작, 다운로드를 확인합니다.</p></li>' +
+        '</ol>' +
+      '</section>' +
+      '<section class="lp-band">' +
+        '<div><p class="lp-eyebrow">시작하기</p><h2>지금 LK 계정으로 로그인하세요</h2><p class="lp-band-d">로그인하면 이 소개 페이지 대신 바로 개발자 포털 콘솔이 열립니다.</p></div>' +
+        '<a class="btn primary" href="' + login + '">LK 계정으로 로그인하여 시작하기' + ic('arrow') + '</a>' +
+      '</section>' +
+      '<footer class="lp-foot"><span>Velo Developer Portal · Velo Soft</span><span>Soft Hub · LK Group</span></footer>' +
+    '</div>';
+  }
+
   function renderGate() {
-    topEl.innerHTML = '';
-    mainEl.innerHTML = gateHTML(
-      'LK 계정으로 로그인',
-      'Velo Developer Portal은 Velo Store와 같은 LK 계정으로 씁니다.<br>로그인하면 LK Group과 Tomorrow Games의 앱을 바로 관리할 수 있어요.',
-      '<a class="btn primary" href="' + VP.loginUrl('velo-portal.html') + '">로그인</a>' +
-      '<a class="btn line" href="' + VP.STORE_PAGE + '">스토어로</a>'
-    );
+    topEl.innerHTML =
+      '<a class="btn line sm" href="' + VP.STORE_PAGE + '">' + ic('store') + '스토어</a>' +
+      '<a class="btn ghost sm" href="' + VP.loginUrl('velo-portal.html') + '">로그인</a>';
+    mainEl.innerHTML = landingHTML();
   }
 
   function renderTop() {
     var a = state.account;
     if (!a) { topEl.innerHTML = ''; return; }
     topEl.innerHTML =
-      '<a class="btn ghost sm" href="' + VP.STORE_PAGE + '">스토어</a>' +
+      '<a class="btn ghost sm" href="' + VP.STORE_PAGE + '">' + ic('store') + '스토어</a>' +
       '<span class="vp-who"><span class="avatar">' + esc(VP.initials(a.name)) + '</span>' +
       '<span class="name">' + esc(a.name) + '</span></span>';
   }
@@ -166,11 +278,12 @@
         var n = t.id === 'apps' ? c.apps : (t.id === 'web2apk' && c.builds ? c.builds : '');
         return '<button data-action="tab" data-tab="' + t.id + '"' +
           (state.tab === t.id ? ' class="on" aria-current="page"' : '') + '>' +
-          '<span>' + t.label + '</span>' + (n !== '' ? '<span class="n">' + n + '</span>' : '') + '</button>';
+          '<span class="ic" aria-hidden="true">' + ic(t.id) + '</span>' +
+          '<span class="lbl">' + t.label + '</span>' + (n !== '' ? '<span class="n">' + n + '</span>' : '') + '</button>';
       }).join('') +
       '<div class="rail-foot">' +
-        '<a href="' + VP.STORE_PAGE + '">Velo Store 열기</a>' +
-        '<a href="velo-portal.html?tab=overview">새로고침</a>' +
+        '<a href="' + VP.STORE_PAGE + '">' + ic('store') + 'Velo Store 열기</a>' +
+        '<a href="velo-portal.html?tab=overview">' + ic('refresh') + '새로고침</a>' +
       '</div>' +
     '</nav>';
   }
@@ -370,8 +483,8 @@
     return '<div class="vp-head">' +
         '<h1>앱</h1>' +
         '<p>APK를 등록하고 버전·설명·아이콘·스크린샷을 고칩니다. 게시한 앱은 같은 계정으로 로그인한 Velo Store에 바로 반영돼요.</p>' +
-        '<div class="row-actions"><button class="btn primary" data-action="appNew">새 앱 등록</button>' +
-        '<a class="btn line" href="' + VP.CATALOG + '" target="_blank" rel="noopener">공개 카탈로그 보기</a></div>' +
+        '<div class="row-actions"><button class="btn primary" data-action="appNew">' + ic('plus') + '새 앱 등록</button>' +
+        '<a class="btn line" href="' + VP.CATALOG + '" target="_blank" rel="noopener">' + ic('catalog') + '공개 카탈로그 보기</a></div>' +
       '</div>' +
       '<div class="cards">' + list.map(appCardHTML).join('') + '</div>' +
       '<div class="vp-sec" style="margin-top:32px">' +
@@ -379,8 +492,8 @@
           '<span class="meta">' + (state.catalog ? '앱 ' + state.catalog.apps.length + '개 · 스토어 v' + esc((state.catalog.storeRelease || {}).versionName || '') : '불러오지 못함') + '</span></div>' +
         '<p style="font-size:12.5px;color:var(--muted);margin-bottom:12px">' +
           '로그인한 기기의 Velo Store는 이 계정의 포털 내용을 그대로 읽습니다. 로그인하지 않은 방문자에게도 같은 목록을 보여 주려면 아래 파일을 공개 카탈로그로 올리면 돼요.</p>' +
-        '<button class="btn ghost" data-action="catalogDownload">공개 카탈로그 JSON 내려받기</button> ' +
-        '<button class="btn line" data-action="catalogCopy">JSON 복사</button>' +
+        '<button class="btn ghost" data-action="catalogDownload">' + ic('catalog') + '공개 카탈로그 JSON 내려받기</button> ' +
+        '<button class="btn line" data-action="catalogCopy">' + ic('catalog') + 'JSON 복사</button>' +
       '</div>';
   }
 
@@ -704,11 +817,13 @@
 
   function render() {
     if (!state.account) { renderGate(); return; }
+    var prev = snapFlow();
     if (!state.reg) {
       renderTop();
       mainEl.innerHTML = '<div class="vp-shell">' + railHTML() +
-        '<div><div class="empty"><strong>' + esc(state.loadError || '내 앱 목록을 불러오지 못했어요') + '</strong>' +
+        '<div class="vp-body flow-in"><div class="empty"><strong>' + esc(state.loadError || '내 앱 목록을 불러오지 못했어요') + '</strong>' +
         '<p>잠시 뒤 새로고침해 주세요.</p></div></div></div>';
+      playFlow(prev);
       return;
     }
     renderTop();
@@ -718,8 +833,9 @@
     else if (state.tab === 'web2apk') body = renderWeb2Apk();
     else if (state.tab === 'account') body = renderAccount();
     else body = renderOverview();
-    mainEl.innerHTML = '<div class="vp-shell">' + railHTML() + '<div class="vp-body">' + body + '</div></div>';
+    mainEl.innerHTML = '<div class="vp-shell">' + railHTML() + '<div class="vp-body flow-in">' + body + '</div></div>';
     bindSpecPreview();
+    playFlow(prev);
   }
 
   function bindSpecPreview() {

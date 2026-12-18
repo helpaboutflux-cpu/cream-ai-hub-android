@@ -21,6 +21,80 @@
   const App = { route: { name: 'home', params: {} } };
   window.App = App;
 
+  // ---------- Velo Flow motion (animations only) ----------
+  // Water Flow curve, snappy timings: open 380ms · close 280ms · tab/sheet 200ms.
+  const FLOW_EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
+  const FLOW_OPEN = 380, FLOW_CLOSE = 280, FLOW_TAB = 200;
+  const flowReduced = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  App._flowSrc = null; App._flowSrcAt = 0; App._flowLeaving = false; App._flowKey = '';
+  function flowRemember(el) { App._flowSrc = el || null; App._flowSrcAt = Date.now(); }
+
+  // Where the tapped card / cover sits right now, so the cover can flow from there.
+  function flowArtInfo(el) {
+    if (!el || !el.closest) return null;
+    const host = el.closest('.card, .row, .top-item, .trow, .album-card, .artist-cell, .mini') || el;
+    const art = (host.matches && host.matches('img, .art, .mcover') ? host : null) || host.querySelector('.art img, .mcover, .art img, .art') || host;
+    if (!art || !art.getBoundingClientRect) return null;
+    const r = art.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return null;
+    return { rect: r, radius: parseFloat(getComputedStyle(art).borderTopLeftRadius) || 9 };
+  }
+
+  // One element that keeps flowing from A to B (position + size + corner radius).
+  function flowGhost(targetEl, from, ms, reverseTo) {
+    if (!targetEl || !from || flowReduced()) return;
+    const fr = from.rect || from;
+    const a = reverseTo ? targetEl.getBoundingClientRect() : fr;
+    const b = reverseTo ? fr : targetEl.getBoundingClientRect();
+    if (!a || !b || !a.width || !b.width || !b.height) return;
+    const g = document.createElement('div');
+    g.className = 'vf-ghost';
+    const img = (targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img'));
+    if (img) g.innerHTML = `<img src="${img.getAttribute('src')}" alt="">`;
+    const r0 = parseFloat(getComputedStyle(targetEl).borderTopLeftRadius) || 14;
+    const r1 = from.radius || 9;
+    g.style.left = a.left + 'px'; g.style.top = a.top + 'px';
+    g.style.width = a.width + 'px'; g.style.height = a.height + 'px';
+    g.style.borderRadius = (reverseTo ? r0 : r1) + 'px';
+    document.body.appendChild(g);
+    const hideEl = targetEl; hideEl.style.opacity = '0';
+    const dx = b.left - a.left, dy = b.top - a.top, sx = b.width / a.width, sy = b.height / a.height;
+    let done = false;
+    const finish = () => { if (done) return; done = true; g.remove(); hideEl.style.opacity = ''; };
+    try {
+      const an = g.animate([
+        { transform: 'translate(0,0) scale(1,1)', borderRadius: (reverseTo ? r0 : r1) + 'px' },
+        { transform: `translate(${dx}px,${dy}px) scale(${sx},${sy})`, borderRadius: (reverseTo ? r1 : r0) + 'px' }
+      ], { duration: ms, easing: FLOW_EASE, fill: 'forwards' });
+      an.onfinish = finish; an.oncancel = finish;
+      setTimeout(finish, ms + 140);
+    } catch (e) { finish(); }
+  }
+
+  // Stagger the first cards / rows of a freshly opened view (tab switch).
+  function flowStagger(view) {
+    if (flowReduced()) return;
+    const nodes = view.querySelectorAll('.page .card, .page .artist-cell, .page .row:not(.rel-row), .page .top-item, .page .trow, .page .album-card');
+    const n = Math.min(nodes.length, 18);
+    for (let i = 0; i < n; i++) {
+      try {
+        nodes[i].animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+          { duration: FLOW_TAB, delay: Math.min(i, 10) * 14, easing: FLOW_EASE, fill: 'backwards' });
+      } catch (e) {}
+    }
+  }
+
+  // Closing the player: melt the big cover down to the mini-player slot (280ms).
+  function flowPlayerLeave(pl, pc) {
+    if (flowReduced()) return;
+    if (pl) pl.classList.add('flow-leave');
+    if (!pc) return;
+    const r = pc.getBoundingClientRect(); if (!r.width) return;
+    const tabH = 62, miniH = 64, cover = 50;
+    const rect = { left: 14 + 7, top: Math.max(0, window.innerHeight - tabH - 8 - miniH + (miniH - cover) / 2), width: cover, height: cover, radius: 9 };
+    flowGhost(pc, { rect: rect, radius: 9 }, FLOW_CLOSE);
+  }
+
   // long-press / right-click state for the 홈 rows ("이 노래 추천 안 함")
   let pressTimer = null, pressStart = null, longPressFired = false;
 
@@ -197,10 +271,24 @@
     const view = document.getElementById('view');
     if (view && view._momentStop) { try { view._momentStop(); } catch {} view._momentStop = null; }
     const fn = VIEWS()[App.route.name] || VIEWS().home;
+    const enteringPlayer = App.route.name === 'player' || App.route.name === 'lyrics';
+    const routeKey = location.hash || '#/home';
+    const routeChanged = App._flowKey !== routeKey;
+    App._flowKey = routeKey;
+    // capture where the cover flows from before the view swaps
+    let flowFrom = null;
+    if (enteringPlayer && routeChanged && !flowReduced()) {
+      if (App._flowSrc && Date.now() - App._flowSrcAt < 900) flowFrom = flowArtInfo(App._flowSrc);
+      if (!flowFrom) {
+        const mc = document.querySelector('#mini .mcover');
+        if (mc) { const r = mc.getBoundingClientRect(); if (r.width) flowFrom = { rect: r, radius: 9 }; }
+      }
+    }
     document.documentElement.setAttribute('data-route', App.route.name);
-    document.body.classList.toggle('in-player', App.route.name === 'player' || App.route.name === 'lyrics');
+    document.body.classList.toggle('in-player', enteringPlayer);
     renderRail(); renderTabs();
     window.scrollTo({ top: 0 });
+    view.classList.remove('flow-enter', 'flow-leave');
     view.innerHTML = '';
     try { await fn(view, App.route.params); }
     catch (e) {
@@ -208,6 +296,17 @@
       view.innerHTML = `<div class="page">${UI.empty('music', '화면을 여는 중 문제가 생겼습니다', U.netErr(e))}</div>`;
     }
     renderMini();
+    if (routeChanged && !flowReduced()) {
+      void view.offsetWidth;
+      view.classList.add('flow-enter');
+      if (enteringPlayer) {
+        const pc = view.querySelector('.pcover');
+        if (pc && flowFrom) requestAnimationFrame(() => flowGhost(pc, flowFrom, FLOW_OPEN));
+      } else {
+        flowStagger(view);
+      }
+    }
+    App._flowSrc = null;
   };
 
   window.addEventListener('hashchange', () => App.render());
@@ -263,7 +362,7 @@
     if (act === 'back') { e.preventDefault(); if (history.length > 1) history.back(); else App.go('#/home'); return; }
 
     switch (act) {
-      case 'play': e.preventDefault(); playFromKey(tk); return;
+      case 'play': e.preventDefault(); flowRemember(a); playFromKey(tk); return;
       case 'like': {
         e.stopPropagation(); e.preventDefault();
         const t = UI.get(tk); if (!t) return;
@@ -278,11 +377,20 @@
         const ctx = UI.tracks.get(tk); if (ctx) UI.trackMenu(ctx.track, ctx);
         return;
       }
-      case 'open-player': App.go('#/player'); return;
+      case 'open-player': flowRemember(a); App.go('#/player'); return;
       case 'close-player': case 'close-lyrics': {
-        if (location.hash === '#/player' || location.hash === '#/lyrics') {
-          if (history.length > 1) history.back(); else App.go('#/home');
-        } else App.go('#/home');
+        const goBack = () => {
+          if (location.hash === '#/player' || location.hash === '#/lyrics') {
+            if (history.length > 1) history.back(); else App.go('#/home');
+          } else App.go('#/home');
+        };
+        const pl = view.querySelector('.player');
+        const pc = pl && pl.querySelector('.pcover');
+        if (pl && pc && !flowReduced() && !App._flowLeaving) {
+          App._flowLeaving = true;
+          flowPlayerLeave(pl, pc);
+          setTimeout(() => { App._flowLeaving = false; goBack(); }, FLOW_CLOSE);
+        } else goBack();
         return;
       }
       case 'toggle': Player.toggle(); return;

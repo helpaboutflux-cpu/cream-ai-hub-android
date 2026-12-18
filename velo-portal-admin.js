@@ -17,13 +17,57 @@
     busy: false,
     confirmDelete: '',
     rejectFor: '',
-    rejectText: ''
+    rejectText: '',
+    notices: null,
+    noticesError: '',
+    noticeEditing: '',
+    noticeConfirmDelete: '',
+    noticeBusy: false
   };
 
   var mainEl = document.getElementById('admMain');
   var topEl = document.getElementById('topRight');
   var toastEl = document.getElementById('vpToast');
   var toastTimer = null;
+
+  /* Velo Flow — uniform 1.75px line icons */
+  var ICONS = {
+    apps: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M4 10h16M10 10v10"/></svg>',
+    community: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0"/><path d="M16.2 5.7a3 3 0 0 1 0 5.6M17.8 13.8a5.6 5.6 0 0 1 3.4 5.7"/></svg>',
+    developers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
+    log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3 1.9"/></svg>',
+    notices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4a1.4 1.4 0 0 0 1.4 1.4H8l5 3.6V5L8 8.6H5.4A1.4 1.4 0 0 0 4 10z"/><path d="M16.4 8.6a4.6 4.6 0 0 1 0 6.8"/><path d="M19 6.2a8 8 0 0 1 0 11.6"/></svg>'
+  };
+  function ic(name) { return ICONS[name] || ''; }
+
+  /* Velo Flow — Water Flow (640ms) continuity between renders */
+  var FLOW_EASE = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
+  var FLOW_MS = 200;
+  function reducedMotion() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  function flowNodes() {
+    var out = [];
+    Array.prototype.forEach.call(mainEl.querySelectorAll('.adm-grid .tile'), function (el, i) { out.push({ key: 't:' + i, el: el }); });
+    Array.prototype.forEach.call(mainEl.querySelectorAll('.vp-body > .vp-sec, .vp-body > .empty, .vp-body > table'), function (el, i) { out.push({ key: 'b:' + i, el: el }); });
+    return out;
+  }
+  function snapFlow() {
+    var map = {};
+    flowNodes().forEach(function (n) { map[n.key] = n.el.getBoundingClientRect(); });
+    return map;
+  }
+  function playFlow(prev) {
+    if (!prev || reducedMotion()) return;
+    flowNodes().forEach(function (n) {
+      var a = prev[n.key]; if (!a) return;
+      var b = n.el.getBoundingClientRect();
+      var dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      try {
+        n.el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'translate(0,0)' }],
+          { duration: FLOW_MS, easing: FLOW_EASE });
+      } catch (e) { /* ignore */ }
+    });
+  }
 
   function esc(v) { return VP.esc(v); }
   function num(n) { return VP.num(n); }
@@ -75,6 +119,15 @@
     } catch (e) {
       state.community = null;
       state.communityError = '커뮤니티 신청 목록을 불러오지 못했어요.';
+    }
+    try {
+      state.notices = (window.LemonCloud && window.LemonCloud.getPortalNotices)
+        ? await window.LemonCloud.getPortalNotices()
+        : [];
+      state.noticesError = '';
+    } catch (e) {
+      state.notices = null;
+      state.noticesError = '공지·알림을 불러오지 못했어요.';
     }
   }
 
@@ -204,11 +257,172 @@
   var TABS = [
     { id: 'apps', label: '앱 검토' },
     { id: 'community', label: '커뮤니티 신청' },
+    { id: 'notices', label: '공지·알림' },
     { id: 'developers', label: '개발자' },
     { id: 'log', label: '기록' }
   ];
 
+  /* ---------------- 공지사항 · 알림 (site_config.portal_notices) ----------------
+     Soft Hub Supabase 의 site_config 행 portal_notices { items: [...] } 를 그대로 쓴다.
+     쓰기 권한은 RLS is_site_admin(). 유형 tag: notice(공지사항) · alert(알림) · maintenance(점검),
+     대상 target: 'all' 또는 앱 id, visible: 노출 여부. */
+  var NOTICE_TYPES = [
+    { id: 'notice', label: '공지사항' },
+    { id: 'alert', label: '알림' },
+    { id: 'maintenance', label: '점검' }
+  ];
+
+  function noticeTypeLabel(tag) {
+    if (tag === 'maintenance') return '점검';
+    if (tag === 'alert') return '알림';
+    if (tag === 'update') return '업데이트';
+    if (tag === 'event') return '이벤트';
+    return '공지사항';
+  }
+
+  function noticeTargetLabel(target) {
+    if (!target || target === 'all') return '전체';
+    var apps = (state.reg && state.reg.apps) || [];
+    var hit = apps.filter(function (a) { return a.id === target; })[0];
+    return hit ? (hit.name + ' 앱') : target;
+  }
+
+  function noticeErrorText(e) {
+    var m = String((e && e.message) || (e && e.error_description) || e || '');
+    if (/admin-login-required|JWT|401/i.test(m)) return '관리자 계정으로 로그인해야 저장할 수 있어요.';
+    if (/permission|policy|42501|403/i.test(m)) return '이 계정에는 공지를 저장할 권한이 없어요.';
+    if (/cloud-not-configured/i.test(m)) return 'Soft Hub 클라우드가 연결되지 않았어요.';
+    return '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+  }
+
+  function renderNotices() {
+    var items = state.notices;
+    var editing = state.noticeEditing;
+    var editItem = (editing && items) ? items.filter(function (n) { return n.id === editing; })[0] : null;
+    var d = editItem || { tag: 'notice', target: 'all', visible: true, title: '', body: '' };
+    var apps = ((state.reg && state.reg.apps) || []).slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ko'); });
+    var activeType = ['notice', 'alert', 'maintenance'].indexOf(d.tag) >= 0 ? d.tag : 'notice';
+    var form = '<div class="vp-sec">' +
+      '<div class="vp-sec-head"><h2>' + (editing ? '공지 수정' : '새 공지·알림') + '</h2><span class="meta">site_config · portal_notices · is_site_admin()</span></div>' +
+      '<div class="notice-form">' +
+        '<div class="notice-types" role="group" aria-label="유형">' + NOTICE_TYPES.map(function (t) {
+          var on = activeType === t.id;
+          return '<button type="button" class="ntype' + (on ? ' on' : '') + '" data-action="ntype" data-v="' + t.id + '" aria-pressed="' + on + '">' + t.label + '</button>';
+        }).join('') + '</div>' +
+        '<div class="grid2">' +
+          '<div class="field"><label for="n-title">제목</label><input type="text" id="n-title" maxlength="120" placeholder="예: Velo Store v1.0.7 업데이트 안내" value="' + esc(d.title || '') + '"></div>' +
+          '<div class="field"><label for="n-target">대상</label><select id="n-target"><option value="all"' + (!d.target || d.target === 'all' ? ' selected' : '') + '>전체</option>' +
+            apps.map(function (a) { return '<option value="' + esc(a.id) + '"' + (d.target === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') +
+          '</select></div>' +
+          '<div class="field full"><label for="n-body">내용</label><textarea id="n-body" maxlength="4000" placeholder="공지 내용을 적어 주세요.">' + esc(d.body || '') + '</textarea></div>' +
+        '</div>' +
+        '<div class="foot">' +
+          '<label class="switch"><input type="checkbox" id="n-visible"' + (d.visible !== false ? ' checked' : '') + '>노출</label>' +
+          '<button type="button" class="btn primary" data-action="noticeSave"' + (state.noticeBusy ? ' disabled' : '') + '>' + ic('plus') + (editing ? '수정 저장' : '등록') + '</button>' +
+          (editing ? '<button type="button" class="btn ghost" data-action="noticeCancel">취소</button>' : '') +
+          '<span class="hint">' + (state.noticeBusy ? '저장하는 중…' : '숨김은 포털 소식에 보이지 않아요') + '</span>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+    var list;
+    if (state.noticesError) list = '<div class="empty"><strong>' + esc(state.noticesError) + '</strong><p>잠시 뒤 새로고침해 주세요.</p></div>';
+    else if (!items) list = '<div class="empty"><strong>불러오는 중이에요</strong></div>';
+    else if (!items.length) list = '<div class="empty"><strong>아직 공지·알림이 없어요</strong><p>위에서 첫 공지를 등록해 보세요.</p></div>';
+    else list = '<div class="cards">' + items.map(function (n) {
+      var tag = ['notice', 'alert', 'maintenance'].indexOf(n.tag) >= 0 ? n.tag : 'notice';
+      var vis = n.visible !== false;
+      var confirming = state.noticeConfirmDelete === n.id;
+      return '<article class="app-card notice-card" data-nid="' + esc(n.id) + '">' +
+        '<div class="top"><div class="body">' +
+          '<div class="name">' + esc(n.title) +
+            '<span class="chip ' + (tag === 'notice' ? 'pub' : tag === 'maintenance' ? 'wait' : 'src') + '">' + esc(noticeTypeLabel(n.tag)) + '</span>' +
+            '<span class="chip src">' + esc(noticeTargetLabel(n.target)) + '</span>' +
+            '<span class="chip ' + (vis ? 'pub' : 'hide') + '">' + (vis ? '노출 중' : '숨김') + '</span>' +
+          '</div>' +
+          (n.body ? '<div class="nbody">' + esc(n.body).replace(/\n/g, '<br>') + '</div>' : '') +
+          '<div class="sub">' + esc(VP.dateLabel(n.at) || '') + ' · ' + esc(VP.timeAgo(n.at)) + (n.updatedAt ? ' · 수정 ' + esc(VP.timeAgo(n.updatedAt)) : '') + '</div>' +
+        '</div>' +
+        '<div class="acts">' +
+          '<button class="btn ghost sm" data-action="noticeEdit" data-id="' + esc(n.id) + '">편집</button>' +
+          '<button class="btn line sm" data-action="noticeToggle" data-id="' + esc(n.id) + '">' + (vis ? '숨기기' : '노출') + '</button>' +
+          '<button class="btn danger sm" data-action="noticeDelete" data-id="' + esc(n.id) + '">' + (confirming ? '정말 삭제' : '삭제') + '</button>' +
+        '</div></div>' +
+      '</article>';
+    }).join('') + '</div>';
+    return form + '<div class="vp-sec"><div class="vp-sec-head"><h2>공지사항 · 알림 목록</h2><span class="meta">' + (items ? items.length + '건' : '') + '</span></div>' + list + '</div>';
+  }
+
+  async function saveNotice() {
+    if (!state.admin) { toast('관리자 권한이 필요해요'); return; }
+    if (state.noticeBusy) return;
+    if (!(window.LemonCloud && window.LemonCloud.savePortalNotices)) { toast('공지 저장 기능을 사용할 수 없어요'); return; }
+    var titleEl = document.getElementById('n-title'), bodyEl = document.getElementById('n-body'), targetEl = document.getElementById('n-target'), visEl = document.getElementById('n-visible');
+    var title = String((titleEl && titleEl.value) || '').trim().slice(0, 120);
+    var body = String((bodyEl && bodyEl.value) || '').trim().slice(0, 4000);
+    if (!title) { toast('제목을 넣어 주세요'); if (titleEl) titleEl.focus(); return; }
+    var tagBtn = document.querySelector('.ntype.on');
+    var tag = tagBtn ? tagBtn.getAttribute('data-v') : 'notice';
+    var target = (targetEl && targetEl.value) || 'all';
+    var visible = !visEl || !!visEl.checked;
+    var now = new Date().toISOString();
+    var list = (state.notices || []).slice();
+    var editing = state.noticeEditing;
+    if (editing) {
+      var idx = -1;
+      for (var i = 0; i < list.length; i++) if (list[i].id === editing) { idx = i; break; }
+      if (idx >= 0) list[idx] = Object.assign({}, list[idx], { title: title, body: body, tag: tag, target: target, visible: visible, updatedAt: now });
+      else { list.unshift({ id: editing, title: title, tag: tag, body: body, at: now, target: target, visible: visible }); }
+    } else {
+      list.unshift({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: title, tag: tag, body: body, at: now, target: target, visible: visible });
+    }
+    state.noticeBusy = true;
+    render();
+    try {
+      var saved = await window.LemonCloud.savePortalNotices(list);
+      state.notices = Array.isArray(saved) ? saved : list;
+      state.noticeEditing = '';
+      state.noticeBusy = false;
+      state.noticesError = '';
+      render();
+      toast(editing ? '공지를 수정했어요' : (visible ? '공지를 등록했어요' : '숨김 상태로 등록했어요'));
+    } catch (e) {
+      state.noticeBusy = false;
+      render();
+      toast(noticeErrorText(e));
+    }
+  }
+
+  async function toggleNotice(id) {
+    var cur = (state.notices || []).filter(function (n) { return n.id === id; })[0];
+    if (!cur) return;
+    var nextVis = !(cur.visible !== false);
+    var list = (state.notices || []).map(function (n) {
+      return n.id === id ? Object.assign({}, n, { visible: nextVis, updatedAt: new Date().toISOString() }) : n;
+    });
+    try {
+      var saved = await window.LemonCloud.savePortalNotices(list);
+      state.notices = Array.isArray(saved) ? saved : list;
+      render();
+      toast(nextVis ? '노출로 바꿨어요' : '숨김으로 바꿨어요');
+    } catch (e) { toast(noticeErrorText(e)); }
+  }
+
+  async function deleteNotice(id) {
+    if (state.noticeConfirmDelete !== id) { state.noticeConfirmDelete = id; render(); toast('한 번 더 누르면 삭제해요'); return; }
+    state.noticeConfirmDelete = '';
+    var list = (state.notices || []).filter(function (n) { return n.id !== id; });
+    try {
+      var saved = await window.LemonCloud.savePortalNotices(list);
+      state.notices = Array.isArray(saved) ? saved : list;
+      if (state.noticeEditing === id) state.noticeEditing = '';
+      render();
+      toast('삭제했어요');
+    } catch (e) { toast(noticeErrorText(e)); }
+  }
+
   function render() {
+    var prev = snapFlow();
     var c = counts();
     var rel = (state.catalog && state.catalog.storeRelease) || {};
     var head = '<div class="vp-head"><h1>관리자 콘솔</h1>' +
@@ -223,19 +437,22 @@
       '<p class="adm-note">빌드 요청 ' + num(c.builds) + '건 · 레지스트리 ' +
         (state.regAt ? esc(VP.timeAgo(state.regAt)) + ' 저장' : '저장 전') +
         (state.catalog ? ' · 카탈로그 앱 ' + state.catalog.apps.length + '개' : '') + '</p>' +
-      '<nav class="vp-rail" style="flex-direction:row;position:static;border-bottom:1px solid var(--line-2);margin-bottom:20px">' +
+      '<nav class="vp-rail" style="flex-direction:row;position:static;overflow-x:auto;border-bottom:1px solid var(--line-2);margin-bottom:20px;padding-bottom:8px">' +
         TABS.map(function (t) {
-          return '<button data-action="tab" data-tab="' + t.id + '"' + (state.tab === t.id ? ' class="on"' : '') + '>' + t.label + '</button>';
+          return '<button data-action="tab" data-tab="' + t.id + '"' + (state.tab === t.id ? ' class="on"' : '') + '>' +
+            '<span class="ic" aria-hidden="true">' + ic(t.id) + '</span>' + t.label + '</button>';
         }).join('') +
       '</nav>';
 
     var body;
     if (state.tab === 'community') body = renderCommunity();
+    else if (state.tab === 'notices') body = renderNotices();
     else if (state.tab === 'developers') body = renderDevelopers();
     else if (state.tab === 'log') body = renderLog();
     else body = renderApps();
 
-    mainEl.innerHTML = '<div class="vp-shell">' + head + '<div class="vp-body">' + body + '</div></div>';
+    mainEl.innerHTML = '<div class="vp-shell">' + head + '<div class="vp-body flow-in">' + body + '</div></div>';
+    playFlow(prev);
   }
 
   /* ------------------------------------------------------------------ */
@@ -297,7 +514,26 @@
     if (!el) return;
     var action = el.getAttribute('data-action');
     var id = el.getAttribute('data-id') || '';
-    if (action === 'tab') { state.tab = el.getAttribute('data-tab'); state.confirmDelete = ''; render(); return; }
+    if (action === 'tab') { state.tab = el.getAttribute('data-tab'); state.confirmDelete = ''; state.noticeConfirmDelete = ''; render(); return; }
+    if (action === 'ntype') {
+      Array.prototype.forEach.call(document.querySelectorAll('.ntype'), function (b) {
+        var on = b === el;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      return;
+    }
+    if (action === 'noticeSave') { saveNotice(); return; }
+    if (action === 'noticeCancel') { state.noticeEditing = ''; render(); return; }
+    if (action === 'noticeEdit') {
+      state.noticeEditing = id; state.noticeConfirmDelete = '';
+      render();
+      var tEl = document.getElementById('n-title'); if (tEl) { try { tEl.focus(); } catch (e) {} }
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (action === 'noticeToggle') { toggleNotice(id); return; }
+    if (action === 'noticeDelete') { deleteNotice(id); return; }
     if (action === 'setStatus') { setStatus(id, el.getAttribute('data-status')); return; }
     if (action === 'deleteApp') { deleteApp(id); return; }
     if (action === 'review') { review(id, 'approved'); return; }

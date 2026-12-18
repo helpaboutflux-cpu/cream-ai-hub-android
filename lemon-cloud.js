@@ -952,7 +952,7 @@
        portal_controls  { block_new_apps, disable_api, updated_at }
      두 행은 anon·authenticated 읽기 + is_site_admin() 쓰기 정책을 따른다.
      값이 없거나 망가져 있으면 기본값으로 돌려주므로 화면은 항상 뜬다. */
-  var NOTICE_TAGS = ['notice', 'update', 'maintenance', 'event'];
+  var NOTICE_TAGS = ['notice', 'alert', 'update', 'maintenance', 'event'];
 
   function noticeTag(tag) {
     var t = String(tag || '').trim().toLowerCase();
@@ -966,13 +966,19 @@
     if (!title && !body) return null;
     var at = String(n.at || n.created_at || '').trim();
     if (!at || isNaN(new Date(at).getTime())) at = new Date().toISOString();
-    return {
+    var out = {
       id: String(n.id || ('n' + new Date(at).getTime() + Math.random().toString(36).slice(2, 6))).slice(0, 40),
       title: title || '제목 없는 소식',
       tag: noticeTag(n.tag),
       body: body,
-      at: at
+      at: at,
+      /* 관리자 콘솔 확장 필드 — 없던 소식은 전체 공개로 읽는다 */
+      target: String(n.target || 'all').trim().slice(0, 64) || 'all',
+      visible: n.visible !== false
     };
+    var upd = String(n.updatedAt || n.updated_at || '').trim();
+    if (upd && !isNaN(new Date(upd).getTime())) out.updatedAt = upd;
+    return out;
   }
 
   function normNotices(value) {
@@ -998,9 +1004,14 @@
     };
   }
 
-  function getPortalNotices() {
+  /* opts.visibleOnly === true 이면 노출 중인 소식만 돌려준다. 기본은 전체(관리자 목록용). */
+  function getPortalNotices(opts) {
     if (!cfgReady()) return Promise.resolve([]);
-    return getConfigRow('portal_notices').then(function (v) { return normNotices(v); }, function () { return []; });
+    var visibleOnly = !!(opts && opts.visibleOnly === true);
+    return getConfigRow('portal_notices').then(function (v) {
+      var list = normNotices(v);
+      return visibleOnly ? list.filter(function (n) { return n.visible !== false; }) : list;
+    }, function () { return []; });
   }
 
   function getPortalControls() {
