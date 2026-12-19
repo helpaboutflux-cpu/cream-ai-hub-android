@@ -1440,9 +1440,8 @@
   }
 
   async function transitNearRich(lat, lng) {
-    let base = { stations: [], buses: [] };
-    try { base = await Geo.transitNear(lat, lng, { radius: 1400, busRadius: 700 }); } catch (e) {}
-    base.stations = (base.stations || []).slice(); base.buses = (base.buses || []).slice();
+    const base = { stations: [], buses: [] };
+    // 1) 카카오 장소 검색이 가장 정확하고 빠르다 — 먼저 시도해 OSM Overpass 실패·지연을 피한다.
     if (App.engineName === 'kakao' && App.engine && App.engine.search) {
       try {
         const [bs, st] = await Promise.all([
@@ -1470,6 +1469,14 @@
         base.stations.sort((a, b) => a.distance - b.distance);
         base.buses = base.buses.slice(0, 8);
         base.stations = base.stations.slice(0, 8);
+      } catch (e) {}
+    }
+    // 2) 카카오가 비었거나 기본 지도 모드면 OSM(Photon→Overpass)으로 보강
+    if (!base.buses.length && !base.stations.length) {
+      try {
+        const osm = await Geo.transitNear(lat, lng, { radius: 1400, busRadius: 700 });
+        base.buses = (osm.buses || []).slice(0, 8);
+        base.stations = (osm.stations || []).slice(0, 8);
       } catch (e) {}
     }
     return base;
