@@ -80,12 +80,42 @@ window.I = (function () {
     bus: 'bus', train: 'train',
   };
 
+  // Velo UI — tap-once linear SVG motion presets (one shot per tap, never looping)
+  const ANIM = {
+    search: 'pop', back: 'slideL', chevron: 'slideR', locate: 'pulse', layers: 'drop', plus: 'pop', minus: 'pop',
+    compass: 'spin', sun: 'spin', moon: 'arc', satellite: 'pop', terrain: 'pop', cafe: 'swing', food: 'bounceY',
+    store: 'bounceX', subway: 'slideR', parking: 'pop', home: 'drop', work: 'pop', want: 'pop', pin: 'drop',
+    bookmark: 'pop', bookmarkFill: 'pop', route: 'pulse', car: 'bounceX', walk: 'bounceY', transit: 'slideR',
+    explore: 'spin', settings: 'spin', share: 'fly', copy: 'shift', trash: 'shift', edit: 'bounceX', check: 'pop',
+    clock: 'arc', arrow: 'slideR', flag: 'swing', refresh: 'spin', user: 'pop', cloud: 'float', download: 'drop',
+    info: 'pulse', swap: 'slideR', target: 'pulse', bus: 'bounceY', train: 'slideR', sparkle: 'spin', map: 'pop',
+    volume: 'pulse', volumeOff: 'pulse', play: 'pp', pause: 'pp', turnLeft: 'slideL', turnRight: 'slideR',
+    straight: 'drop', arrive: 'swing', roundabout: 'spin', hospital: 'pop', bank: 'pop', fuel: 'pop', park: 'swing',
+    ruler: 'shift', cloudSun: 'float', rain: 'drop', snow: 'drop', fog: 'float', storm: 'pop', star: 'spin',
+    starFill: 'spin', x: 'pop',
+  };
+
   function svg(name, size) {
-    const body = P[name] || P.pin;
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"' +
+    const key = P[name] ? name : 'pin';
+    const body = P[key];
+    const anim = ANIM[key] || 'pop';
+    return '<svg class="vi vu-i-' + key + ' vu-a-' + anim + '" data-vi="' + key + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"' +
       (size ? ' style="width:' + size + 'px;height:' + size + 'px"' : '') + '>' + body + '</svg>';
   }
   function cat(name) { return svg(CAT_ICON[name] || 'pin'); }
+
+  function tap(el) {
+    if (!el || !el.querySelector) return false;
+    const icons = el.querySelectorAll('svg.vi');
+    Array.prototype.forEach.call(icons, (ic) => {
+      ic.classList.remove('is-tap');
+      void ic.getBoundingClientRect();
+      ic.classList.add('is-tap');
+      clearTimeout(ic._tapT);
+      ic._tapT = setTimeout(() => ic.classList.remove('is-tap'), 900);
+    });
+    return icons.length > 0;
+  }
 
   function mount(root) {
     const scope = root || document;
@@ -96,5 +126,11 @@ window.I = (function () {
     return scope;
   }
 
-  return { svg, cat, mount, has: (n) => !!P[n] };
+  // every tap on a control plays its icon once (Velo UI rule: only on tap)
+  document.addEventListener('click', (e) => {
+    const host = e.target.closest && e.target.closest('button,a[data-act],.row,.chip,.dock-btn,.ctl,.lm,.seg button,.vu-tab,.res-card,.row-hit,.tr-row,.row-ico');
+    if (host) tap(host);
+  }, true);
+
+  return { svg, cat, mount, tap, has: (n) => !!P[n], anim: (n) => ANIM[n] || 'pop' };
 })();
