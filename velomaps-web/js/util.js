@@ -101,6 +101,11 @@ window.U = (function () {
 
   async function share(data) {
     try {
+      if (window.VeloMapsNative && typeof window.VeloMapsNative.share === 'function') {
+        const text = [data.title, data.text, data.url].filter(Boolean).join('\n');
+        window.VeloMapsNative.share(text);
+        return 'shared';
+      }
       if (navigator.share) { await navigator.share(data); return 'shared'; }
     } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
     const ok = await copy(data.url || data.text || '');
