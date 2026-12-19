@@ -120,6 +120,8 @@
     portal: { value: null, loaded: false, at: '' },
     /* view / install counts from launcher_views */
     stats: { rows: [], loaded: false, loading: false, error: '', at: 0 },
+    /* the developer console opens only after the LK session is confirmed */
+    devAuth: { status: 'idle' },
     sheet: { open: false, appId: null, sendingTo: '' },
     viewStack: [],
     devName: '',
@@ -1551,6 +1553,7 @@
       }
     }
     saveSession(null);
+    state.devAuth.status = 'idle';
     state.sync = { devices: [], installRequests: [], updatedAt: '', loaded: false };
     state.auth.lastSyncAt = null;
     state.auth.pulledAt = null;
@@ -2089,6 +2092,87 @@
         '<span class="lg install"></span>설치 시작</div>';
   }
 
+  /* The developer console is private: without a confirmed LK session the tab shows
+     only a login gate. Nothing from the console is rendered or fetched for guests. */
+  function renderDevGate(title, body, retry) {
+    return '<div class="page dev-gate">' +
+      '<div class="dev-gate-card">' +
+        '<span class="dev-gate-ic">' + ic('shield') + '</span>' +
+        '<h2>' + esc(title || 'LK 계정으로 로그인') + '</h2>' +
+        '<p>' + body + '</p>' +
+        '<div class="dev-gate-acts">' +
+          '<button class="pill brand" data-action="login">' + ic('person') + '<span class="pill-label">LK 계정으로 로그인</span></button>' +
+          (retry ? '<button class="pill ghost" data-action="devRetry">' + ic('refresh') + '<span class="pill-label">다시 확인</span></button>' : '') +
+          '<button class="pill ghost" data-action="devStore">' + ic('home') + '<span class="pill-label">스토어로</span></button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderDevChecking() {
+    return '<div class="page dev-gate">' +
+      '<div class="dev-gate-card checking">' +
+        '<span class="dev-gate-ic">' + ic('shield') + '</span>' +
+        '<h2>계정을 확인하고 있어요</h2>' +
+        '<p>LK 계정으로 로그인했는지 확인한 뒤 개발자 포털을 열어요.</p>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /** Checks the stored session against the LK account server; an expired or invalid
+      token is dropped so the tab cannot open on a stale session. */
+  async function verifyDevAccess() {
+    if (!signedIn()) return false;
+    try {
+      var token = await accessToken();
+      var res = await fetch(SB_URL + '/auth/v1/user', {
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + token, Accept: 'application/json' },
+        cache: 'no-store'
+      });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) saveSession(null);
+        return false;
+      }
+      var user = await res.json();
+      if (!user || !user.id) return false;
+      if (state.auth.session && state.auth.session.user !== user) {
+        state.auth.session.user = user;
+        saveSession(state.auth.session);
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function renderDevTab() {
+    var loginBody = 'Velo Developer Portal은 Velo Store와 같은 LK 계정으로 씁니다.<br>로그인하면 앱별 조회·설치 통계와 웹 포털을 바로 쓸 수 있어요.';
+    if (!signedIn()) {
+      state.devAuth.status = 'idle';
+      mainEl.innerHTML = renderDevGate('LK 계정으로 로그인', loginBody, false);
+      return;
+    }
+    var st = state.devAuth.status;
+    if (st === 'idle' || st === 'checking') {
+      state.devAuth.status = 'checking';
+      mainEl.innerHTML = renderDevChecking();
+      verifyDevAccess().then(function (ok) {
+        state.devAuth.status = ok ? 'ok' : 'denied';
+        if (state.tab === 'dev' && !state.detailOpen) renderTab(false);
+      });
+      return;
+    }
+    if (st === 'denied') {
+      mainEl.innerHTML = renderDevGate('로그인을 확인하지 못했어요',
+        'LK 계정 세션이 만료되었거나 확인되지 않았어요.<br>다시 로그인한 뒤 개발자 포털을 열어 주세요.', true);
+      return;
+    }
+    mainEl.innerHTML = renderDev();
+    if (!state.stats.loaded && !state.stats.loading) {
+      fetchStats().then(function () { if (state.tab === 'dev' && !state.detailOpen && state.devAuth.status === 'ok') renderTab(false); });
+    }
+  }
+
   function renderDev() {
     var sum = statsSummary();
     var total = sum.views + sum.installs + sum.downloads + sum.opens;
@@ -2170,12 +2254,7 @@
     if (state.tab === 'home') { mainEl.innerHTML = renderHome(); bindHeroSwipe(); }
     else if (state.tab === 'search') { mainEl.innerHTML = renderSearch(); bindSearch(); }
     else if (state.tab === 'me') mainEl.innerHTML = renderMe();
-    else {
-      mainEl.innerHTML = renderDev();
-      if (!state.stats.loaded && !state.stats.loading) {
-        fetchStats().then(function () { if (state.tab === 'dev' && !state.detailOpen) renderTab(false); });
-      }
-    }
+    else if (state.tab === 'dev') renderDevTab();
     updateNav();
     applyStatusBar();
   }
@@ -2931,6 +3010,12 @@
       if (action === 'bell' || action === 'profile') { switchTab('me'); return; }
       if (action === 'search') { switchTab('search'); return; }
       if (action === 'goDev') { switchTab('dev'); return; }
+      if (action === 'devStore') { switchTab('home'); return; }
+      if (action === 'devRetry') {
+        state.devAuth.status = 'idle';
+        if (state.tab === 'dev') renderTab(false);
+        return;
+      }
       if (action === 'clearFilter') {
         state.category = 'all'; state.query = '';
         renderTab(false);
@@ -3005,14 +3090,27 @@
     });
   }, { passive: true });
 
+  /* Back from the LK login tab: pick up a session saved there and recheck the gate. */
+  function onReturn() {
+    var had = signedIn();
+    loadSession();
+    var has = signedIn();
+    if (had !== has || !tokenIsFresh()) state.devAuth.status = 'idle';
+    if (state.tab === 'dev' && !state.detailOpen && !(has && state.devAuth.status === 'ok')) {
+      state.devAuth.status = 'idle';
+      renderTab(false);
+    }
+    if (has) pullSync();
+  }
+
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
     if (state.native) refreshInstalledUi();
-    if (signedIn()) pullSync();
+    onReturn();
   });
   window.addEventListener('focus', function () {
     if (state.native) refreshInstalledUi();
-    if (signedIn()) pullSync();
+    onReturn();
   });
 
   /* ------------------------------------------------------------------ */
