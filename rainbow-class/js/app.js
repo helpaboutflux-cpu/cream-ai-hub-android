@@ -33,6 +33,7 @@
     flag: '<path d="M5 21V4"/><path d="M5 4h13l-3 4 3 4H5"/>',
     layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     'chevron-down': '<path d="M6 9l6 6 6-6"/>',
+    'chevron-left': '<path d="M15 6l-6 6 6 6"/>',
     alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
     target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
     message: '<path d="M21 12a8 8 0 0 1-11.7 7.1L4 20l1-5.1A8 8 0 1 1 21 12z"/>',
@@ -163,7 +164,8 @@
   var VIEW = {
     lib: { subject: 'all', q: '', curriculum: 'all' },
     confirmRemove: null,
-    create: null
+    create: null,
+    land: { subject: 'english', curriculum: 'ms', modeTab: 'regular' }
   };
   var CUR = null; // { mode:'course'|'exam', bookId, unitIdx, stage, key, tab }
   var timerInterval = null;
@@ -242,12 +244,9 @@
 
   function bookItemHTML(book) {
     var units = RC.bookUnits(book);
-    var meta = book.mode === 'exam'
-      ? '<span class="mode-exam">시험대비 모드</span>'
-      : '<span>5단계 정규진도</span>';
     var html = '<div class="book-item' + (book.custom ? ' book-custom' : '') + '" data-book-item="' + esc(book.id) + '" data-subject="' + esc(RC.subjectById(book.subject).id) + '">';
     html += '<button class="book-card" type="button" data-act="open-book" data-book="' + esc(book.id) + '" aria-label="' + esc(book.title) + ' 교재 열기">' + coverInner(book) + '</button>';
-    html += '<div class="book-meta"><b>' + esc(subjectName(book.subject)) + '</b><span class="dot">·</span><span>' + units.length + '단원</span><span class="dot">·</span>' + meta + '</div>';
+    html += '<div class="book-meta"><b>' + esc(book.title) + '</b><span class="dot">·</span><span>' + units.length + '단원</span></div>';
     if (book.custom) {
       if (VIEW.confirmRemove === book.id) {
         html += '<div class="book-remove-confirm"><span>삭제할까요?</span><button class="btn danger" type="button" data-act="confirm-remove" data-book="' + esc(book.id) + '">삭제</button><button class="btn" type="button" data-act="cancel-remove">취소</button></div>';
@@ -310,7 +309,7 @@
       html += '<a class="brand" href="#/" aria-label="Rainbow Class 홈"><span class="brand-mark">' + ic('book-open', 17) + '</span><span class="brand-name">Rainbow Class</span></a>';
       if (ctx.bookTitle) html += '<div class="topbar-ctx"><span class="ctx-sep">/</span><span class="ctx-book">' + esc(ctx.bookTitle || '') + '</span>' + (ctx.unit ? '<span class="ctx-sep">·</span><span class="ctx-unit">' + esc(ctx.unit) + '</span>' : '') + '</div>';
     } else {
-      html += '<a class="brand" href="#/" aria-label="Rainbow Class 홈"><span class="brand-mark">' + ic('book-open', 17) + '</span><span class="brand-name">Rainbow Class</span><span class="brand-sub">Study</span></a>';
+      html += '<a class="brand" href="#/" aria-label="Rainbow Class 홈"><span class="brand-mark">' + ic('book-open', 17) + '</span><span class="brand-name">Rainbow Class</span></a>';
       html += '<nav class="topnav" aria-label="주요 메뉴">' +
         '<a class="topnav-link' + (route.name === 'landing' ? ' active' : '') + '" href="#/">소개</a>' +
         '<a class="topnav-link' + (route.name !== 'landing' ? ' active' : '') + '" href="#/class">클래스</a></nav>';
@@ -350,9 +349,8 @@
     var msgHTML = GATE.msg ? '<div id="gate-msg" class="gate-msg ' + (GATE.kind || '') + '" role="status">' + esc(GATE.msg) + '</div>' : '<div id="gate-msg" class="gate-msg"></div>';
     var html = '<section class="gate-wrap"><div class="gate-card">' +
       '<div class="gate-mark">' + ic('lock', 22) + '</div>' +
-      '<p class="eyebrow">LK ID · Rainbow Class</p>' +
       '<h1>LK ID로 로그인하고 시작하세요</h1>' +
-      '<p class="gate-lead"><b>' + esc(target) + '</b>는 LK ID 로그인 후 이용할 수 있어요. 학습 진도와 내가 만든 교재는 LK ID 계정에 안전하게 저장됩니다.</p>' +
+      '<p class="gate-lead"><b>' + esc(target) + '</b>는 LK ID 로그인 후 이용할 수 있어요. 학습 진도와 내가 만든 교재는 LK ID 계정에 저장됩니다.</p>' +
       '<form class="gate-form" id="gate-form" novalidate>' +
       '<div class="field"><label for="gate-email">이메일</label><input id="gate-email" type="email" inputmode="email" autocomplete="email" value="' + esc(em) + '" placeholder="name@example.com"></div>' +
       (GATE.sent ? '<div class="field"><label for="gate-code">인증 코드 <small>메일로 받은 6자리 숫자</small></label><input id="gate-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000"></div>' : '') +
@@ -362,7 +360,7 @@
       msgHTML +
       '<div class="gate-or"><span>또는</span></div>' +
       '<button class="btn btn-line btn-block" type="button" data-act="gate-google"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M21 12h-9"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>Google 계정으로 계속하기</button>' +
-      '<p class="gate-note">처음이라면 이메일만 입력해도 LK ID가 만들어지고 6자리 인증 코드가 메일로 발송됩니다.</p>' +
+      '<p class="gate-note">처음이면 이메일만 입력해도 LK ID가 만들어져요.</p>' +
       '<a class="gate-back" href="#/">' + ic('arrow-left', 14) + '소개 페이지로 돌아가기</a>' +
       '</div></section>';
     document.getElementById('app').innerHTML = html;
@@ -402,53 +400,193 @@
   }
 
   /* ================= 소개 페이지 (#/) ================= */
-  function showcaseCard(book, caption) {
-    if (!book) return '';
-    return '<div class="showcase-item"><div class="showcase-card">' + coverInner(book) + '</div>' +
-      (caption === false ? '' : '<span class="showcase-cap">' + esc(book.title) + '</span>') + '</div>';
+  var LAND_CAR = { raf: 0, pending: -1, timer: 0, resize: 0 };
+
+  function landingBooksFor(subject, cur) {
+    return RC.TEXTBOOKS.filter(function (b) { return b.subject === subject && RC.bookCurriculum(b) === cur; });
+  }
+  function bindLandingCar() {
+    var track = document.getElementById('land-track');
+    if (!track) return;
+    track.addEventListener('scroll', function () {
+      if (LAND_CAR.pending >= 0) {
+        var m = landCarMetrics();
+        if (!m || Math.abs(track.scrollLeft - m.targets[LAND_CAR.pending]) < 2) LAND_CAR.pending = -1;
+      }
+      if (LAND_CAR.raf) cancelAnimationFrame(LAND_CAR.raf);
+      LAND_CAR.raf = requestAnimationFrame(function () { LAND_CAR.raf = 0; syncLandingCar(false); });
+    }, { passive: true });
+  }
+  function landCarMetrics() {
+    var track = document.getElementById('land-track');
+    if (!track) return null;
+    var items = track.querySelectorAll('.showcase-item');
+    if (!items.length) return null;
+    var n = items.length;
+    var w = items[0].getBoundingClientRect().width;
+    if (w < 1) return null;
+    var cs = getComputedStyle(track);
+    var gap = parseFloat(cs.columnGap || cs.gap) || 0;
+    var per = Math.max(1, Math.min(n, Math.round((track.clientWidth + gap) / (w + gap))));
+    var pages = Math.max(1, Math.ceil(n / per));
+    var step = w + gap;
+    var maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    var targets = [];
+    for (var i = 0; i < pages; i++) targets.push(Math.min(i * per * step, maxScroll));
+    return { track: track, n: n, per: per, pages: pages, step: step, targets: targets };
+  }
+  function landCarPage(m) {
+    if (LAND_CAR.pending >= 0 && LAND_CAR.pending < m.pages) return LAND_CAR.pending;
+    var sl = m.track.scrollLeft, best = 0, bd = Infinity;
+    for (var i = 0; i < m.targets.length; i++) {
+      var d = Math.abs(sl - m.targets[i]);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  function syncLandingCar(rebuildDots) {
+    var m = landCarMetrics();
+    if (!m) return;
+    var cur = landCarPage(m);
+    var dotsEl = document.getElementById('land-dots');
+    if (dotsEl && (rebuildDots || dotsEl.children.length !== m.pages)) {
+      var dh = '';
+      for (var i = 0; i < m.pages; i++) dh += '<button class="car-dot" type="button" data-act="car-dot" data-page="' + i + '" aria-label="' + (i + 1) + ' / ' + m.pages + ' 페이지"></button>';
+      dotsEl.innerHTML = dh;
+    }
+    if (dotsEl) Array.prototype.forEach.call(dotsEl.children, function (d, i) {
+      d.classList.toggle('active', i === cur);
+      d.setAttribute('aria-current', i === cur ? 'true' : 'false');
+    });
+    var wrap = document.querySelector('#landing-series .carousel');
+    if (wrap) {
+      var prev = wrap.querySelector('.car-prev'), next = wrap.querySelector('.car-next');
+      if (prev) prev.disabled = cur <= 0;
+      if (next) next.disabled = cur >= m.pages - 1;
+    }
+    m.track.setAttribute('data-page', String(cur));
+    m.track.setAttribute('data-pages', String(m.pages));
+    m.track.setAttribute('data-per', String(m.per));
+  }
+  function landCarGo(target) {
+    var m = landCarMetrics();
+    if (!m) return;
+    target = Math.max(0, Math.min(m.pages - 1, target));
+    LAND_CAR.pending = target;
+    m.track.scrollTo({ left: m.targets[target], behavior: 'smooth' });
+    clearTimeout(LAND_CAR.timer);
+    LAND_CAR.timer = setTimeout(function () {
+      var mm = landCarMetrics();
+      if (mm && Math.abs(mm.track.scrollLeft - mm.targets[target]) < 2) LAND_CAR.pending = -1;
+      syncLandingCar(false);
+    }, 700);
+    syncLandingCar(false);
+  }
+  function renderLandingSeries() {
+    var el = document.getElementById('landing-series');
+    if (!el) return;
+    var ls = VIEW.land;
+    var subj = RC.subjectById(ls.subject);
+    var books = landingBooksFor(ls.subject, ls.curriculum);
+    var tabs = RC.SUBJECTS.map(function (s) {
+      var on = s.id === ls.subject;
+      return '<button class="subject-tab' + (on ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-act="land-subject" data-subject="' + s.id + '">' + esc(s.name) + '</button>';
+    }).join('');
+    var curs = [['ms', '중등'], ['hs', '고등 2022 개정']].map(function (c) {
+      var on = c[0] === ls.curriculum;
+      return '<button class="cur-tab' + (on ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-act="land-cur" data-curriculum="' + c[0] + '">' + c[1] + '</button>';
+    }).join('');
+    var items = books.map(function (b, i) {
+      return '<div class="showcase-item" style="animation-delay:' + (i * 45) + 'ms">' +
+        '<button class="showcase-card" type="button" data-act="open-book" data-book="' + esc(b.id) + '" aria-label="' + esc(b.title) + ' 교재 열기">' + coverInner(b) + '</button>' +
+        '<span class="showcase-cap">' + esc(b.title) + '</span>' +
+        '<span class="showcase-sub">' + esc(b.level || '') + '</span>' +
+        '</div>';
+    }).join('');
+    el.innerHTML = '<div class="series-bar" data-subject="' + esc(ls.subject) + '">' +
+      '<div class="subject-tabs land-subject-tabs" role="tablist" aria-label="과목 선택">' + tabs + '</div>' +
+      '<div class="cur-tabs land-cur-tabs" role="tablist" aria-label="교육과정 선택">' + curs + '</div>' +
+      '</div>' +
+      '<div class="carousel" data-carousel data-subject="' + esc(ls.subject) + '">' +
+        '<div class="car-viewport"><div class="car-track" id="land-track" tabindex="0" role="group" aria-roledescription="carousel" aria-label="' + esc(subj.name) + ' 자체 교재 ' + books.length + '종">' + items + '</div></div>' +
+        '<button class="car-btn car-prev" type="button" data-act="car-prev" aria-label="이전 교재">' + ic('chevron-left', 18) + '</button>' +
+        '<button class="car-btn car-next" type="button" data-act="car-next" aria-label="다음 교재">' + ic('chevron-right', 18) + '</button>' +
+      '</div>' +
+      '<div class="car-foot"><span class="car-count" id="land-car-count">' + esc(subj.name) + ' · ' + (ls.curriculum === 'hs' ? '고등 2022 개정' : '중등') + ' <b>' + books.length + '종</b></span><div class="car-dots" id="land-dots" aria-label="교재 페이지"></div></div>';
+    LAND_CAR.pending = -1;
+    bindLandingCar();
+    syncLandingCar(true);
+  }
+  function landingFlowData(mode) {
+    if (mode === 'exam') {
+      return {
+        lead: '영어 My School · 수학·역사·사회·과학 My school',
+        steps: [
+          ['01', '시험 범위', '학교 시험 범위 단원을 골라 묶어요'],
+          ['02', '실전 모의평가', '40분 타이머 · 20문항'],
+          ['03', '서술형·오답 분석', '취약 개념 · 모범 답안 · 키워드 확인']
+        ]
+      };
+    }
+    return {
+      lead: '진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제',
+      steps: [
+        ['01', '진도', '핵심 강의와 개념 확인 빈칸'],
+        ['02', '문제 풀이', '타이머 · 교재 문제 10개 · 일괄 채점'],
+        ['03', '더 풀기', '취약한 부분 자동 집계 · 8문제'],
+        ['04', '저번 진도 복습', '복습 15문제'],
+        ['05', '숙제', 'D-day · 30문제 (서술형 2 포함)']
+      ]
+    };
+  }
+  function renderLandingFlow() {
+    var el = document.getElementById('landing-flow');
+    if (!el) return;
+    var mode = VIEW.land.modeTab === 'exam' ? 'exam' : 'regular';
+    var data = landingFlowData(mode);
+    var tabs = [['regular', '5단계 정규진도'], ['exam', 'My School 시험대비']].map(function (t) {
+      var on = t[0] === mode;
+      return '<button class="flow-tab' + (on ? ' active' : '') + '" type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-act="land-mode" data-mode="' + t[0] + '">' + t[1] + '</button>';
+    }).join('');
+    var steps = data.steps.map(function (s) {
+      return '<li class="flow-step"><span class="flow-num">' + s[0] + '</span><div class="flow-step-body"><h3>' + esc(s[1]) + '</h3><p>' + esc(s[2]) + '</p></div></li>';
+    }).join('');
+    el.innerHTML = '<div class="flow-tabs" role="tablist" aria-label="학습 흐름">' + tabs + '</div>' +
+      '<div class="flow-panel"><p class="flow-lead">' + esc(data.lead) + '</p><ol class="flow-steps' + (mode === 'exam' ? ' is-exam' : '') + '">' + steps + '</ol></div>';
   }
   function renderLanding() {
     CUR = null;
     renderTopbar({ title: 'Rainbow Class — 5단계 학습 교재', hideCreate: true });
     var byId = function (id) { return RC.getTextbook(id, []); };
-    var en = RC.TEXTBOOKS.filter(function (b) { return b.subject === 'english' && RC.bookCurriculum(b) === 'ms'; });
-    var enHs = RC.TEXTBOOKS.filter(function (b) { return b.subject === 'english' && RC.bookCurriculum(b) === 'hs'; });
-    var sampleHs = ['hs-en-my-grammar', 'hs-math-concept-100', 'hs-history-concept-100', 'hs-social-concept-100', 'hs-science-concept-100'].map(byId);
     var heroCovers = ['en-my-school', 'math-complete-100', 'hs-science-concept-100'].map(byId);
-    var subjRows = RC.SUBJECTS.filter(function (s) { return s.id !== 'english'; }).map(function (s) {
-      var books = RC.TEXTBOOKS.filter(function (b) { return b.subject === s.id && RC.bookCurriculum(b) === 'ms'; });
-      return '<div class="show-subject" data-subject="' + s.id + '"><div class="show-subject-head"><b>' + esc(s.name) + '</b><span>' + esc(s.en) + ' · ' + books.length + '종</span></div><div class="show-row">' + books.map(function (b) { return showcaseCard(b); }).join('') + '</div></div>';
-    }).join('');
     var html = '<div class="landing">' +
       '<section class="landing-hero">' +
-        '<div class="landing-hero-copy"><p class="eyebrow">Rainbow Class · 5단계 학습 교재</p>' +
-        '<h1>교재를 고르고,<br><em>5단계</em>로 익히는 공부</h1>' +
-        '<p class="landing-lead">영어·수학·역사·사회·과학 자체 교재를 진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제 순서로 꾸준히 익혀요. 중학교 교재 26권에 고등학교 2022 개정 교재 26권을 더해 총 52권이 준비되어 있어요.</p>' +
-        '<div class="landing-cta"><a class="btn btn-primary btn-lg" href="#/class">클래스 시작하기' + ic('arrow-right', 16) + '</a><a class="btn btn-line btn-lg" href="#/create">' + ic('plus', 16) + '교재 만들기</a></div>' +
-        '<p class="landing-note">' + ic('lock', 13) + '클래스·학습실은 LK ID 로그인 후 이용할 수 있어요. 소개 페이지는 누구나 볼 수 있습니다.</p></div>' +
+        '<div class="landing-hero-copy">' +
+          '<h1>교재를 고르고,<br><em>5단계</em>로 익히는 공부</h1>' +
+          '<p class="landing-lead">영어·수학·역사·사회·과학 자체 교재 52권 — 진도부터 숙제까지 5단계로 익혀요.</p>' +
+          '<div class="landing-cta"><a class="btn btn-primary btn-lg" href="#/class">클래스 시작하기' + ic('arrow-right', 16) + '</a><a class="btn btn-line btn-lg" href="#/create">' + ic('plus', 16) + '교재 만들기</a></div>' +
+        '</div>' +
         '<div class="landing-hero-art" aria-hidden="true">' + heroCovers.map(function (b, i) { return '<div class="hero-cover hero-cover-' + (i + 1) + '">' + coverInner(b) + '</div>'; }).join('') + '</div>' +
       '</section>' +
-      '<section class="landing-stats"><div><b>52</b><span>기본 교재<br>중학교 26 · 고등 26</span></div><div><b>5</b><span>개 과목<br>영어·수학·역사·사회·과학</span></div><div><b>5</b><span>단계 정규진도<br>진도부터 숙제까지</span></div><div><b>2022</b><span>개정 교육과정<br>고등 교재 반영</span></div></section>' +
-      '<section class="landing-sec" id="series"><div class="sec-head"><p class="eyebrow">Textbook Series</p><h2>과목별 자체 교재 시리즈</h2><p>같은 과목은 고유 컬러로, 교재 종류마다 그라데이션 농도와 면적을 달리해 한눈에 구분됩니다. 중학교 과정은 부드러운 곡선과 틴트, 고등학교 2022 개정 과정은 더 깊고 구조적인 그리드·프레임 표지예요.</p></div>' +
-        '<div class="show-block" data-subject="english"><div class="show-subject-head"><b>영어</b><span>English · 6종</span></div><div class="show-row show-row-6">' + en.map(function (b) { return showcaseCard(b); }).join('') + '</div></div>' +
-        subjRows +
-        '<div class="show-block hs-show"><div class="show-subject-head"><b>고등학교 · 2022 개정</b><span>공통영어1·2 · 공통수학2·대수 · 한국사1·2 · 통합사회1·2 · 통합과학1·2</span></div><div class="show-row">' + sampleHs.map(function (b) { return showcaseCard(b); }).join('') + '</div></div>' +
+      '<section class="landing-sec" id="series">' +
+        '<div class="sec-head sec-head-split"><h2>과목별 자체 교재</h2><p class="sec-hint">과목과 교육과정을 고르고, 화살표나 스와이프로 넘겨 보세요.</p></div>' +
+        '<div id="landing-series"></div>' +
       '</section>' +
-      '<section class="landing-sec" id="modes"><div class="sec-head"><p class="eyebrow">Study Modes</p><h2>5단계 정규진도형 vs 시험대비형</h2><p>교재 성격에 따라 매일 쌓는 5단계 정규진도와, 학교 시험 범위를 묶어 실전처럼 푸는 시험대비형으로 나뉩니다.</p></div>' +
-        '<div class="mode-grid">' +
-          '<article class="mode-card"><span class="mode-tag">5단계 정규진도형</span><h3>진도 → 문제 풀이 → 더 풀기 → 복습 → 숙제</h3><ol class="mode-steps"><li><b>01 진도</b><span>핵심 강의 카드와 교재 본문·개념 확인 빈칸</span></li><li><b>02 문제 풀이</b><span>실시간 타이머와 교재 문제 10개, 다 풀었어요 일괄 채점</span></li><li><b>03 더 풀기</b><span>취약한 부분 자동 집계 후 다시 출제 8문제</span></li><li><b>04 저번 진도 복습</b><span>저번 진도 5 + 취약 7 + 고난도 3 = 15문제</span></li><li><b>05 숙제</b><span>D-day 디데이와 진도 10 + 취약 15 + 고난도 3 + 서술형 2 = 30문제</span></li></ol></article>' +
-          '<article class="mode-card mode-exam-card"><span class="mode-tag">My School · 시험대비형</span><h3>시험 범위 → 실전 모의평가 → 서술형·오답 분석</h3><ol class="mode-steps"><li><b>01 시험 범위</b><span>학교 시험 범위 단원을 골라 묶기</span></li><li><b>02 실전 모의평가</b><span>40분 타이머 · 20문항 (객관식·빈칸 12 + 단답 2 + 고난도 4 + 서술형 2)</span></li><li><b>03 서술형·오답 분석</b><span>취약 개념 막대, 내 답안 vs 모범 답안·키워드 충족 확인</span></li><li><b>시험대비 교재</b><span>영어 My School, 수학·역사·사회·과학 My school 5종</span></li></ol></article>' +
-        '</div></section>' +
-      '<section class="landing-sec" id="features"><div class="sec-head"><p class="eyebrow">Features</p><h2>공부를 끝까지 해내게 돕는 기능</h2></div>' +
-        '<div class="feat-grid">' +
-          '<article class="feat-card"><span class="feat-ico">' + ic('clipboard', 20) + '</span><h3>수동 실시간 채점 · 힌트 우선</h3><p>풀 때는 정오답을 보여 주지 않고 [다 풀었어요]를 누르면 한 번에 채점합니다. 틀린 문제와 모르겠어요는 힌트를 먼저 보여 주고 다시 풀게 한 뒤, 원하면 정답·해설을 확인해요.</p></article>' +
-          '<article class="feat-card"><span class="feat-ico">' + ic('ai', 20) + '</span><h3>AI 학습 도우미 · 음성(TTS)</h3><p>Ask 입력으로 개념·문제 번호·본문을 묻고, 채점 요약과 응답을 브라우저 음성으로 자동 낭독합니다. 한국어·영어 음성과 속도를 고를 수 있어요.</p></article>' +
-          '<article class="feat-card"><span class="feat-ico">' + ic('layers', 20) + '</span><h3>나만의 교재 · LK ID 동기화</h3><p>과목·교육과정·교재 유형·단원 제목·핵심 개념을 적으면 개념 본문과 문제가 담긴 교재가 만들어지고, 학습 진도와 함께 LK ID 계정에 저장됩니다.</p></article>' +
-        '</div></section>' +
-      '<section class="landing-end"><div><p class="eyebrow">Start Now</p><h2>오늘의 공부를 시작해 볼까요?</h2><p>LK ID로 로그인하면 나의 진도와 내가 만든 교재가 어느 기기에서든 이어집니다.</p></div><div class="landing-cta"><a class="btn btn-primary btn-lg" href="#/class">클래스 시작하기' + ic('arrow-right', 16) + '</a><a class="btn btn-line btn-lg" href="#/create">' + ic('plus', 16) + '교재 만들기</a></div></section>' +
-      '<footer class="landing-foot"><span>Rainbow Class</span><span>5단계 학습 교재 · LK ID</span></footer>' +
+      '<section class="landing-sec" id="modes">' +
+        '<div class="sec-head"><h2>학습 흐름</h2></div>' +
+        '<div id="landing-flow"></div>' +
+        '<ul class="flow-feats">' +
+          '<li>' + ic('clipboard', 15) + '<span>수동 실시간 채점 · 힌트 우선</span></li>' +
+          '<li>' + ic('ai', 15) + '<span>AI 학습 도우미 · 음성(TTS)</span></li>' +
+          '<li>' + ic('layers', 15) + '<span>나만의 교재 · LK ID 동기화</span></li>' +
+        '</ul>' +
+      '</section>' +
+      '<section class="landing-end"><div><h2>오늘의 공부를 시작해 볼까요?</h2></div><div class="landing-cta"><a class="btn btn-primary btn-lg" href="#/class">클래스 시작하기' + ic('arrow-right', 16) + '</a><a class="btn btn-line btn-lg" href="#/create">' + ic('plus', 16) + '교재 만들기</a></div></section>' +
+      '<footer class="landing-foot"><span>Rainbow Class</span></footer>' +
       '</div>';
     document.getElementById('app').innerHTML = html;
+    renderLandingSeries();
+    renderLandingFlow();
     window.scrollTo(0, 0);
   }
 
@@ -456,32 +594,20 @@
   function allBooks() { return S.customBooks.concat(RC.TEXTBOOKS); }
   function renderLibrary() {
     CUR = null;
-    var total = RC.TEXTBOOKS.length;
     renderTopbar({ title: '클래스 — Rainbow Class' });
     var subjects = RC.SUBJECTS;
-    var user = AUTH.user || {};
     var html = '<section class="hero class-hero">' +
-      '<div><p class="eyebrow">Rainbow Class · Class Library</p>' +
-      '<h1>교재를 고르고,<br><em>5단계</em>로 익히는 공부</h1>' +
-      '<p class="hero-lead">영어·수학·역사·사회·과학 교재를 진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제 순서로 꾸준히 익혀요. 중학교 26권과 고등학교 2022 개정 26권을 고르고, 나만의 교재도 직접 만듭니다.</p></div>' +
-      '<div class="hero-side">' +
-      '<div class="hero-fact"><b>' + total + '</b><span>기본 교재<br>중학교 26 · 고등 26</span></div>' +
-      '<div class="hero-fact"><b>5</b><span>단계 정규진도<br>진도부터 숙제까지</span></div>' +
-      '<div class="hero-fact"><b>' + S.customBooks.length + '</b><span>내가 만든<br>자체 교재</span></div>' +
-      '</div></section>' +
-      '<div class="class-bar"><span class="class-who">' + ic('user', 14) + '<b>' + esc(user.name || 'LK ID') + '</b><span>' + esc(user.email || '') + '</span></span>' +
-      '<span class="sync-note" id="sync-state">' + (AUTH.syncing ? '동기화 중…' : AUTH.syncError ? '기기에 저장됨 (클라우드 연결 대기)' : AUTH.lastSync ? 'LK ID에 저장됨' : 'LK ID 계정') + '</span></div>';
-
-    html += '<div class="lib-toolbar">' +
+      '<h1>클래스</h1>' +
+      '<p class="hero-lead">영어·수학·역사·사회·과학 자체 교재 52권. 과목과 교육과정을 골라 시작하세요.</p></section>' +
+      '<div class="lib-toolbar">' +
       '<div class="subject-tabs" role="tablist" aria-label="과목 선택">' +
-      '<button class="subject-tab' + (VIEW.lib.subject === 'all' ? ' active' : '') + '" type="button" data-act="subject" data-subject="all">전체<small>All</small></button>' +
-      subjects.map(function (s) { return '<button class="subject-tab' + (VIEW.lib.subject === s.id ? ' active' : '') + '" type="button" data-act="subject" data-subject="' + s.id + '">' + esc(s.name) + '<small>' + esc(s.en) + '</small></button>'; }).join('') +
+      '<button class="subject-tab' + (VIEW.lib.subject === 'all' ? ' active' : '') + '" type="button" data-act="subject" data-subject="all">전체</button>' +
+      subjects.map(function (s) { return '<button class="subject-tab' + (VIEW.lib.subject === s.id ? ' active' : '') + '" type="button" data-act="subject" data-subject="' + s.id + '">' + esc(s.name) + '</button>'; }).join('') +
       '</div>' +
       '<div class="lib-search">' + ic('search', 16) + '<input id="lib-search" type="search" placeholder="교재 · 단원 검색" aria-label="교재 검색" data-input="lib-search" value="' + esc(VIEW.lib.q) + '"></div>' +
       '<a class="btn btn-primary" href="#/create">' + ic('plus', 15) + '교재 만들기</a>' +
       '</div>' +
       '<div class="cur-tabs" role="tablist" aria-label="교육과정 선택">' +
-      '<span class="cur-label">교육과정</span>' +
       RC.CURRICULA.map(function (c) { return '<button class="cur-tab' + (VIEW.lib.curriculum === c.id ? ' active' : '') + '" type="button" data-act="curriculum" data-curriculum="' + c.id + '">' + esc(c.name) + '</button>'; }).join('') +
       '</div>';
 
@@ -505,7 +631,7 @@
       return (b.title + ' ' + subjectName(b.subject) + ' ' + (b.desc || '')).toLowerCase().indexOf(q) !== -1;
     });
     if (S.customBooks.length) {
-      html += '<section class="lib-section" id="my-books"><div class="lib-section-head"><h2>내가 만든 교재</h2><span class="en">My Books</span><span class="count">' + my.length + '권</span></div>';
+      html += '<section class="lib-section" id="my-books"><div class="lib-section-head"><h2>내가 만든 교재</h2><span class="count">' + my.length + '권</span></div>';
       html += my.length ? '<div class="book-grid">' + my.map(bookItemHTML).join('') + '</div>' : '<div class="lib-empty">조건에 맞는 내 교재가 없어요.</div>';
       html += '</section>';
     }
@@ -519,7 +645,7 @@
         return (b.title + ' ' + b.badge + ' ' + (b.subtitle || '') + ' ' + (b.desc || '') + ' ' + unitTitles).toLowerCase().indexOf(q) !== -1;
       });
       if (!books.length && (q || cur !== 'all')) return;
-      html += '<section class="lib-section" data-subject="' + esc(sub.id) + '"><div class="lib-section-head"><h2>' + esc(sub.name) + ' 교재</h2><span class="en">' + esc(sub.en) + '</span><span class="count">' + books.length + '권 · ' + esc(sub.tagline) + '</span></div>';
+      html += '<section class="lib-section" data-subject="' + esc(sub.id) + '"><div class="lib-section-head"><h2>' + esc(sub.name) + ' 교재</h2><span class="count">' + books.length + '권</span></div>';
       html += books.length ? '<div class="book-grid">' + books.map(bookItemHTML).join('') + '</div>' : '<div class="lib-empty">이 과목에는 기본 교재가 없어요.</div>';
       html += '</section>';
     });
@@ -551,22 +677,21 @@
     };
     var gradeOptions = c.curriculum === 'hs' ? ['고1', '고2', '고3'] : ['중1', '중2', '중3', '고1', '고2'];
     var html = '<div class="create-wrap" data-subject="' + esc(c.subjectId) + '" data-curriculum="' + esc(c.curriculum) + '">' +
-      '<div class="create-head"><div><p class="eyebrow">New Textbook</p><h1>교재 만들기</h1><p>교육과정·과목·단원을 고르고 핵심 개념을 적으면 개념 본문과 문제가 담긴 나만의 교재가 만들어져요.</p></div></div>' +
+      '<div class="create-head"><h1>교재 만들기</h1></div>' +
       '<div class="create-grid"><form class="form-card" data-form="create" novalidate>' +
       '<div class="field"><span class="field-label">교육과정</span><div class="pick-grid">' +
       '<button type="button" class="pick' + (c.curriculum === 'ms' ? ' active' : '') + '" data-act="create-curriculum" data-curriculum="ms">중학교</button>' +
       '<button type="button" class="pick' + (c.curriculum === 'hs' ? ' active' : '') + '" data-act="create-curriculum" data-curriculum="hs">고등학교 · 2022 개정</button>' +
       '</div></div>' +
-      '<div class="field"><span class="field-label">과목 <small>' + (c.curriculum === 'hs' ? '2022 개정 고등학교 과목' : '중학교 공통 과목') + '</small></span><div class="pick-grid">' +
+      '<div class="field"><span class="field-label">과목</span><div class="pick-grid">' +
       RC.SUBJECTS.map(function (s) {
         var label = c.curriculum === 'hs' ? (esc(s.name) + ' <small>' + esc(RC.HS_SUBJECTS[s.id] || '') + '</small>') : esc(s.name);
         return '<button type="button" class="pick' + (c.subjectId === s.id ? ' active' : '') + '" data-act="create-subject" data-subject="' + s.id + '">' + label + '</button>';
       }).join('') +
       '</div></div>' +
-      '<div class="field"><span class="field-label">교재 유형 <small>표지와 학습 모드가 정해져요</small></span><div class="type-grid">' +
+      '<div class="field"><span class="field-label">교재 유형</span><div class="type-grid">' +
       types.map(function (t) {
-        var badge = computeBadge(Object.assign({}, c, { cardType: t.id }));
-        return '<button type="button" class="type-pick' + (type.id === t.id ? ' active' : '') + '" data-act="create-type" data-type="' + t.id + '"><b>' + esc(t.title) + '</b><span>' + esc(t.mode === 'exam' ? '시험대비 전용 모드' : '5단계 정규진도') + (badge ? ' · ' + esc(badge) : '') + '</span></button>';
+        return '<button type="button" class="type-pick' + (type.id === t.id ? ' active' : '') + '" data-act="create-type" data-type="' + t.id + '"><b>' + esc(t.title) + '</b></button>';
       }).join('') +
       '</div></div>' +
       '<div class="field-row">' +
@@ -578,14 +703,14 @@
       '<div class="field"><label for="f-badge">배지 문구 <small>비우면 자동</small></label><input id="f-badge" type="text" data-input="create-field" data-field="badge" value="' + esc(c.badge) + '" placeholder="' + esc(computeBadge(c)) + '"></div>' +
       '</div>' +
       '<div class="field"><label for="f-unit">단원 제목</label><input id="f-unit" type="text" data-input="create-field" data-field="unit" value="' + esc(c.unit) + '" placeholder="예: 분사구문, 도형의 방정식, 인권과 헌법"></div>' +
-      '<div class="field"><label for="f-keywords">핵심 개념 <small>쉼표(,)로 구분 · 최대 8개</small></label><input id="f-keywords" type="text" data-input="create-field" data-field="keywords" value="' + esc(c.keywords) + '" placeholder="예: 분사구문, 도치, 가정법"></div>' +
+      '<div class="field"><label for="f-keywords">핵심 개념 <small>쉼표로 구분 · 최대 8개</small></label><input id="f-keywords" type="text" data-input="create-field" data-field="keywords" value="' + esc(c.keywords) + '" placeholder="예: 분사구문, 도치, 가정법"></div>' +
       '<div class="field"><label for="f-memo">핵심 정리 문장 <small>선택 · 한 줄에 하나씩 “개념 - 설명”</small></label><textarea id="f-memo" data-input="create-field" data-field="memo" placeholder="예: 분사구문 - 부사절을 줄여 만든 구문">' + esc(c.memo) + '</textarea></div>' +
       '<div id="create-error" class="form-error hidden"></div>' +
       '<div class="form-actions"><button class="btn btn-primary" type="submit" id="create-submit">' + ic('check', 16) + '교재 만들기</button><a class="btn btn-ghost" href="#/class">취소</a></div>' +
       '</form>' +
-      '<aside class="preview-col"><span class="preview-label">표지 미리보기</span><div class="preview-card" id="create-preview">' +
+      '<aside class="preview-col"><div class="preview-card" id="create-preview">' +
       '<button class="book-card" type="button" tabindex="-1" aria-hidden="true" style="pointer-events:none">' + coverInner(previewBook) + '</button>' +
-      '</div><div class="preview-note"><b>' + (type.mode === 'exam' ? '시험대비 교재' : '5단계 정규진도 교재') + '</b>로 만들어져요. ' + esc(type.desc || '') + '<br>만든 교재는 <b>내가 만든 교재</b>에 저장되고, 5단계 학습과 AI 문제 생성이 바로 열려요.</div></aside>' +
+      '</div></aside>' +
       '</div></div>';
     document.getElementById('app').innerHTML = html;
     window.scrollTo(0, 0);
@@ -733,7 +858,7 @@
     var unit = units[unitIdx] || units[0];
     var key = keyFor(unitIdx, stage);
     if (stage === 1) {
-      if (!bs.aiLogs[key]) pushAi(bs, key, 'assistant', '「' + unit.title + '」 단원이에요. 왼쪽 핵심 강의를 먼저 보고, 오른쪽 교재 본문의 개념 확인 빈칸을 채워 보세요. 다 들었으면 [다 들었어요]를 눌러요.');
+      if (!bs.aiLogs[key]) bs.aiLogs[key] = [];
       return { key: key, set: null, unit: unit };
     }
     var kind = stage === 2 ? 'practice' : stage === 3 ? 'more' : stage === 4 ? 'review' : 'homework';
@@ -750,15 +875,7 @@
     set._sig = sig;
     bs.sets[key] = set;
     if (noAnswers) bs.answers[key] = {};
-    if (!bs.aiLogs[key]) {
-      var welcome = {
-        2: '교재 문제 ' + set.questions.length + '개예요. 풀면서 정답은 보이지 않아요. 다 푼 뒤 [다 풀었어요]를 누르면 한 번에 채점돼요.',
-        3: '이전 오답에서 모은 취약한 부분(' + weakTags.join(', ') + ')을 중심으로 다시 출제했어요. [다시 출제할 수 있어요]로 새 문제를 받을 수도 있어요.',
-        4: '저번 진도 5 · 취약한 부분 7 · 고난도 3, 총 15문제 복습이에요. 다 풀고 [다 풀었어요]로 채점해요.',
-        5: '숙제는 진도 문제 10 · 취약한 부분 15 · 고난도 3 · 서술형 2, 총 30문제예요. 디데이를 정하고 [다 풀었어요]로 한 번에 채점해요.'
-      }[stage] || '';
-      pushAi(bs, key, 'assistant', welcome);
-    }
+    if (!bs.aiLogs[key]) bs.aiLogs[key] = [];
     return { key: key, set: set, unit: unit };
   }
 
@@ -782,9 +899,9 @@
     renderTopbar({ back: true, bookTitle: book.title, unit: unit.title, title: book.title + ' · ' + unit.short + ' — Rainbow Class' });
 
     var html = '<div class="course">';
-    html += '<div class="course-top"><div class="course-book"><h1>' + esc(book.title) + '</h1><span class="badge-pill ' + (book.badgeKind === 'circle' ? 'circle' : '') + '">' + esc(book.badge) + '</span>' +
+    html += '<div class="course-top"><div class="course-book"><h1>' + esc(book.title) + '</h1>' +
       (units.length > 1 ? '<span class="unit-select-wrap">' + ic('chevron-down', 14) + '<select class="unit-select" data-change="unit-select" aria-label="단원 선택">' + units.map(function (u, i) { return '<option value="' + i + '"' + (i === unitIdx ? ' selected' : '') + '>' + esc(u.title) + '</option>'; }).join('') + '</select></span>' : '') +
-      '</div><div class="course-tools"><span class="course-note">' + esc(book.mode === 'exam' ? '시험대비 교재' : '5단계 정규진도') + '</span></div></div>';
+      '</div></div>';
 
     var stages = [[1, '진도'], [2, '문제 풀이'], [3, '더 풀기'], [4, '저번 진도 복습'], [5, '숙제']];
     html += '<nav class="stage-nav" aria-label="5단계 학습">';
@@ -808,7 +925,7 @@
     var html = '';
     if (stage === 1) {
       var pts = (unit.lecture && unit.lecture.points) || [];
-      html += '<section class="panel lecture-card"><div class="panel-title">' + ic('book-open', 14) + ' 진도 · 핵심 강의</div>' +
+      html += '<section class="panel lecture-card"><div class="panel-title">' + ic('book-open', 14) + ' 핵심 강의</div>' +
         '<h2>' + esc(unit.title) + '</h2>' +
         '<p class="lecture-lead">' + esc((unit.lecture && unit.lecture.lead) || unit.overview || '') + '</p>' +
         (pts.length ? '<ul class="lecture-points">' + pts.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' : '') +
@@ -820,33 +937,25 @@
     html += timerCardHTML(bs, key, stage);
     if (stage === 3) {
       var weak = RC.weakList(bs).slice(0, 4);
-      var usingDefault = !weak.length;
       var tags = weak.length ? weak : RC.weakTagsFor(book, unit, bs);
-      html += '<section class="panel weak-card"><div class="weak-head"><b>' + ic('target', 15) + ' 취약한 부분</b><span class="weak-tag">오답 자동 집계</span></div>' +
+      html += '<section class="panel weak-card"><div class="weak-head"><b>' + ic('target', 15) + ' 취약한 부분</b></div>' +
         '<div class="weak-chips">' + tags.map(function (t) { return '<span class="weak-chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
-        '<p class="weak-note">' + (usingDefault ? '아직 오답 기록이 없어 이번 단원의 핵심 개념으로 먼저 출제했어요. 문제를 틀리거나 ‘모르겠어요’를 체크하면 취약한 부분에 자동으로 모여요.' : '이전 문제에서 틀렸거나 ‘모르겠어요’로 표시한 개념을 모았어요. 이 개념을 중심으로 다시 출제해요.') + '</p>' +
-        '<button class="btn btn-soft" type="button" data-act="regen" data-key="' + key + '">' + ic('refresh', 15) + ' 다시 출제할 수 있어요</button></section>';
+        '<button class="btn btn-soft" type="button" data-act="regen" data-key="' + key + '">' + ic('refresh', 15) + ' 다시 출제</button></section>';
     }
     if (stage === 4) {
       var g4 = set ? set.groups : [];
       html += '<section class="panel"><div class="panel-title">' + ic('layers', 14) + ' 복습 구성</div><div class="comp-card-list">' +
         g4.map(function (g) { return '<div class="comp-row"><span class="k">' + esc(g.label) + '</span><span class="v">' + g.questions.length + '문제</span></div>'; }).join('') +
-        '</div><div class="comp-total">총 <b>' + (set ? set.questions.length : 0) + '문제</b> · 저번 진도와 취약한 부분을 함께 확인해요.</div></section>';
+        '</div><div class="comp-total">총 <b>' + (set ? set.questions.length : 0) + '문제</b></div></section>';
     }
     if (stage === 5) {
       var d = bs.dday || 2;
       var due = new Date(Date.now() + d * 86400000);
       var wd = ['일', '월', '화', '수', '목', '금', '토'][due.getDay()];
-      html += '<section class="panel dday-card"><div class="panel-title">' + ic('calendar', 14) + ' 디데이 <span class="spacer">숙제 마감까지</span></div>' +
+      html += '<section class="panel dday-card"><div class="panel-title">' + ic('calendar', 14) + ' 디데이</div>' +
         '<div class="dday-big"><b id="dday-big">D-' + d + '</b><span>' + due.getMonth() + 1 + '월 ' + due.getDate() + '일 (' + wd + ') 마감</span></div>' +
         '<div class="dday-picks" role="group" aria-label="디데이 설정">' + [1, 2, 3, 4, 5, 6, 7].map(function (n) { return '<button type="button" class="dday-pick' + (n === d ? ' active' : '') + '" data-act="dday" data-n="' + n + '">D-' + n + '</button>'; }).join('') + '</div>' +
         '</section>';
-      html += '<section class="panel homework-guide"><div class="panel-title">' + ic('clipboard', 14) + ' 숙제에 관한 안내</div><ul class="guide-list">' +
-        '<li>총 30문제 — 진도 문제 10 · 취약한 부분 15 · 고난도 3 · 서술형 2</li>' +
-        '<li>풀 때는 정답이 보이지 않아요. 다 푼 뒤 [다 풀었어요]를 누르면 한 번에 채점돼요.</li>' +
-        '<li>틀린 문제와 ‘모르겠어요’ 문제는 힌트부터 확인하고 다시 풀어요.</li>' +
-        '<li>디데이를 넘기지 않도록 오늘 정한 분량을 이어서 풀어요.</li>' +
-        '</ul></section>';
     }
     html += aiPanelHTML(book, unit, bs, key, stage, set);
     return html;
@@ -858,13 +967,11 @@
     var hasGraded = false;
     if (set) hasGraded = set.questions.some(function (q) { var a = bs.answers[key] && bs.answers[key][q.id]; return a && a.status; });
     var label = stage === 1 ? '다 들었어요' : '다 풀었어요';
-    var ttsStatus = !RC.TTS.supported ? 'TTS 미지원' : (RC.TTS.koVoices().length ? '음성 ' + RC.TTS.koVoices().length + '개' : '기본 음성');
     var html = '<section class="panel ai-panel" id="ai-panel">' +
-      '<div class="ai-head"><span class="ai-orb">' + ic('ai', 15) + '</span><b>AI 학습 도우미</b><span class="ai-status" id="tts-status">' + esc(ttsStatus) + '</span></div>' +
+      '<div class="ai-head"><span class="ai-orb">' + ic('ai', 15) + '</span><b>AI 학습 도우미</b></div>' +
       '<div class="ai-log" id="ai-log" aria-live="polite">' + logs.slice(-6).map(function (m) { return '<div class="ai-msg ' + m.role + '">' + esc(m.text) + '</div>'; }).join('') + '</div>' +
       '<div class="ai-chips">' + suggestions.map(function (q) { return '<button class="ai-chip" type="button" data-act="ask-chip" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>' +
       '<form class="ask-form" data-form="ask">' +
-      '<label class="ask-label" for="ask-input">Ask</label>' +
       '<div class="ask-row"><input id="ask-input" name="ask" class="ask-input" placeholder="궁금한 것을 물어보세요" autocomplete="off" aria-label="AI에게 질문하기"><button class="btn btn-primary" type="submit" id="ask-btn">' + ic('plus', 15) + ' 물어보기</button></div>' +
       '</form>' +
       '<div class="ai-audio">' +
@@ -872,13 +979,12 @@
       '<button class="audio-btn" type="button" data-act="tts-stop" id="tts-stop">' + ic('stop', 13) + ' 정지</button>' +
       '<label class="switch"><input type="checkbox" data-change="tts-auto" id="tts-auto"' + (S.settings.autoRead ? ' checked' : '') + '><span class="track"></span>자동 읽기</label>' +
       '</div>' +
-      '<details class="tts-settings"><summary>음성 설정 · 한국어 · 영어 음성 선택</summary><div class="tts-grid">' +
+      '<details class="tts-settings"><summary>음성 설정</summary><div class="tts-grid">' +
       '<div class="tts-row"><label for="tts-voice-ko">한국어</label><select id="tts-voice-ko" data-change="tts-voice-ko"></select></div>' +
       '<div class="tts-row"><label for="tts-voice-en">영어</label><select id="tts-voice-en" data-change="tts-voice-en"></select></div>' +
       '<div class="tts-row"><label for="tts-rate">속도</label><select id="tts-rate" data-change="tts-rate">' + [['0.9', '0.9× 느리게'], ['1', '1.0× 보통'], ['1.15', '1.15× 빠르게'], ['1.3', '1.3× 더 빠르게']].map(function (r) { return '<option value="' + r[0] + '"' + (String(S.settings.rate) === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>' +
       '</div></details>' +
       '<button class="btn-complete' + (hasGraded ? ' is-regrade' : '') + '" id="complete-btn" type="button" data-act="complete">' + ic('check', 17) + ' ' + label + '</button>' +
-      '<div class="complete-note">' + (stage === 1 ? '본문 빈칸을 확인한 뒤 눌러요' : '다 푼 뒤 한 번에 채점돼요') + '</div>' +
       '</section>';
     return html;
   }
@@ -912,7 +1018,7 @@
 
   function textbookHTML(book, unit, bs, key) {
     var html = '<article class="textbook">';
-    html += '<header class="tb-head"><span class="eyebrow">' + ic('book-open', 13) + ' ' + esc(book.title) + ' · 교재 본문</span><h1>' + esc(unit.title) + '</h1><p>' + esc(unit.overview || '') + '</p></header>';
+    html += '<header class="tb-head"><h1>' + esc(unit.title) + '</h1><p>' + esc(unit.overview || '') + '</p></header>';
     (unit.lecture.sections || []).forEach(function (sec) { html += sectionHTML(sec, 0); });
     var blanks = unit.blanks || [];
     if (blanks.length) {
@@ -939,23 +1045,22 @@
 
   /* ---- 오른쪽 컬럼: 문제 풀이 시트 ---- */
   var STAGE_META = {
-    2: { eyebrow: 'STEP 02 · 문제 풀이', title: '문제 풀이', sub: '교재 문제', note: '교재에 실린 문제를 풀어요.' },
-    3: { eyebrow: 'STEP 03 · 더 풀기', title: '더 풀기', sub: 'AI로 문제 생성', note: '취약한 부분을 다시 출제한 맞춤 문제예요.' },
-    4: { eyebrow: 'STEP 04 · 저번 진도 복습', title: '저번 진도 복습', sub: '복습 15문제', note: '저번 진도와 취약한 부분, 고난도를 합쳐 복습해요.' },
-    5: { eyebrow: 'STEP 05 · 숙제', title: '숙제', sub: '숙제 30문제', note: '진도 문제와 취약한 부분, 고난도, 서술형을 모두 담았어요.' }
+    2: { title: '문제 풀이' },
+    3: { title: '더 풀기' },
+    4: { title: '저번 진도 복습' },
+    5: { title: '숙제' }
   };
 
   function sheetHTML(book, unit, bs, key, stage, set) {
     var meta = STAGE_META[stage] || STAGE_META[2];
     var qs = set.questions;
     var html = '<div class="sheet" data-sheet="' + key + '">';
-    html += '<div class="sheet-head"><div class="sheet-titles"><span class="eyebrow">' + esc(meta.eyebrow) + '</span><h2>' + esc(meta.title) + ' <span style="font-weight:500;color:var(--muted);font-size:14px">· ' + esc(unit.short) + '</span></h2></div>' +
-      '<div class="sheet-meta">' + ic('list', 14) + ' 총 <b>' + qs.length + '문제</b> · 수동 실시간 채점</div></div>';
+    html += '<div class="sheet-head"><div class="sheet-titles"><h2>' + esc(meta.title) + ' <span style="font-weight:500;color:var(--muted);font-size:14px">· ' + esc(unit.short) + '</span></h2></div>' +
+      '<div class="sheet-meta">' + ic('list', 14) + ' 총 <b>' + qs.length + '문제</b></div></div>';
     if (stage === 4 || stage === 5) {
       html += '<div class="comp-bar">' + set.groups.map(function (g) { return '<span class="comp-seg"><span class="c-n">' + g.questions.length + '</span><span class="c-l">' + esc(g.label) + '</span></span>'; }).join('') +
         '<span class="comp-seg total"><span class="c-n">' + qs.length + '</span><span class="c-l">총 문제</span></span></div>';
     }
-    html += '<div class="sheet-note">' + ic('help', 15) + '<span>풀 때는 정오답이 보이지 않아요. 다 푼 뒤 왼쪽 AI 패널의 <b>[다 풀었어요]</b>를 누르면 한 번에 채점돼요. 틀린 문제와 <b>모르겠어요</b>로 표시한 문제는 <b>힌트부터</b> 보고 다시 풀어요.</span></div>';
     html += gradedSummaryHTML(bs, key, set);
     var num = 0;
     set.groups.forEach(function (g) {
@@ -1035,7 +1140,7 @@
     html += '</div>';
 
     if (a.status && a.status !== 'correct' && a.hintShown) {
-      html += '<div class="q-hint"><div class="h-label">' + ic('flag', 12) + ' 힌트</div><div class="h-body">' + esc(q.hint || '개념을 다시 떠올려 보세요.') + (a.revealed ? '' : '<span class="h-retry">힌트를 보고 다시 풀어 보세요. 다시 푼 뒤 [다 풀었어요]를 누르면 다시 채점돼요.</span>') + '</div></div>';
+      html += '<div class="q-hint"><div class="h-label">' + ic('flag', 12) + ' 힌트</div><div class="h-body">' + esc(q.hint || '개념을 다시 떠올려 보세요.') + '</div></div>';
     }
     if (a.revealed) {
       var ansText = '';
@@ -1117,8 +1222,7 @@
     renderTopbar({ back: true, bookTitle: book.title, unit: book.examName || '시험대비', title: book.title + ' · 시험대비 — Rainbow Class' });
 
     var html = '<div class="exam-wrap">';
-    html += '<header class="exam-head"><div class="exam-titles"><span class="eyebrow">Exam Prep · 학교 시험대비</span><h1>' + esc(book.examName || (book.title + ' 시험대비')) + '</h1><p>' + esc(book.desc || '') + '</p></div>' +
-      '<div class="exam-badges"><span class="chip chip-navy">' + esc(book.badge) + '</span>' + (book.subtitle ? '<span class="chip">' + esc(book.subtitle.replace(/^-\s*/, '')) + '</span>' : '') + '<span class="chip">' + units.length + '단원 묶음</span></div></header>';
+    html += '<header class="exam-head"><div class="exam-titles"><h1>' + esc(book.examName || (book.title + ' 시험대비')) + '</h1></div></header>';
     html += '<div class="exam-tabs" role="tablist"><button class="exam-tab' + (tab === 'range' ? ' active' : '') + '" type="button" data-act="exam-tab" data-tab="range">시험 범위</button><button class="exam-tab' + (tab === 'mock' ? ' active' : '') + '" type="button" data-act="exam-tab" data-tab="mock">실전 모의평가</button><button class="exam-tab' + (tab === 'analysis' ? ' active' : '') + '" type="button" data-act="exam-tab" data-tab="analysis">서술형·오답 분석</button></div>';
 
     if (tab === 'range') html += examRangeHTML(book, units, bs);
@@ -1134,21 +1238,21 @@
 
   function examRangeHTML(book, units, bs) {
     var sel = bs.examSel || [];
-    var html = '<section class="range-card"><h2>시험 범위 단원 묶음</h2><p>학교 시험 범위에 들어가는 단원을 고르고, 실전 모의평가로 점검해요. 선택한 단원에서 20문제가 출제돼요.</p><div class="unit-bundle">';
+    var html = '<section class="range-card"><h2>시험 범위</h2><div class="unit-bundle">';
     units.forEach(function (u) {
       var on = sel.indexOf(u.id) !== -1;
       html += '<div class="unit-pick' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" tabindex="0" data-act="unit-toggle" data-unit="' + esc(u.id) + '">' +
         '<span class="up-check">' + ic('check', 13) + '</span><div class="up-body"><b>' + esc(u.title) + '</b><span>' + esc(u.overview || '') + '</span>' +
         '<div class="up-chips">' + (u.concepts || []).slice(0, 4).map(function (c) { return '<span class="tag">' + esc(String(c.name).split(' — ')[0]) + '</span>'; }).join('') + '</div></div></div>';
     });
-    html += '</div><div class="range-meta"><span class="rm-item">선택한 범위 <b>' + sel.length + '단원</b></span><span class="rm-item">출제 문항 <b>20문제</b> (객관식·빈칸 12 · 단답 2 · 고난도 4 · 서술형 2)</span><span class="rm-item">시험 시간 <b>40분</b></span>' +
-      '<button class="btn btn-primary" type="button" data-act="start-mock" data-book="' + esc(book.id) + '">' + ic('play', 15) + ' 이 범위로 실전 모의평가 시작</button></div></section>';
+    html += '</div><div class="range-meta"><span class="rm-item">선택한 범위 <b>' + sel.length + '단원</b></span><span class="rm-item">출제 <b>20문제</b></span><span class="rm-item">시간 <b>40분</b></span>' +
+      '<button class="btn btn-primary" type="button" data-act="start-mock" data-book="' + esc(book.id) + '">' + ic('play', 15) + ' 실전 모의평가 시작</button></div></section>';
     return html;
   }
 
   function examMockHTML(book, units, bs) {
     if (!bs.mock || !bs.mock.set) {
-      return '<section class="range-card"><h2>실전 모의평가를 준비해요</h2><p>먼저 시험 범위를 고르고 모의평가를 시작하세요.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-act="exam-tab" data-tab="range">시험 범위 고르기</button><button class="btn btn-primary" type="button" data-act="start-mock" data-book="' + esc(book.id) + '">' + ic('play', 15) + ' 실전 모의평가 시작</button></div></section>';
+      return '<section class="range-card"><h2>실전 모의평가</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-act="exam-tab" data-tab="range">시험 범위 고르기</button><button class="btn btn-primary" type="button" data-act="start-mock" data-book="' + esc(book.id) + '">' + ic('play', 15) + ' 실전 모의평가 시작</button></div></section>';
     }
     var set = bs.mock.set;
     var key = 'exam';
@@ -1156,11 +1260,10 @@
     bs.sets[key] = set;
     var html = '<div class="split"><aside class="left-col" id="left-col">' + timerCardHTML(bs, key, 6) + aiPanelHTML(book, unit, bs, key, 2, set) + '</aside>';
     html += '<section class="right-col" id="right-col"><div class="sheet">' +
-      '<div class="sheet-head"><div class="sheet-titles"><span class="eyebrow">Mock Exam · 실전 모의평가</span><h2>' + esc(book.examName || '실전 모의평가') + '</h2></div><div class="sheet-meta">' + ic('list', 14) + ' 총 <b>' + set.questions.length + '문제</b> · 40분</div></div>' +
+      '<div class="sheet-head"><div class="sheet-titles"><h2>' + esc(book.examName || '실전 모의평가') + '</h2></div><div class="sheet-meta">' + ic('list', 14) + ' 총 <b>' + set.questions.length + '문제</b> · 40분</div></div>' +
       '<div class="comp-bar">' + set.groups.map(function (g) { return '<span class="comp-seg"><span class="c-n">' + g.questions.length + '</span><span class="c-l">' + esc(g.label) + '</span></span>'; }).join('') + '<span class="comp-seg total"><span class="c-n">' + set.questions.length + '</span><span class="c-l">총 문제</span></span></div>' +
-      '<div class="sheet-note">' + ic('help', 15) + '<span>실전처럼 시간을 재고 풀어요. 다 푼 뒤 왼쪽 <b>[다 풀었어요]</b>를 누르면 한 번에 채점되고, 틀린 문제는 <b>힌트부터</b> 확인한 뒤 다시 풀 수 있어요.</span></div>' +
       gradedSummaryHTML(bs, key, set) +
-      (bs.mock.graded ? '<div class="sheet-note" style="background:var(--navy-soft)"><span><b>채점이 끝났어요.</b> 서술형 답안과 오답 분석은 [서술형·오답 분석] 탭에서 확인할 수 있어요. <button class="btn btn-sm btn-primary" type="button" data-act="exam-tab" data-tab="analysis" style="margin-left:6px">서술형·오답 분석 보기</button></span></div>' : '');
+      (bs.mock.graded ? '<div class="mock-done"><button class="btn btn-sm btn-primary" type="button" data-act="exam-tab" data-tab="analysis">서술형·오답 분석 보기</button></div>' : '');
     var num = 0;
     set.groups.forEach(function (g) {
       html += '<div class="group-head"><span class="g-label">' + esc(g.label) + '</span><span class="g-count">' + g.questions.length + '문제</span><span class="g-rule"></span></div>';
@@ -1176,14 +1279,14 @@
     var weak = RC.weakList(bs);
     var maxW = weak.length ? bs.weak[weak[0]] : 1;
     var html = '<div class="analysis-grid">';
-    html += '<section class="analysis-card"><h2>취약 개념 분석</h2><p class="sub">이 교재의 문제에서 틀렸거나 ‘모르겠어요’로 표시한 개념을 자동으로 모은 결과예요.</p>';
+    html += '<section class="analysis-card"><h2>취약 개념 분석</h2>';
     if (!weak.length) html += '<div class="analysis-empty">아직 기록된 취약 개념이 없어요. 문제를 풀고 [다 풀었어요]로 채점하면 여기에 모여요.</div>';
     else html += weak.map(function (t) { var w = bs.weak[t]; return '<div class="weak-bar-row"><span class="wb-label">' + esc(tagMap[t] || t) + '</span><span class="wb-track"><span class="wb-fill" style="width:' + Math.round(Math.max(8, w / maxW * 100)) + '%"></span></span><span class="wb-num">' + w + '</span></div>'; }).join('');
     html += '</section>';
 
     var set = bs.mock && bs.mock.set;
     var essayQs = set ? set.questions.filter(function (q) { return q.type === 'essay'; }) : [];
-    html += '<section class="analysis-card"><h2>서술형 분석</h2><p class="sub">모의평가 서술형 답안을 모범 답안과 비교하고, 필수 키워드 충족 여부를 확인해요.</p>';
+    html += '<section class="analysis-card"><h2>서술형 분석</h2>';
     if (!essayQs.length) html += '<div class="analysis-empty">모의평가를 풀면 서술형 답안 분석이 여기에 표시돼요. <button class="btn btn-sm" type="button" data-act="exam-tab" data-tab="range" style="margin-left:6px">시험 범위 보기</button></div>';
     else essayQs.forEach(function (q, i) {
       var a = ansOf(bs, 'exam', q);
@@ -1197,7 +1300,7 @@
     html += '</section>';
 
     var wrongQs = set ? set.questions.filter(function (q) { var a = bs.answers && bs.answers.exam && bs.answers.exam[q.id]; return a && a.status && a.status !== 'correct'; }) : [];
-    html += '<section class="analysis-card" style="grid-column:1/-1"><h2>오답 분석</h2><p class="sub">모의평가에서 틀렸거나 ‘모르겠어요’로 표시한 문제의 힌트와 정답·해설을 다시 확인해요.</p>';
+    html += '<section class="analysis-card" style="grid-column:1/-1"><h2>오답 분석</h2>';
     if (!set) html += '<div class="analysis-empty">아직 모의평가 기록이 없어요. [실전 모의평가] 탭에서 먼저 풀어 보세요.</div>';
     else if (!wrongQs.length) html += '<div class="analysis-empty">모든 문제를 맞혔거나 아직 채점하지 않았어요. [실전 모의평가]에서 [다 풀었어요]를 눌러 채점해요.</div>';
     else wrongQs.forEach(function (q) {
@@ -1229,8 +1332,8 @@
     bs.mock = { set: set, selPool: selPool, graded: false, answers: {} };
     bs.answers.exam = {};
     bs.timers.exam = { remaining: 2400, initial: 2400, running: false, endAt: null };
-    bs.aiLogs.exam = [{ role: 'assistant', text: '실전 모의평가예요. 40분 안에 20문제를 풀어 보세요. 다 풀고 [다 풀었어요]를 누르면 한 번에 채점돼요.' }];
-    bs.lastAi.exam = bs.aiLogs.exam[0].text;
+    bs.aiLogs.exam = [];
+    bs.lastAi.exam = '';
     bs.sets.exam = set;
     save();
     go('#/exam/' + encodeURIComponent(bookId) + '/mock');
@@ -1337,6 +1440,36 @@
     }
     if (act === 'gate-resend') { GATE.sent = false; GATE.msg = ''; GATE.kind = ''; GATE.busy = false; renderGate(parseRoute()); return; }
     if (act === 'gate-google') { if (window.LKAuth) window.LKAuth.google(location.hash || '#/class'); return; }
+
+    /* 소개 페이지 — 과목·교육과정 탭, 교재 캐러셀, 학습 흐름 탭 */
+    if (act === 'land-subject') {
+      var lsSubj = t.getAttribute('data-subject');
+      if (!lsSubj || lsSubj === VIEW.land.subject) return;
+      VIEW.land.subject = lsSubj;
+      renderLandingSeries();
+      return;
+    }
+    if (act === 'land-cur') {
+      var lsCur = t.getAttribute('data-curriculum') === 'hs' ? 'hs' : 'ms';
+      if (lsCur === VIEW.land.curriculum) return;
+      VIEW.land.curriculum = lsCur;
+      renderLandingSeries();
+      return;
+    }
+    if (act === 'car-prev' || act === 'car-next') {
+      var cm = landCarMetrics();
+      if (!cm) return;
+      landCarGo(landCarPage(cm) + (act === 'car-next' ? 1 : -1));
+      return;
+    }
+    if (act === 'car-dot') { landCarGo(parseInt(t.getAttribute('data-page'), 10) || 0); return; }
+    if (act === 'land-mode') {
+      var lsMode = t.getAttribute('data-mode') === 'exam' ? 'exam' : 'regular';
+      if (lsMode === VIEW.land.modeTab) return;
+      VIEW.land.modeTab = lsMode;
+      renderLandingFlow();
+      return;
+    }
 
     if (act === 'open-book') {
       book = RC.getTextbook(t.getAttribute('data-book'), S.customBooks);
@@ -1514,7 +1647,7 @@
         bs.done[CUR.key] = true;
         var blanksTotal = (unit.blanks || []).length;
         var filled = (unit.blanks || []).filter(function (b) { return bs.lectureBlanks[b.id] && bs.lectureBlanks[b.id].status === 'ok'; }).length;
-        var msg1 = '강의를 다 들었어요! 개념 확인 빈칸은 ' + blanksTotal + '개 중 ' + filled + '개를 맞혔어요. 이제 [2. 문제 풀이]에서 실제 문제로 확인해 보세요.';
+        var msg1 = '강의를 다 들었어요! 개념 확인 빈칸은 ' + blanksTotal + '개 중 ' + filled + '개를 맞혔어요.';
         pushAi(bs, CUR.key, 'assistant', msg1);
         save();
         if (S.settings.autoRead) RC.TTS.speak(msg1, S.settings);
@@ -1538,7 +1671,7 @@
       delete bs.answers[key];
       bs.graded[key] = false;
       ensureCourseSet(RC.getTextbook(CUR.bookId, S.customBooks), bs, CUR.unitIdx, CUR.stage);
-      pushAi(bs, key, 'assistant', '취약한 부분을 새 문제로 다시 출제했어요. 이번에도 다 풀고 [다 풀었어요]를 누르면 채점돼요.');
+      pushAi(bs, key, 'assistant', '취약한 부분을 새 문제로 다시 출제했어요.');
       save();
       refreshAll();
       if (S.settings.autoRead) RC.TTS.speak(bs.lastAi[key], S.settings);
@@ -1690,6 +1823,17 @@
     }
   });
   window.addEventListener('hashchange', renderRoute);
+  window.addEventListener('resize', function () {
+    if (parseRoute().name !== 'landing') return;
+    clearTimeout(LAND_CAR.resize);
+    LAND_CAR.resize = setTimeout(function () {
+      if (parseRoute().name !== 'landing') return;
+      LAND_CAR.pending = -1;
+      var m = landCarMetrics();
+      if (m) m.track.scrollLeft = 0;
+      syncLandingCar(true);
+    }, 150);
+  });
   window.addEventListener('beforeunload', function () {
     try { var uid = currentUid(); if (uid) localStorage.setItem(stateKey(uid), JSON.stringify(S)); } catch (e) {}
   });
