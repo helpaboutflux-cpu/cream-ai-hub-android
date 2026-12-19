@@ -34,6 +34,10 @@
     photoSeq: 0,
     confirmId: null,
     searchSeq: 0,
+    resultSort: 'relevance', resultFilter: 'all', activeResultId: null, resultQuery: '',
+    busPin: null, busTicker: null, busStop: null,
+    widgetFixAddr: '', suggestSeq: 0,
+    transitSeq: 0,
   };
   window.App = App;
 
@@ -59,8 +63,11 @@
       if (window.innerWidth >= 900) showView('explore');
       else renderExplore();
       updateWeather(false);
+      pushWidgetState();
+      restoreBusPin();
       setTimeout(() => { $('#boot').classList.add('is-done'); $('#app').hidden = false; }, 260);
       setTimeout(() => { try { App.engine.resize(); } catch (e) {} }, 500);
+      setTimeout(handleDeepAction, 420);
     }).catch((e) => {
       $('#boot').classList.add('is-done');
       $('#app').hidden = false;
@@ -83,6 +90,10 @@
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
     window.Sync.init();
+    // native shell callbacks
+    window.addEventListener('velomaps:widget-refresh', () => pushWidgetState(true));
+    window.addEventListener('velomaps:resume', () => { if (App.fix) pushWidgetState(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && App.fix) pushWidgetState(); });
   }
 
   function startEngine(name) {
@@ -92,7 +103,7 @@
     const mapEl = $('#map');
     mapEl.innerHTML = '';
     const opts = {
-      style: S.settings.style || 'light',
+      style: effectiveStyle(),
       center: cam, zoom: cam.zoom || 15,
       key: S.settings.kakaoJs,
       onMove: (c) => { S.setCamera(c); syncCompass(); scheduleWeather(); },
@@ -126,15 +137,36 @@
   /* theme                                                               */
   /* ------------------------------------------------------------------ */
   const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  function applyTheme() {
+  function isDarkTheme() {
     const t = S.settings.theme || 'auto';
-    const dark = t === 'dark' || (t === 'auto' && mq && mq.matches);
+    return t === 'dark' || (t === 'auto' && !!(mq && mq.matches));
+  }
+  function effectiveStyle() {
+    const st = S.settings.style || 'light';
+    if (st === 'light' || st === 'dark') return isDarkTheme() ? 'dark' : 'light';
+    return st;
+  }
+  function applyTheme() {
+    const dark = isDarkTheme();
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#0b0a0f' : '#ffffff');
+    if (meta) meta.setAttribute('content', dark ? '#0a0a0c' : '#ffffff');
+    if (window.VeloMapsNav && window.VeloMapsNav.setTheme) { try { VeloMapsNav.setTheme(dark ? 'dark' : 'light'); } catch (e) {} }
+    if (App.engine) {
+      const want = effectiveStyle();
+      if (App.engine.styleName !== want && App.engine.setStyle) {
+        try { App.engine.setStyle(want); } catch (e) {}
+      }
+      if (App.engine.caps && App.engine.caps.dark === false) {
+        const mapEl = $('#map');
+        if (mapEl) mapEl.classList.toggle('is-night', dark);
+      }
+    }
     if (mq) {
       mq.onchange = () => { if ((S.settings.theme || 'auto') === 'auto') applyTheme(); };
     }
+    updateLayerMenu();
   }
 
   /* ------------------------------------------------------------------ */
@@ -145,41 +177,55 @@
       btn.addEventListener('click', () => showView(btn.dataset.tab));
     });
     closeBtn.addEventListener('click', () => closePanel());
-    backBtn.addEventListener('click', () => {
-      if (App.view === 'detail' || App.view === 'save') {
-        if (App.detailFrom === 'saved') showView('saved');
-        else if (App.detailFrom === 'route') showView('route');
-        else showView('explore');
-      } else if (App.view === 'results') showView('explore');
-      else closePanel();
-    });
+    backBtn.addEventListener('click', goBack);
     $('#brandBtn').addEventListener('click', () => showView('explore'));
 
-    // search
-    const onType = U.debounce(() => runSuggest(), 340);
+    // search — Velo UI morphing search + suggestion box
+    const onType = U.debounce(() => runSuggest(), 300);
     qInput.addEventListener('input', () => {
       qClear.hidden = !qInput.value;
-      onType();
+      const v = qInput.value.trim();
+      if (!v) { showSuggestHome(); return; }
+      if (v.length >= 2) { showSuggestLoading(v); onType(); }
+      else { showSuggestHome(); }
     });
     qInput.addEventListener('focus', () => {
       if (qInput.value.trim().length >= 2) runSuggest();
-      else showView('explore');
+      else showSuggestHome();
     });
+    qInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { hideSuggest(); qInput.blur(); }
+    });
+    qInput.addEventListener('blur', () => { setTimeout(() => { if (!document.querySelector('.search-wrap:hover')) hideSuggest(); }, 180); });
     $('#searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const q = qInput.value.trim();
       if (!q) return;
+      hideSuggest();
       runSearch(q);
       qInput.blur();
     });
     qClear.addEventListener('click', () => {
       qInput.value = '';
       qClear.hidden = true;
+      hideSuggest();
       App.query = '';
       if (App.category) return;
       showView('explore');
       qInput.focus();
+      showSuggestHome();
     });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest || !e.target.closest('.search-wrap')) hideSuggest();
+    });
+    if (window.VeloUI) {
+      VeloUI.on('switch', onSettingSwitch);
+      VeloUI.on('tab', (d) => {
+        if (!d) return;
+        if (d.group === 'resSort') { App.resultSort = d.value; renderResultsList(); }
+        else if (d.group === 'theme') { S.setSettings({ theme: d.value }, { immediate: true }); applyTheme(); toast(d.value === 'dark' ? '다크모드로 바꿨어요' : d.value === 'light' ? '라이트모드로 바꿨어요' : '시스템 테마를 따릅니다'); }
+      });
+    }
 
     // category chips
     Array.prototype.forEach.call(chips.querySelectorAll('.chip'), (chip) => {
@@ -236,10 +282,23 @@
         if (App.engine) App.engine.showSaved(S.places);
         if (App.view === 'saved') renderSaved();
         if (App.view === 'explore') renderExplore();
+        pushWidgetState();
       }
+      if (what === 'recent' || what === 'route' || what === 'routes' || what === 'settings') pushWidgetState();
     });
     window.Sync.on(() => { if (App.view === 'settings') renderAccount(); });
     movePill();
+  }
+
+  function goBack() {
+    if (App.view === 'detail' || App.view === 'save') {
+      if (App.detailFrom === 'saved') showView('saved');
+      else if (App.detailFrom === 'route') showView('route');
+      else if (App.detailFrom === 'results' && App.results.length) { App.view = 'results'; renderResultsList(); openPanel(); }
+      else showView('explore');
+    } else if (App.view === 'results') showView('explore');
+    else if (App.view === 'busstop') { App.view = 'route'; renderRoute(); openPanel(); }
+    else closePanel();
   }
 
   function setHead(title, sub, opts) {
@@ -388,6 +447,35 @@
     return U.fmtDist(U.haversine(ref, p));
   }
 
+  function distNumToMe(p) {
+    const ref = App.fix || (App.engine && App.engine.getCenter());
+    if (!ref || !p || !isFinite(p.lat)) return Infinity;
+    return U.haversine(ref, p);
+  }
+  const KAKAO_CAT = { CE7: 'cafe', FD6: 'food', CS2: 'store', SW8: 'subway', PK6: 'parking', HP8: 'hospital', BK9: 'bank', OL7: 'fuel', AT4: 'park', MT1: 'store', CT1: 'park' };
+  const CAT_FILTERS = [['cafe', '카페', 'cafe'], ['food', '음식점', 'food'], ['store', '편의점', 'store'], ['subway', '지하철역', 'subway'], ['parking', '주차장', 'parking'], ['hospital', '병원·약국', 'hospital'], ['bank', '은행·ATM', 'bank'], ['fuel', '주유·충전', 'fuel'], ['park', '공원·산책', 'park']];
+  function normCat(item) {
+    if (!item) return 'point';
+    let k = String(item.cat || item.kind || 'point');
+    if (KAKAO_CAT[k]) k = KAKAO_CAT[k];
+    if (/^(cafe|coffee)$/i.test(k)) return 'cafe';
+    if (/^(restaurant|fast_food|food|bakery)$/i.test(k)) return 'food';
+    if (/^(convenience|supermarket|store)$/i.test(k)) return 'store';
+    if (/^(subway|railway|train_station)$/i.test(k)) return 'subway';
+    if (/^(parking)$/i.test(k)) return 'parking';
+    if (/^(hospital|pharmacy|clinic|doctors)$/i.test(k)) return 'hospital';
+    if (/^(bank|atm)$/i.test(k)) return 'bank';
+    if (/^(fuel|charging_station)$/i.test(k)) return 'fuel';
+    if (/^(park|garden)$/i.test(k)) return 'park';
+    return k;
+  }
+  function catLabelOf(item) {
+    const k = normCat(item);
+    const hit = CAT_FILTERS.find((c) => c[0] === k);
+    if (hit) return hit[1];
+    return kindLabel(item);
+  }
+
   function rowHtml(item, opts) {
     const o = opts || {};
     const icon = I.cat(item.cat || item.kind || 'point');
@@ -473,31 +561,72 @@
     return App.fix || (App.engine ? App.engine.getCenter() : null);
   }
 
+  const sgBox = () => $('#suggestBox');
+  function hideSuggest() { const b = sgBox(); if (b) { b.hidden = true; b.innerHTML = ''; } }
+  function showSuggestBox(html) {
+    const b = sgBox();
+    if (!b) return;
+    b.innerHTML = html;
+    b.hidden = false;
+    if (window.I) I.mount(b);
+    if (window.VeloUI) VeloUI.mountTabs(b);
+  }
+  function showSuggestLoading(q) {
+    showSuggestBox('<div class="sg-h"><span>“' + U.esc(q) + '” 검색 중</span><span class="search-spin" style="display:inline-grid"><i></i></span></div>' +
+      '<div class="list">' + new Array(2).fill('<div class="skeleton" style="height:48px"></div>').join('') + '</div>');
+  }
+  function showSuggestHome() {
+    const recents = S.state.recent.slice(0, 5);
+    const hot = ['카페', '맛집', '주유소', '약국', '지하철역', '주차장'];
+    const cats = [['cafe', '카페', 'cafe'], ['food', '음식점', 'food'], ['store', '편의점', 'store'], ['subway', '지하철역', 'subway'], ['park', '공원', 'park']];
+    let html = '';
+    if (recents.length) {
+      html += '<div class="sg-h"><span>최근 검색</span><button type="button" data-act="sug-clear-recent">지우기</button></div><div class="sg-chips">' +
+        recents.map((r, i) => '<button type="button" class="sg-chip" data-act="sug-recent" data-idx="' + i + '">' + I.svg('clock') + U.esc(r.text || r.name || '장소') + '</button>').join('') + '</div>';
+    }
+    html += '<div class="sg-h"><span>추천 검색어</span></div><div class="sg-chips">' +
+      hot.map((t) => '<button type="button" class="sg-chip" data-act="sug-term" data-v="' + U.esc(t) + '">' + I.svg('sparkle') + U.esc(t) + '</button>').join('') + '</div>';
+    html += '<div class="sg-h"><span>주변 카테고리</span></div><div class="sg-chips">' +
+      cats.map((c) => '<button type="button" class="sg-chip" data-act="sug-cat" data-cat="' + c[0] + '">' + I.svg(c[2]) + c[1] + '</button>').join('') + '</div>';
+    showSuggestBox(html);
+  }
+  function renderSuggestList(list, q) {
+    App.suggestList = list || [];
+    if (!App.suggestList.length) {
+      showSuggestBox('<div class="sg-h"><span>“' + U.esc(q) + '”</span></div><div class="sg-empty">제안이 없어요. Enter를 누르면 그대로 검색합니다.</div>' +
+        '<div class="sheet-actions" style="padding:0 6px 4px"><button type="button" class="btn solid wide" data-act="sug-term" data-v="' + U.esc(q) + '">“' + U.esc(q) + '” 검색</button></div>');
+      return;
+    }
+    let html = '<div class="sg-h"><span>추천 장소</span><span>' + App.suggestList.length + '곳</span></div>';
+    App.suggestList.slice(0, 7).forEach((it, i) => {
+      const dist = distToMe(it);
+      html += '<button type="button" class="sg-row" data-act="sug-open" data-idx="' + i + '" role="option">' +
+        '<span class="sg-ico">' + I.cat(normCat(it)) + '</span>' +
+        '<span class="sg-main"><b>' + U.esc(it.name || '장소') + '</b><small>' + U.esc(it.address || '') + '</small></span>' +
+        (dist ? '<span class="sg-meta">' + U.esc(dist) + '</span>' : '') + '</button>';
+    });
+    html += '<div class="sg-h" style="padding-top:8px"><span>더 찾기</span></div><div class="sg-chips">' +
+      ['카페', '맛집', '약국'].map((t) => '<button type="button" class="sg-chip" data-act="sug-term" data-v="' + U.esc(q + ' ' + t) + '">' + I.svg('search') + U.esc(q + ' ' + t) + '</button>').join('') + '</div>';
+    showSuggestBox(html);
+  }
   async function runSuggest() {
     const q = qInput.value.trim();
     qClear.hidden = !q;
-    if (q.length < 2) {
-      if (!q) showView('explore');
-      return;
-    }
+    if (q.length < 2) { showSuggestHome(); return; }
     const seq = ++App.searchSeq;
-    setResultsShell(q, '검색 중…');
+    const spin = $('#qSpin'); if (spin) spin.hidden = false;
+    showSuggestLoading(q);
     try {
       const list = App.engineName === 'kakao' && App.engine.suggest
         ? await App.engine.suggest(q, nearPoint())
         : await Geo.suggest(q, nearPoint());
       if (seq !== App.searchSeq) return;
-      if (!list.length) {
-        setHead('“' + q + '”', '제안이 없어요', { noClose: false });
-        body.innerHTML = '<div class="empty"><div class="empty-ico">' + I.svg('search') + '</div><b>제안이 없어요</b><p>Enter를 눌러 “' + U.esc(q) + '”를 그대로 검색하거나, 카카오맵을 연결하면 한국 장소 검색이 훨씬 정확해져요.</p></div>' +
-          '<div class="sheet-actions"><button class="btn solid wide" data-act="retry-search">“' + U.esc(q) + '” 검색</button></div>';
-        I.mount(body);
-        return;
-      }
-      showResults(list, { query: q, soft: true });
+      renderSuggestList(list, q);
     } catch (e) {
       if (seq !== App.searchSeq) return;
-      body.innerHTML = '<div class="warn">검색 제안을 불러오지 못했습니다. Enter를 눌러 검색해 보세요.</div>';
+      showSuggestBox('<div class="sg-empty">검색 제안을 불러오지 못했습니다. Enter를 눌러 검색해 보세요.</div>');
+    } finally {
+      if (seq === App.searchSeq) { const sp = $('#qSpin'); if (sp) sp.hidden = true; }
     }
   }
 
@@ -527,29 +656,137 @@
     openPanel();
   }
 
+  const RES_SORTS = [{ key: 'relevance', label: '관련도' }, { key: 'distance', label: '가까운 순' }, { key: 'name', label: '이름순' }];
+
   function showResults(list, info) {
     App.results = list || [];
-    const q = info && info.query;
+    App.resultQuery = (info && info.query) || '';
+    App.resultLabel = '';
+    App.resultSort = 'relevance';
+    App.resultFilter = 'all';
+    App.activeResultId = null;
     App.view = 'results';
+    renderResultsList();
+    openPanel();
+  }
+
+  function resultDisplayList() {
+    let list = App.results.map((item, i) => ({ item: item, idx: i }));
+    if (App.resultFilter !== 'all') list = list.filter((x) => normCat(x.item) === App.resultFilter);
+    if (App.resultSort === 'distance') list.sort((a, b) => distNumToMe(a.item) - distNumToMe(b.item));
+    else if (App.resultSort === 'name') list.sort((a, b) => String(a.item.name || '').localeCompare(String(b.item.name || ''), 'ko'));
+    return list;
+  }
+
+  function renderResultsList() {
+    const q = App.resultQuery;
     const n = App.results.length;
-    setHead(q ? '“' + q + '”' : '검색 결과', n ? n + '곳을 찾았어요' : '결과가 없어요', { noClose: false });
     if (!n) {
+      setHead(q ? '“' + q + '”' : '검색 결과', '결과가 없어요', { noClose: false });
       body.innerHTML = '<div class="empty"><div class="empty-ico">' + I.svg('search') + '</div>' +
         '<b>검색 결과가 없어요</b><p>' + (q ? '다른 낱말이나 더 넓은 지역으로 찾아보세요.' : '지도에서 위치를 눌러 이 주소를 확인할 수도 있어요.') + '</p></div>' +
-        '<div class="sheet-actions"><button class="btn ghost" data-act="open-settings">카카오맵 검색 켜기</button></div>';
+        '<div class="sheet-actions"><button class="btn ghost" data-act="open-settings">지도 설정</button></div>';
       if (App.engine) App.engine.showResults([], null);
       I.mount(body);
       flowPanel('tab');
       return;
     }
-    let html = '<div class="list">';
-    App.results.forEach((item, i) => { html += rowHtml(item, { idx: i, act: 'open-place', sub: item.address, meta: distToMe(item) }); });
-    html += '</div>';
+    const counts = {};
+    App.results.forEach((it) => { const k = normCat(it); counts[k] = (counts[k] || 0) + 1; });
+    const filters = CAT_FILTERS.filter((c) => counts[c[0]]);
+    if (App.resultFilter !== 'all' && !counts[App.resultFilter]) App.resultFilter = 'all';
+    const list = resultDisplayList();
+    const near = distNumToMe({ lat: (App.fix || App.engine.getCenter()).lat, lng: (App.fix || App.engine.getCenter()).lng });
+    const sortLabel = ({ relevance: '관련도 순', distance: '가까운 순', name: '이름순' })[App.resultSort];
+    setHead(q ? '“' + q + '”' : (App.resultLabel || '검색 결과'), (App.resultFilter === 'all' ? n + '곳' : list.length + '곳') + ' · ' + sortLabel, { noClose: false });
+    let html = '<div class="res-toolbar">' +
+      (window.VeloUI ? VeloUI.tabsHtml('resSort', RES_SORTS, App.resultSort) : '') +
+      (filters.length > 1 ? '<div class="fchips">' +
+        '<button type="button" class="fchip ' + (App.resultFilter === 'all' ? 'on' : '') + '" data-act="res-filter" data-v="all">전체 ' + n + '</button>' +
+        filters.map((c) => '<button type="button" class="fchip ' + (App.resultFilter === c[0] ? 'on' : '') + '" data-act="res-filter" data-v="' + c[0] + '">' + c[1] + '</button>').join('') + '</div>' : '') +
+      '</div>';
+    html += '<div class="res-count"><span>장소 <b>' + list.length + '</b>곳</span><span>지도 핀과 바로 연동</span></div>';
+    if (!list.length) {
+      html += '<div class="empty"><div class="empty-ico">' + I.svg('filter') + '</div><b>이 카테고리 결과가 없어요</b><p>다른 필터를 골라 보세요.</p></div>';
+    } else {
+      html += '<div class="res-list">';
+      list.forEach((x) => {
+        const item = x.item;
+        const key = String(item.id != null ? item.id : 'idx' + x.idx);
+        const saved = S.findNear(item.lat, item.lng, 25);
+        const active = App.activeResultId != null && String(App.activeResultId) === key;
+        const cat = normCat(item);
+        const opening = item.tags && item.tags.opening ? String(item.tags.opening).slice(0, 12) : '';
+        html += '<div class="res-card' + (active ? ' is-active' : '') + '" data-res-id="' + U.esc(key) + '">' +
+          '<button type="button" class="row-hit" data-act="open-place" data-idx="' + x.idx + '" data-id="' + U.esc(item.id || '') + '" style="padding:0;gap:11px">' +
+          '<span class="res-thumb is-skel" data-thumb-idx="' + x.idx + '">' + I.cat(cat) + '<span class="res-num">' + (x.idx + 1) + '</span></span>' +
+          '<span class="res-main">' +
+          '<span class="res-title">' + U.esc(item.name || '장소') + '</span>' +
+          '<span class="res-meta"><span class="res-cat">' + I.svg(CAT_FILTERS.some((c) => c[0] === cat) ? cat : 'pin') + catLabelOf(item) + '</span>' +
+          (isFinite(distNumToMe(item)) && distNumToMe(item) < 1e9 ? '<span class="res-dist">' + U.fmtDist(distNumToMe(item)) + '</span>' : '') +
+          (opening ? '<span class="res-open">' + U.esc(opening) + '</span>' : '') + '</span>' +
+          '<span class="res-addr">' + U.esc(item.address || (item.memo || '주소 없음')) + '</span>' +
+          '</span></button>' +
+          '<span class="res-actions">' +
+          '<button type="button" class="res-act" data-act="res-route" data-idx="' + x.idx + '" aria-label="길찾기">' + I.svg('route') + '</button>' +
+          '<button type="button" class="res-act' + (saved ? ' on' : '') + '" data-act="res-save" data-idx="' + x.idx + '" aria-label="' + (saved ? '저장 해제' : '저장') + '">' + I.svg(saved ? 'starFill' : 'bookmark') + '</button>' +
+          '</span></div>';
+      });
+      html += '</div>';
+    }
     body.innerHTML = html;
     I.mount(body);
+    if (window.VeloUI) VeloUI.mountTabs(body);
     flowPanel('tab');
-    if (App.engine) App.engine.showResults(App.results, null);
-    openPanel();
+    const shownItems = list.map((x) => x.item);
+    const shownIdx = shownItems.indexOf(App.results.find((r) => String(r.id) === String(App.activeResultId)));
+    if (App.engine) App.engine.showResults(shownItems, App.activeResultId);
+    hydrateResultThumbs(list);
+    const act = body.querySelector('.res-card.is-active');
+    if (act && act.scrollIntoView) { try { act.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    void near;
+  }
+
+  async function hydrateResultThumbs(list) {
+    if (!window.Photo) return;
+    const token = S.settings.mapillaryToken || '';
+    const fkey = S.settings.foursquareKey || '';
+    if (!token && !fkey) return;
+    const queue = list.slice(0, 10);
+    let i = 0;
+    const worker = async () => {
+      while (i < queue.length) {
+        const x = queue[i++];
+        const item = x.item;
+        const box = body.querySelector('[data-thumb-idx="' + x.idx + '"]');
+        if (!box) continue;
+        let photo = null;
+        try { photo = await Photo.photoFor(item.lat, item.lng, { name: item.name, foursquareKey: fkey, mapillaryToken: token }); } catch (e) {}
+        const live = body.querySelector('[data-thumb-idx="' + x.idx + '"]');
+        if (!live) continue;
+        if (!photo || !photo.url) { live.classList.remove('is-skel'); continue; }
+        const img = document.createElement('img');
+        img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+        img.addEventListener('load', () => { img.classList.add('is-loaded'); live.classList.remove('is-skel'); }, { once: true });
+        img.addEventListener('error', () => { live.classList.remove('is-skel'); img.remove(); }, { once: true });
+        img.src = photo.url;
+        live.appendChild(img);
+      }
+    };
+    for (let w = 0; w < 3; w++) worker();
+  }
+
+  function toggleResultSave(idx) {
+    const item = App.results[idx];
+    if (!item) return;
+    const existing = S.findNear(item.lat, item.lng, 25);
+    if (existing) { S.remove(existing.id); toast('저장에서 뺐어요'); }
+    else {
+      const cat = normCat(item);
+      S.add({ name: item.name || '장소', cat: ['cafe', 'food', 'store', 'subway', 'parking', 'home', 'work', 'want', 'other'].indexOf(cat) >= 0 ? cat : 'want', lat: item.lat, lng: item.lng, address: item.address || '', memo: '' });
+      toast('내 장소에 저장했어요');
+    }
+    renderResultsList();
   }
 
   function toggleCategory(cat) {
@@ -580,6 +817,18 @@
       App.results = list;
       const n = list.length;
       setHead(label, n ? '주변 ' + n + '곳 · 가까운 순' : '주변이 조용하네요', { noClose: false });
+      if (n) {
+        App.resultQuery = '';
+        App.resultLabel = label;
+        App.resultSort = 'distance';
+        App.resultFilter = 'all';
+        App.activeResultId = null;
+        App.view = 'results';
+        renderResultsList();
+        if (App.engine) App.engine.showResults(list, null);
+        if (list.length) S.setCamera(App.engine.getCenter());
+        return;
+      }
       if (!n) {
         body.innerHTML = '<div class="empty"><div class="empty-ico">' + I.svg(Geo.CATS[cat].icon) + '</div><b>' + label + '가 근처에 없어요</b><p>지도를 조금 이동한 뒤 다시 눌러 보세요. 카카오맵을 연결하면 한국 장소 데이터가 훨씬 풍부해집니다.</p></div>' +
           '<div class="sheet-actions"><button class="btn ghost" data-act="retry-cat" data-cat="' + cat + '">이 위치에서 다시</button><button class="btn solid" data-act="open-settings">카카오맵 연결</button></div>';
@@ -608,6 +857,7 @@
     const o = opts || {};
     App.detailFrom = o.from || 'results';
     App.activeId = place.id || null;
+    App.activeResultId = place.id || null;
     let p = Object.assign({}, place);
     if (p.lat == null && p.lng == null) return;
     if (!p.address) {
@@ -649,14 +899,20 @@
   }
 
   function kindLabel(p) {
-    const k = p.cat || p.kind;
-    const map = { home: '집', work: '학교·회사', food: '맛집', want: '가볼 곳', other: '내 장소', cafe: '카페', store: '편의점', subway: '지하철역', parking: '주차장', bus: '버스 정류장', train: '지하철역', place: '장소', point: '지도 위치' };
-    return map[k] || '장소';
+    let k = p.cat || p.kind;
+    if (KAKAO_CAT[k]) k = KAKAO_CAT[k];
+    const map = { home: '집', work: '학교·회사', food: '맛집', want: '가볼 곳', other: '내 장소', cafe: '카페', store: '편의점', subway: '지하철역', parking: '주차장', bus: '버스 정류장', train: '지하철역', hospital: '병원·약국', bank: '은행·ATM', fuel: '주유·충전', park: '공원·산책', place: '장소', point: '지도 위치' };
+    if (map[k]) return map[k];
+    if (/restaurant|fast_food/i.test(String(k))) return '음식점';
+    if (/railway|station/i.test(String(k))) return '역';
+    if (/bus_stop/i.test(String(k))) return '버스 정류장';
+    return '장소';
   }
 
   function renderDetail() {
     const p = App.detail;
     if (!p) return;
+    App.view = 'detail';
     const saved = App.detailSaved;
     setHead(p.name || '장소', kindLabel(p) + (saved ? ' · 저장됨' : ''), { back: true, noClose: false });
     panel.classList.add('is-detail');
@@ -688,6 +944,10 @@
       '<button type="button" class="act" data-act="copy-current">' + I.svg('copy') + '좌표·링크</button>' +
       '</div>';
 
+    if (/bus/i.test(String(p.kind || p.cat || '')) || /버스\s*정류/.test(String(p.name || '') + ' ' + String(p.address || ''))) {
+      html += '<div class="sheet-actions"><button type="button" class="btn solid wide" data-act="detail-bus-pin" data-lat="' + p.lat + '" data-lng="' + p.lng + '" data-name="' + U.esc(p.name || '버스 정류장') + '" data-lines="' + U.esc(p.lines || '') + '">' + I.svg('bus') + '나우바에 고정 · 실시간 보기</button></div>';
+    }
+
     html += '<div class="sheet-actions"><a class="btn ghost wide" href="' + U.externalLinks(p).kakao + '" target="_blank" rel="noopener">' + I.svg('arrow') + '카카오맵에서 열기</a>' +
       (saved ? '<button type="button" class="btn danger" data-act="delete-saved" data-id="' + U.esc(saved.id) + '">' + I.svg('trash') + '빼기</button>' : '') + '</div>';
 
@@ -699,39 +959,75 @@
     loadDetailPhoto(p);
   }
 
+  function detailMiniMapHtml(p, live) {
+    const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(p.name || ('장소 ' + p.lat.toFixed(4)));
+    live.innerHTML = '<canvas class="dp-canvas" width="640" height="300"></canvas>' +
+      '<span class="dp-pin">' + I.svg('pin') + '</span>' +
+      '<span class="dp-tag">' + I.svg('map') + '지도 미리보기</span>' +
+      '<a class="dp-kakao" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">카카오맵에서 사진 보기' + I.svg('arrow') + '</a>';
+    const c = live.querySelector('canvas');
+    if (c && window.Photo) Photo.drawMiniMap(c, p.lat, p.lng, 16);
+  }
+
   async function loadDetailPhoto(p) {
     const box = $('#dp');
     if (!box || !window.Photo) return;
     const token = ++App.photoSeq;
-    let photo = null;
+    let list = [];
     try {
-      photo = await Photo.photoFor(p.lat, p.lng, {
-        name: p.name,
-        foursquareKey: S.settings.foursquareKey || '',
-        mapillaryToken: S.settings.mapillaryToken || '',
-      });
-    } catch (e) { photo = null; }
-    if (token !== App.photoSeq || !$('#dp')) return;
-    const showMiniMap = () => {
-      const live = $('#dp');
-      if (!live) return;
-      const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(p.name || ('장소 ' + p.lat.toFixed(4)));
-      live.innerHTML = '<canvas class="dp-canvas" width="640" height="300"></canvas>' +
-        '<span class="dp-pin">' + I.svg('pin') + '</span>' +
-        '<span class="dp-tag">' + I.svg('map') + '지도 미리보기</span>' +
-        '<a class="dp-kakao" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">카카오맵에서 사진 보기' + I.svg('arrow') + '</a>';
-      const c = live.querySelector('canvas');
-      if (c) Photo.drawMiniMap(c, p.lat, p.lng, 16);
-    };
-    if (photo && photo.url) {
-      box.innerHTML = '<img class="dp-img" alt="' + U.esc(p.name || '') + ' 사진" loading="lazy" src="' + U.esc(photo.url) + '">' +
-        '<span class="dp-tag">' + I.svg('satellite') + U.esc(photo.source) + '</span>' +
-        '<a class="dp-credit" href="' + U.esc(photo.link || '#') + '" target="_blank" rel="noopener">' + U.esc(photo.title || '사진 보기') + '</a>';
-      const img = box.querySelector('img');
-      if (img) img.addEventListener('error', showMiniMap, { once: true });
-      return;
+      if (Photo.photosFor) {
+        list = await Photo.photosFor(p.lat, p.lng, {
+          name: p.name,
+          foursquareKey: S.settings.foursquareKey || '',
+          mapillaryToken: S.settings.mapillaryToken || '',
+        });
+      } else {
+        const one = await Photo.photoFor(p.lat, p.lng, { name: p.name, foursquareKey: S.settings.foursquareKey || '', mapillaryToken: S.settings.mapillaryToken || '' });
+        if (one && one.url) list = [one];
+      }
+    } catch (e) { list = []; }
+    if (token !== App.photoSeq) return;
+    const live = $('#dp');
+    if (!live) return;
+    if (!list || !list.length) { detailMiniMapHtml(p, live); return; }
+    let html = '<div class="dp-gallery" id="dpGallery">';
+    list.forEach((ph, i) => {
+      html += '<div class="dp-slide" data-slide="' + i + '">' +
+        '<div class="dp-skel"></div>' +
+        '<img class="dp-img" alt="' + U.esc((p.name || '장소') + ' 사진 ' + (i + 1)) + '" loading="' + (i === 0 ? 'eager' : 'lazy') + '" decoding="async" src="' + U.esc(ph.url) + '">' +
+        '<span class="dp-tag">' + I.svg('satellite') + U.esc(ph.source || '사진') + '</span>' +
+        (ph.link ? '<a class="dp-credit" href="' + U.esc(ph.link) + '" target="_blank" rel="noopener">' + U.esc(ph.title || '사진 보기') + '</a>' : '') +
+        '</div>';
+    });
+    html += '</div>';
+    if (list.length > 1) {
+      html += '<span class="dp-count" id="dpCount">1 / ' + list.length + '</span><div class="dp-dots" id="dpDots">' +
+        list.map((_, i) => '<i class="dp-dot' + (i === 0 ? ' on' : '') + '" data-dot="' + i + '"></i>').join('') + '</div>';
     }
-    showMiniMap();
+    live.innerHTML = html;
+    const imgs = live.querySelectorAll('img.dp-img');
+    Array.prototype.forEach.call(imgs, (img) => {
+      const done = () => { img.classList.add('is-loaded'); const sk = img.parentNode && img.parentNode.querySelector('.dp-skel'); if (sk) sk.remove(); };
+      if (img.complete && img.naturalWidth) done();
+      else { img.addEventListener('load', done, { once: true }); img.addEventListener('error', () => { const sl = img.closest('.dp-slide'); const sk = sl && sl.querySelector('.dp-skel'); if (sk) sk.remove(); img.style.display = 'none'; }, { once: true }); }
+    });
+    const gal = $('#dpGallery');
+    if (gal && list.length > 1) {
+      let raf = 0;
+      gal.addEventListener('scroll', () => {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => {
+          const idx = Math.max(0, Math.min(list.length - 1, Math.round(gal.scrollLeft / Math.max(1, gal.clientWidth))));
+          const cnt = $('#dpCount'); if (cnt) cnt.textContent = (idx + 1) + ' / ' + list.length;
+          Array.prototype.forEach.call(live.querySelectorAll('.dp-dot'), (d) => d.classList.toggle('on', Number(d.dataset.dot) === idx));
+        });
+      }, { passive: true });
+      const dots = $('#dpDots');
+      if (dots) dots.addEventListener('click', (e) => {
+        const d = e.target.closest && e.target.closest('.dp-dot');
+        if (d) gal.scrollTo({ left: gal.clientWidth * Number(d.dataset.dot), behavior: 'smooth' });
+      });
+    }
   }
 
   function openSaveForm(place, opts) {
@@ -1039,29 +1335,81 @@
     return { top: 150, right: 62, bottom: Math.min(h * 0.44, 400) + 90, left: 32 };
   }
 
+  function transitLineClass(kind) { return kind === 'bus' ? 'tp-line bus' : 'tp-line'; }
+
+  function transitPlanHtml(plan) {
+    const eta = new Date(Date.now() + plan.duration * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const etaText = pad(eta.getHours()) + ':' + pad(eta.getMinutes());
+    const nativeApp = window.VeloMapsNav && window.VeloMapsNav.isNative && window.VeloMapsNav.isNative();
+    const rtBadge = plan.realtime
+      ? '<span class="tp-badge rt">' + I.svg('clock') + '실시간 도착 반영</span>'
+      : '<span class="tp-badge est">' + I.svg('clock') + (nativeApp ? '실시간 도착 연동 대기' : '공공데이터 연결 시 실시간') + '</span>';
+    let html = '<div class="tp-card" id="transitPlanCard">' +
+      '<div class="tp-head"><b class="tp-time">' + U.fmtDur(plan.duration) + '</b><small>환승 ' + (plan.transfers || 0) + '회 · ' + U.fmtDist(plan.distance) + ' · 도착 ' + etaText + '</small></div>' +
+      '<div class="tp-meta">' + rtBadge + '<span class="tp-badge">추정 경로</span>' +
+      (plan.legs.some((l) => l.type === 'ride') ? '<span class="tp-badge">' + plan.legs.filter((l) => l.type === 'ride').map((l) => U.esc(l.lineText)).join(' → ') + '</span>' : '') + '</div>' +
+      '<div class="tp-legs">';
+    plan.legs.forEach((leg) => {
+      if (leg.type === 'walk') {
+        html += '<div class="tp-leg walk"><div class="tp-rail"><span class="tp-dot"></span></div><div class="tp-leg-body">' +
+          '<b>도보 · ' + U.esc(leg.to && leg.to.name || '') + '</b><small>' + U.fmtDist(leg.distance) + ' · 약 ' + U.fmtDur(leg.duration) + '</small></div></div>';
+      } else {
+        const rt = leg.realtime
+          ? '<div class="tp-wait">실시간 · ' + U.esc(leg.realtime.route || leg.lineText) + ' ' + leg.realtime.etaMin + '분 후 도착 (' + U.esc(leg.realtime.source || 'TAGO') + ')</div>'
+          : '';
+        html += '<div class="tp-leg ride"><div class="tp-rail"><span class="tp-dot"></span></div><div class="tp-leg-body">' +
+          '<b><span class="' + transitLineClass(leg.kind) + '">' + U.esc(leg.lineText) + '</span>' + U.esc(leg.board.name) + ' → ' + U.esc(leg.alight.name) + '</b>' +
+          '<small>' + leg.stops + '정거장 · 약 ' + U.fmtDur(leg.duration) + ' <span class="tp-stops">· 승차 ' + U.esc(leg.board.name) + ' / 하차 ' + U.esc(leg.alight.name) + '</span></small>' + rt +
+          (leg.kind === 'bus' ? '<div style="margin-top:6px"><button type="button" class="bs-pin' + (isPinnedStop(leg.board.name, leg.lineText) ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(leg.lineText) + '" data-eta="' + (leg.realtime ? leg.realtime.etaMin : '') + '" data-stops="' + (leg.realtime ? leg.realtime.stopsLeft : leg.stops) + '" data-stop="' + U.esc(leg.board.name) + '" data-lat="' + leg.board.lat + '" data-lng="' + leg.board.lng + '">' + I.svg('pin') + '나우바에 고정</button></div>' : '') +
+          '</div></div>';
+      }
+    });
+    html += '</div>' +
+      '<div class="sheet-actions" style="margin-top:6px"><button type="button" class="btn solid wide" data-act="nav-start">' + I.svg('transit') + '대중교통 안내 시작</button>' +
+      '<button type="button" class="btn ghost" data-act="transit-load">' + I.svg('refresh') + '다시 계산</button></div>' +
+      '<p class="tp-note">' + U.esc(plan.note || '') + '</p></div>';
+    return html;
+  }
+
   function renderTransit() {
     const r = App.route;
-    let html = '<div class="sec-label">가까운 역·정류장</div>';
-    if (r.transitLoading) return html + '<div class="loading-row"><span class="spinner"></span>주변 역과 정류장을 찾는 중…</div>';
-    if (!r.transit) {
+    let html = '';
+    if (r.transitLoading) {
+      html += '<div class="tp-card"><div class="loading-row"><span class="spinner"></span>대중교통 경로를 계산하는 중…</div></div>';
+    } else if (r.transitError) {
+      html += '<div class="warn">' + U.esc(r.transitError) + '</div><div class="sheet-actions"><button type="button" class="btn ghost" data-act="transit-load">' + I.svg('refresh') + '다시 계산</button></div>';
+    } else if (r.transitPlan) {
+      html += transitPlanHtml(r.transitPlan);
+    } else if (r.from && r.to) {
+      html += '<div class="hint">출발지와 도착지 사이의 역·정류장으로 대중교통 경로를 계산합니다.</div><div class="sheet-actions"><button class="btn solid wide" data-act="transit-load">' + I.svg('transit') + '대중교통 경로 찾기</button></div>';
+    } else {
       html += '<div class="hint">대중교통은 주변 역·정류장을 안내하고, 실제 노선 경로는 카카오맵·네이버지도로 이어집니다.</div>';
-      if (r.from) html += '<div class="sheet-actions"><button class="btn ghost wide" data-act="transit-load">주변 역 찾기</button></div>';
-      return html;
+      if (r.from) html += '<div class="sheet-actions"><button class="btn ghost wide" data-act="transit-load">' + I.svg('refresh') + '주변 역 찾기</button></div>';
     }
-    const groups = [['출발지 주변', r.transit.from], ['도착지 주변', r.transit.to]];
-    groups.forEach(([label, data]) => {
-      if (!data) return;
-      html += '<div class="sec-label">' + label + '</div>';
-      const items = [].concat(data.stations || [], data.buses || []);
-      if (!items.length) { html += '<div class="hint">반경 안에 역·정류장 정보가 없어요.</div>'; return; }
-      html += '<div class="tr-list">';
-      items.slice(0, 5).forEach((s) => {
-        html += '<div class="tr-row"><span class="tr-badge ' + (s.kind === 'bus' ? 'bus' : '') + '">' + I.svg(s.kind === 'bus' ? 'bus' : 'train') + '</span>' +
-          '<span class="tr-main"><span class="tr-name">' + U.esc(s.name) + '</span><span class="tr-lines">' + U.esc(s.lines || (s.kind === 'bus' ? '버스 정류장' : '지하철역')) + '</span></span>' +
-          '<span class="tr-walk"><b>' + U.fmtDist(s.distance) + '</b>도보 ' + U.fmtDur(U.walkSec(s.distance)) + '</span></div>';
+    html += '<div class="sec-label">가까운 역·정류장</div>';
+    if (r.transitLoading && !r.transit) return html + '<div class="loading-row"><span class="spinner"></span>주변 역과 정류장을 찾는 중…</div>';
+    if (r.transit) {
+      App.transitStops = [];
+      const groups = [['출발지 주변', r.transit.from], ['도착지 주변', r.transit.to]];
+      groups.forEach(([label, data]) => {
+        if (!data) return;
+        html += '<div class="sec-label">' + label + '</div>';
+        const items = [].concat(data.stations || [], data.buses || []);
+        App.transitStops = (App.transitStops || []).concat(items);
+        if (!items.length) { html += '<div class="hint">반경 안에 역·정류장 정보가 없어요.</div>'; return; }
+        html += '<div class="tr-list">';
+        items.slice(0, 6).forEach((st) => {
+          const isBus = st.kind === 'bus';
+          html += '<div class="tr-row"' + (isBus ? ' data-act="bus-open" data-id="' + U.esc(st.id) + '" role="button" tabindex="0"' : '') + '>' +
+            '<span class="tr-badge ' + (isBus ? 'bus' : '') + '">' + I.svg(isBus ? 'bus' : 'train') + '</span>' +
+            '<span class="tr-main"><span class="tr-name">' + U.esc(st.name) + '</span><span class="tr-lines">' + U.esc(st.lines || (isBus ? '버스 정류장 · 탭해서 실시간 보기' : '지하철역')) + '</span></span>' +
+            '<span class="tr-walk"><b>' + U.fmtDist(st.distance) + '</b>도보 ' + U.fmtDur(U.walkSec(st.distance)) + '</span>' +
+            (isBus ? '<span class="tr-pin">' + I.svg(isBus ? 'pin' : 'chevron') + '</span>' : '') + '</div>';
+        });
+        html += '</div>';
       });
-      html += '</div>';
-    });
+    }
     if (r.from && r.to) {
       const k = 'https://map.kakao.com/link/from/' + encodeURIComponent(labelFor(r.from)) + ',' + r.from.lat + ',' + r.from.lng +
         '/to/' + encodeURIComponent(labelFor(r.to)) + ',' + r.to.lat + ',' + r.to.lng;
@@ -1070,32 +1418,473 @@
       html += '<div class="sheet-actions"><a class="btn solid wide" href="' + n + '" target="_blank" rel="noopener">네이버지도 대중교통</a>' +
         '<a class="btn line" href="' + k + '" target="_blank" rel="noopener">카카오맵</a></div>';
     }
-    html += '<p class="hint">도보·자동차 경로는 이 화면에서 바로 그리고, 대중교통 노선 조합은 실시간 데이터 제공처(카카오·네이버)로 넘겨요.</p>';
+    html += '<p class="hint">도보·자동차 경로는 이 화면에서 바로 그리고, 대중교통은 무료 OSM 역·정류장 데이터로 경로를 계산한 뒤 실시간 도착은 TAGO 키를 연결하면 합산돼요.</p>';
     return html;
   }
 
   async function loadTransit() {
     const r = App.route;
     if (!r.from) await ensureFrom();
+    if (r.to) { computeTransitPlan(); return; }
     r.transitLoading = true;
     r.transit = r.transit || {};
     renderRoute();
     try {
-      const fromP = Geo.transitNear(r.from.lat, r.from.lng, { radius: 1400, busRadius: 700 });
-      const toP = r.to ? Geo.transitNear(r.to.lat, r.to.lng, { radius: 1400, busRadius: 700 }) : Promise.resolve(null);
-      const [fromData, toData] = await Promise.all([fromP, toP]);
-      r.transit = { from: fromData, to: toData };
+      const fromData = await transitNearRich(r.from.lat, r.from.lng);
+      r.transit = { from: fromData, to: null };
     } catch (e) {
       r.transit = { from: { stations: [], buses: [] }, to: null };
-      r.error = '';
     }
     r.transitLoading = false;
-    if (App.engine && r.from && r.to) App.engine.setEndpoints(r.from, r.to);
     renderRoute();
+  }
+
+  async function transitNearRich(lat, lng) {
+    let base = { stations: [], buses: [] };
+    try { base = await Geo.transitNear(lat, lng, { radius: 1400, busRadius: 700 }); } catch (e) {}
+    base.stations = (base.stations || []).slice(); base.buses = (base.buses || []).slice();
+    if (App.engineName === 'kakao' && App.engine && App.engine.search) {
+      try {
+        const [bs, st] = await Promise.all([
+          App.engine.search('버스정류장', { lat: lat, lng: lng }),
+          App.engine.search('지하철역', { lat: lat, lng: lng }),
+        ]);
+        const here = { lat: lat, lng: lng };
+        const cleanBus = (name) => String(name || '').replace(/\s*(버스정류장|버스 정류장|정류장|Bus Stop|bus stop)$/i, '').trim() || String(name || '버스 정류장');
+        (bs || []).forEach((it) => {
+          if (it.kind === 'SW8') return;
+          if (/지하철|역$/.test(it.name || '') && it.kind !== 'bus') return;
+          const d = U.haversine(here, it);
+          if (d > 900) return;
+          const name = cleanBus(it.name);
+          if (base.buses.some((b) => b.name === name || U.haversine(b, it) < 25)) return;
+          base.buses.push({ id: it.id, name: name, lat: it.lat, lng: it.lng, kind: 'bus', lines: '', distance: d, source: 'kakao' });
+        });
+        (st || []).forEach((it) => {
+          const d = U.haversine(here, it);
+          if (d > 1800) return;
+          if (base.stations.some((b) => b.name === it.name || U.haversine(b, it) < 25)) return;
+          base.stations.push({ id: it.id, name: it.name, lat: it.lat, lng: it.lng, kind: 'train', lines: '', distance: d, source: 'kakao' });
+        });
+        base.buses.sort((a, b) => a.distance - b.distance);
+        base.stations.sort((a, b) => a.distance - b.distance);
+        base.buses = base.buses.slice(0, 8);
+        base.stations = base.stations.slice(0, 8);
+      } catch (e) {}
+    }
+    return base;
+  }
+
+  async function computeTransitPlan() {
+    const r = App.route;
+    if (!r.from || !r.to) return;
+    const seq = ++App.transitSeq;
+    r.transitLoading = true; r.transitPlan = null; r.transitError = null;
+    renderRoute();
+    try {
+      const [fromData, toData] = await Promise.all([
+        transitNearRich(r.from.lat, r.from.lng),
+        transitNearRich(r.to.lat, r.to.lng),
+      ]);
+      if (seq !== App.transitSeq) return;
+      const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings });
+      if (seq !== App.transitSeq) return;
+      r.transit = { from: (plan.near && plan.near.from) || fromData, to: (plan.near && plan.near.to) || toData };
+      r.transitPlan = plan;
+      r.transitLoading = false;
+      App.transitStops = [].concat(fromData.stations || [], fromData.buses || [], toData.stations || [], toData.buses || []);
+      if (App.engine && plan.coords) {
+        App.engine.setEndpoints(r.from, r.to);
+        App.engine.drawRoute(plan.coords, 'car');
+        App.engine.fitCoords(plan.coords, fitPadding());
+      }
+      S.pushRoute({
+        from: { lat: r.from.lat, lng: r.from.lng, label: labelFor(r.from) },
+        to: { lat: r.to.lat, lng: r.to.lng, label: labelFor(r.to) },
+        mode: 'transit', distance: plan.distance, duration: plan.duration,
+      });
+      renderRoute();
+    } catch (e) {
+      if (seq !== App.transitSeq) return;
+      r.transitLoading = false;
+      r.transitError = (e && e.message) || '대중교통 경로를 찾지 못했습니다';
+      renderRoute();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* bus stop live arrivals + Now Bar pin                                */
+  /* ------------------------------------------------------------------ */
+  function isPinnedStop(name, route) {
+    const p = App.busPin;
+    if (!p) return false;
+    const okName = !name || p.stopName === name;
+    const okRoute = !route || String(p.route).replace(/[^0-9가-힣A-Za-z]/g, '') === String(route).replace(/[^0-9가-힣A-Za-z]/g, '') || String(p.route).includes(String(route));
+    return okName && okRoute;
+  }
+
+  function openBusStop(stop) {
+    if (!stop) return;
+    App.busStop = stop;
+    App.busArrivals = null;
+    App.view = 'busstop';
+    renderBusStop();
+    openPanel();
+  }
+
+  function busStopRoutes(stop) {
+    const lines = Geo.linesOf ? Geo.linesOf(stop) : String(stop.lines || '').split(/[,;/·|]+/).map((x) => x.trim()).filter(Boolean);
+    if (lines.length) return lines.slice(0, 8);
+    if (Array.isArray(stop.routes) && stop.routes.length) return stop.routes.slice(0, 8);
+    return [];
+  }
+
+  function renderBusStop() {
+    const stop = App.busStop;
+    if (!stop) return;
+    setHead(stop.name || '버스 정류장', '실시간 버스 도착 · 나우바 고정', { back: true });
+    const pinned = App.busPin;
+    let html = '<div class="bs-card">' +
+      '<div class="bs-head"><span class="bs-badge">' + I.svg('bus') + '</span>' +
+      '<div style="flex:1;min-width:0"><b>' + U.esc(stop.name || '버스 정류장') + '</b><small>' + (stop.stopNo ? '정류소 ' + U.esc(stop.stopNo) + ' · ' : '') + '실시간 도착 정보</small></div>' +
+      '<button type="button" class="res-act" data-act="bs-refresh" aria-label="새로고침">' + I.svg('refresh') + '</button></div>' +
+      '<div id="bsLive" class="bs-routes"><div class="loading-row"><span class="spinner"></span>실시간 도착을 확인하는 중…</div></div>' +
+      '<div class="sheet-actions" style="margin-top:12px"><button type="button" class="btn solid wide" data-act="bs-pin" data-route="' + U.esc((busStopRoutes(stop)[0] || '버스')) + '" data-eta="" data-stops=""><span data-icon="pin"></span>나우바에 고정 · 실시간 보기</button></div>';
+    if (pinned && pinned.stopName === stop.name) {
+      const pct = Math.min(100, Math.max(4, pinned.progress || 10));
+      html += '<div class="bs-preview" id="bsPreview"><span class="bp-eta">' + pinned.etaMin + '분</span><span class="bp-main"><b>' + U.esc(pinned.route) + '번 · ' + U.esc(pinned.stopName) + '</b><small>' + (pinned.preview ? '모의 미리보기' : '실시간') + ' · ' + pinned.stopsLeft + '정거장 전 · 나우바 고정 중</small></span>' +
+        '<button type="button" class="bs-pin on" data-act="bs-unpin">' + I.svg('x') + '해제</button></div>';
+    }
+    html += '<p class="tp-note">실시간 도착은 TAGO 버스도착정보를 앱 안에서 CORS 없이 불러와 표시합니다. 연동 대기 중에는 모의 미리보기로 나우바 표시를 확인할 수 있어요.</p></div>';
+    body.innerHTML = html;
+    I.mount(body);
+    flowPanel('tab');
+    loadBusArrivals();
+  }
+
+  async function resolveTagoStop(stop) {
+    if (!stop) return null;
+    if ((stop.cityCode || stop.tagoCityCode) && (stop.nodeId || stop.tagoNodeId)) return stop;
+    if (!window.VeloMapsNav || !Geo.tagoNearby) return null;
+    const near = await Geo.tagoNearby(stop.lat, stop.lng);
+    if (!near || !near.length) return null;
+    const best = near[0];
+    stop.cityCode = best.cityCode; stop.nodeId = best.nodeId; stop.tagoName = best.name;
+    return best;
+  }
+
+  async function loadBusArrivals(silent) {
+    const stop = App.busStop;
+    const box = $('#bsLive');
+    if (!stop || !box) return;
+    if (!silent) box.innerHTML = '<div class="loading-row"><span class="spinner"></span>실시간 도착을 확인하는 중…</div>';
+    let list = [];
+    try {
+      await resolveTagoStop(stop);
+      if (stop.cityCode && stop.nodeId && Geo.tagoArrivals) list = await Geo.tagoArrivals(stop.cityCode, stop.nodeId);
+    } catch (e) { list = []; }
+    if (App.busStop !== stop) return;
+    App.busArrivals = list;
+    const live = box;
+    if (!live) return;
+    const routes = busStopRoutes(stop);
+    if (list.length) {
+      live.innerHTML = list.slice(0, 8).map((r) => {
+        const pinned = isPinnedStop(stop.name, r.routeNo);
+        return '<div class="bs-route"><span class="br-no">' + U.esc(r.routeNo) + '</span>' +
+          '<span class="br-main"><b>' + U.esc(r.routeType || '버스') + ' · ' + r.etaMin + '분 후 도착</b><small>' + r.stopsLeft + '정거장 전' + (r.vehicleType ? ' · ' + U.esc(r.vehicleType) : '') + ' · TAGO 실시간</small></span>' +
+          '<button type="button" class="bs-pin' + (pinned ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(r.routeNo) + '" data-eta="' + r.etaMin + '" data-stops="' + r.stopsLeft + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '고정됨' : '고정') + '</button></div>';
+      }).join('');
+      I.mount(live);
+      return;
+    }
+    // 폴백 — 모의 미리보기 (API 미연결)
+    const fallback = routes.length ? routes : ['버스'];
+    const now = Date.now();
+    live.innerHTML = fallback.map((route, i) => {
+      const eta = 3 + ((now / 60000 + i * 3) % 5 | 0);
+      const stops = 2 + ((now / 60000 + i) % 3 | 0);
+      const pinned = isPinnedStop(stop.name, route);
+      return '<div class="bs-route"><span class="br-no">' + U.esc(route) + '</span>' +
+        '<span class="br-main"><b>약 ' + eta + '분 후 도착</b><small>' + stops + '정거장 전 · 모의 미리보기 (실시간 연동 대기)</small></span>' +
+        '<button type="button" class="bs-pin' + (pinned ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(route) + '" data-eta="' + eta + '" data-stops="' + stops + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '고정됨' : '고정') + '</button></div>';
+    }).join('') + '<div class="tp-note" style="padding:0 4px">실시간 대중교통 연동 대기 · 키가 연결되면 이 목록이 실제 도착 시간으로 바뀝니다.</div>';
+    I.mount(live);
+  }
+
+  function currentBusStopFromButton(b) {
+    if (b && b.dataset && b.dataset.stop) {
+      return { id: 'route:' + b.dataset.stop, name: b.dataset.stop, lat: Number(b.dataset.lat) || 0, lng: Number(b.dataset.lng) || 0, lines: b.dataset.route || '', kind: 'bus' };
+    }
+    return App.busStop;
+  }
+
+  function pinBusRoute(route, eta, stops, explicitStop) {
+    if (S.settings.busLive === false) { toast('설정에서 버스 나우바 고정이 꺼져 있어요'); return; }
+    const stop = explicitStop || App.busStop;
+    if (!stop) { toast('정류장 정보를 찾지 못했어요'); return; }
+    const live = (App.busArrivals || []).find((r) => String(r.routeNo).replace(/[^0-9가-힣A-Za-z]/g, '') === String(route).replace(/[^0-9가-힣A-Za-z]/g, '') || String(r.routeNo).includes(String(route).replace(/[^0-9가-힣A-Za-z]/g, '')));
+    const etaMin = live ? live.etaMin : (Number(eta) || 4);
+    const stopsLeft = live ? live.stopsLeft : (Number(stops) || 3);
+    App.busPin = {
+      id: stop.id || ('bus:' + stop.lat + ',' + stop.lng),
+      stopId: stop.nodeId || stop.tagoNodeId || '', cityCode: stop.cityCode || stop.tagoCityCode || '',
+      stopName: stop.name || '버스 정류장', route: route || '버스',
+      etaMin: etaMin, stopsLeft: stopsLeft, progress: Math.max(6, Math.min(96, Math.round((1 - Math.min(etaMin, 10) / 12) * 100))),
+      source: live ? 'TAGO' : 'preview', preview: !live,
+      note: live ? 'TAGO 실시간 도착' : '실시간 대중교통 연동 대기 · 모의 미리보기',
+      lat: stop.lat, lng: stop.lng, updatedAt: Date.now(),
+    };
+    U.writeLS('velomaps.busPin', App.busPin);
+    if (window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+    pushBusPin();
+    startBusPinTicker();
+    renderBusBanner();
+    if (App.view === 'busstop') renderBusStop();
+    toast('나우바에 ' + App.busPin.route + ' · ' + App.busPin.stopName + ' 고정');
+    pushWidgetState();
+  }
+
+  function pushBusPin() {
+    const p = App.busPin;
+    if (!p || !window.VeloMapsNav) return;
+    try {
+      VeloMapsNav.pinBus({
+        id: p.id, stopId: p.stopId || '', cityCode: p.cityCode || '',
+        stopName: p.stopName, route: String(p.route), etaMin: p.etaMin, stopsLeft: p.stopsLeft,
+        progress: p.progress, etaText: p.etaMin + '분 후', stopsText: p.stopsLeft + '정거장 전',
+        source: p.source || 'preview', preview: !!p.preview, note: p.note || '',
+        updatedAt: p.updatedAt || Date.now(),
+      });
+    } catch (e) {}
+  }
+
+  function startBusPinTicker() {
+    if (App.busTicker) clearInterval(App.busTicker);
+    const ms = App.busTickMs || 20000;
+    App.busTicker = setInterval(() => { tickBusPin(); }, ms);
+  }
+
+  async function tickBusPin() {
+    const p = App.busPin;
+    if (!p) { if (App.busTicker) clearInterval(App.busTicker); App.busTicker = null; return; }
+    if (S.settings.busLive === false) { unpinBus(); return; }
+    if (p.source === 'TAGO' && p.cityCode && p.stopId && Geo.tagoArrivals) {
+      try {
+        const list = await Geo.tagoArrivals(p.cityCode, p.stopId);
+        const want = String(p.route).replace(/[^0-9가-힣A-Za-z]/g, '');
+        const hit = list.find((r) => String(r.routeNo).replace(/[^0-9가-힣A-Za-z]/g, '').includes(want) || want.includes(String(r.routeNo).replace(/[^0-9가-힣A-Za-z]/g, '')));
+        if (hit) { p.etaMin = hit.etaMin; p.stopsLeft = hit.stopsLeft; p.updatedAt = Date.now(); }
+      } catch (e) {}
+    } else {
+      p.etaMin = Math.max(1, p.etaMin - 1);
+      if (p.etaMin <= 1) { p.etaMin = 5; p.stopsLeft = 4; }
+      else p.stopsLeft = Math.max(0, p.stopsLeft - 1);
+      p.updatedAt = Date.now();
+    }
+    p.progress = Math.max(6, Math.min(96, Math.round((1 - Math.min(p.etaMin, 10) / 12) * 100)));
+    U.writeLS('velomaps.busPin', p);
+    pushBusPin();
+    renderBusBanner();
+    if (App.view === 'busstop') updateBusPreview();
+  }
+
+  function updateBusPreview() {
+    const p = App.busPin;
+    const box = $('#bsPreview');
+    if (!p || !box) return;
+    box.querySelector('.bp-eta').textContent = p.etaMin + '분';
+    box.querySelector('.bp-main small').textContent = (p.preview ? '모의 미리보기' : '실시간') + ' · ' + p.stopsLeft + '정거장 전 · 나우바 고정 중';
+  }
+
+  function unpinBus() {
+    App.busPin = null;
+    U.writeLS('velomaps.busPin', null);
+    if (App.busTicker) { clearInterval(App.busTicker); App.busTicker = null; }
+    if (window.VeloMapsNav) { try { VeloMapsNav.stopBusPin(); } catch (e) {} }
+    renderBusBanner();
+    if (App.view === 'busstop') renderBusStop();
+    toast('나우바 고정을 해제했어요');
+    pushWidgetState();
+  }
+
+  function renderBusBanner() {
+    const b = $('#busBanner');
+    if (!b) return;
+    const p = App.busPin;
+    if (!p) { b.hidden = true; b.innerHTML = ''; return; }
+    b.innerHTML = '<span class="bb-ico">' + I.svg('bus') + '</span>' +
+      '<span class="bb-main"><b>' + U.esc(p.route) + '번 · ' + U.esc(p.stopName) + '</b><small>' + (p.preview ? '모의 미리보기' : '실시간 도착') + ' · ' + p.stopsLeft + '정거장 전 · 나우바 고정 중</small></span>' +
+      '<span class="bb-eta">' + p.etaMin + '분</span>' +
+      '<button type="button" class="bb-btn" data-act="bus-unpin">해제</button>';
+    I.mount(b);
+    b.hidden = false;
+  }
+
+  function restoreBusPin() {
+    const saved = U.readLS('velomaps.busPin', null);
+    if (saved && saved.route && saved.stopName) {
+      App.busPin = saved;
+      renderBusBanner();
+      startBusPinTicker();
+      pushBusPin();
+    } else { renderBusBanner(); }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* transit turn-by-turn guidance (Live Updates on Now Bar)             */
+  /* ------------------------------------------------------------------ */
+  function startTransitNav() {
+    const plan = App.route.transitPlan;
+    if (!plan) return;
+    if (window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+    Nav.on = true; Nav.transit = true; Nav.arrived = false; Nav.sim = true; Nav.follow = true;
+    let acc = 0;
+    Nav.tSteps = (plan.legs || []).map((leg) => {
+      const dur = Math.max(4, leg.duration || 30);
+      const step = { leg: leg, start: acc, end: acc + dur };
+      acc += dur;
+      return step;
+    });
+    Nav.total = Math.max(1, acc);
+    Nav.elapsed = 0; Nav.stepIdx = -1; Nav.plan = plan;
+    document.body.classList.add('nav-on');
+    const hud = $('#navHud'); if (hud) hud.hidden = false;
+    setNavMute(Nav.muted);
+    setSimButton(true);
+    const badge = $('#navBadge'); if (badge) { badge.hidden = false; badge.textContent = '대중교통'; }
+    closePanel();
+    lastNavPush = { at: 0, key: '' };
+    updateTransitNavHud(true);
+    speak('대중교통 안내를 시작합니다. ' + (plan.transfers ? '환승 ' + plan.transfers + '번, ' : '') + U.fmtDur(plan.duration) + ' 걸립니다.');
+    if (Nav.timer) clearInterval(Nav.timer);
+    Nav.timer = setInterval(() => {
+      if (!Nav.on || !Nav.transit) return;
+      Nav.elapsed = Math.min(Nav.total, Nav.elapsed + (Nav.tStepSec || 20));
+      updateTransitNavHud(false);
+      if (Nav.elapsed >= Nav.total) {
+        Nav.arrived = true;
+        updateTransitNavHud(true);
+        speak('목적지에 도착했습니다.');
+        clearInterval(Nav.timer); Nav.timer = null;
+        setTimeout(() => { if (Nav.on) stopNav(); }, 3800);
+      }
+    }, 400);
+  }
+
+  function updateTransitNavHud(forceSpeak) {
+    if (!Nav.transit || !Nav.tSteps || !Nav.tSteps.length) return;
+    let idx = 0;
+    while (idx < Nav.tSteps.length - 1 && Nav.tSteps[idx].end < Nav.elapsed) idx++;
+    const stp = Nav.tSteps[idx];
+    const leg = stp.leg;
+    const el = (id) => document.getElementById(id);
+    const remain = Math.max(0, Nav.total - Nav.elapsed);
+    const eta = new Date(Date.now() + remain * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const etaText = pad(eta.getHours()) + ':' + pad(eta.getMinutes());
+    const pct = Math.max(0, Math.min(100, (Nav.elapsed / (Nav.total || 1)) * 100));
+    const legRemain = Math.max(1, stp.end - Nav.elapsed);
+    let action = '', road = '', ico = 'straight';
+    if (leg.type === 'walk') {
+      const arriveWalk = /출발지/.test(leg.from && leg.from.name || '');
+      action = idx === 0 ? '도보 출발' : '도보 이동';
+      road = '→ ' + ((leg.to && leg.to.name) || '목적지');
+      ico = 'walk';
+    } else {
+      action = leg.lineText + ' 승차';
+      road = leg.board.name + ' → ' + leg.alight.name;
+      ico = leg.kind === 'bus' ? 'bus' : 'train';
+      if (legRemain <= Math.max(10, leg.duration * 0.12)) { action = leg.lineText + ' 하차'; ico = 'flag'; }
+    }
+    if (Nav.arrived) { action = '도착'; road = '목적지에 도착했어요'; ico = 'arrive'; }
+    if (el('navAction')) el('navAction').textContent = action;
+    if (el('navRoad')) el('navRoad').textContent = road;
+    if (el('navNextDist')) el('navNextDist').textContent = U.fmtDur(legRemain);
+    if (el('navRemain')) el('navRemain').textContent = U.fmtDist(leg.distance || 0);
+    if (el('navEta')) el('navEta').textContent = etaText;
+    if (el('navArrive')) el('navArrive').textContent = U.fmtDur(remain);
+    if (el('navBar')) el('navBar').style.width = pct + '%';
+    if (el('navArrow')) el('navArrow').innerHTML = I.svg(ico);
+    const badge = $('#navBadge'); if (badge) badge.textContent = '대중교통';
+    emitNavState({
+      mode: 'transit', action: action, text: action + ' · ' + road, road: road,
+      distance: Math.round(leg.distance || 0), distanceText: U.fmtDur(legRemain),
+      remain: Math.round(remain), remainText: U.fmtDur(remain),
+      eta: eta.getTime(), etaText: etaText, remainTimeText: U.fmtDur(remain),
+      progress: Math.round(pct), progressPct: pct, icon: ico, arrived: !!Nav.arrived,
+      line: leg.type === 'ride' ? leg.lineText : '', kind: leg.type === 'ride' ? leg.kind : 'walk',
+    });
+    if (Nav.stepIdx !== idx || forceSpeak) {
+      const changed = Nav.stepIdx !== idx;
+      Nav.stepIdx = idx;
+      if (changed && !forceSpeak) {
+        if (leg.type === 'walk') speak((leg.to && leg.to.name || '목적지') + '까지 도보로 ' + U.fmtDur(leg.duration) + ' 이동합니다');
+        else speak(leg.lineText + ' 승차. ' + leg.board.name + '에서 ' + leg.alight.name + '까지 ' + leg.stops + '정거장입니다');
+      }
+    }
+    // camera glide along the plan polyline
+    if (App.engine && Nav.plan && Nav.plan.coords && Nav.follow) {
+      const frac = Nav.elapsed / (Nav.total || 1);
+      const segIdx = Math.min(Nav.plan.coords.length - 2, Math.floor(frac * (Nav.plan.coords.length - 1)));
+      const a = Nav.plan.coords[segIdx], b = Nav.plan.coords[Math.min(segIdx + 1, Nav.plan.coords.length - 1)];
+      const t = (frac * (Nav.plan.coords.length - 1)) - segIdx;
+      const p = { lng: a[0] + (b[0] - a[0]) * t, lat: a[1] + (b[1] - a[1]) * t };
+      navCamera(p.lat, p.lng, 0, false);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* widget state · native deep actions · settings switches              */
+  /* ------------------------------------------------------------------ */
+  function pushWidgetState(force) {
+    if (S.settings.widgetAuto === false && !force) return;
+    if (!window.VeloMapsNav) return;
+    const home = S.places.find((p) => p.cat === 'home');
+    const work = S.places.find((p) => p.cat === 'work');
+    const state = {
+      home: home ? { name: home.name, lat: home.lat, lng: home.lng } : null,
+      work: work ? { name: work.name, lat: work.lat, lng: work.lng } : null,
+      recent: S.state.recent.slice(0, 4).map((r) => ({ text: r.text || r.name || '장소', address: r.address || '', lat: r.lat, lng: r.lng })),
+      routes: S.state.routeHistory.slice(0, 3).map((r) => ({ from: (r.from && r.from.label) || '', to: (r.to && r.to.label) || '', mode: r.mode || 'car', distance: r.distance || 0, duration: r.duration || 0 })),
+      fix: App.fix ? { lat: App.fix.lat, lng: App.fix.lng } : null,
+      nav: (window.VeloMapsNav.bridge && VeloMapsNav.bridge.lastNav) || null,
+      busPin: App.busPin || null,
+      dark: isDarkTheme(),
+      updatedAt: Date.now(),
+    };
+    try { VeloMapsNav.updateWidget(state); } catch (e) {}
+  }
+
+  function handleDeepAction() {
+    const action = U.qs('action');
+    const to = U.qs('to');
+    if (action === 'route' && to) {
+      setTimeout(() => gotoCat(to), 150);
+    } else if (action === 'locate') {
+      setTimeout(() => locateAndFollow(), 250);
+    } else if (action === 'transit') {
+      setTimeout(() => { App.route.mode = 'transit'; showView('route'); renderRoute(); maybeCompute(); }, 150);
+    } else if (action === 'buspin') {
+      setTimeout(() => { if (App.busPin) renderBusBanner(); }, 200);
+    }
+  }
+
+  function onSettingSwitch(d) {
+    if (!d || !d.id) return;
+    const id = d.id;
+    if (id === 'navLive' || id === 'busLive' || id === 'widgetAuto') {
+      S.setSettings({ [id]: !!d.on }, { immediate: true });
+      if (id === 'navLive' && d.on && window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+      if (id === 'busLive' && !d.on) unpinBus();
+      if (id === 'widgetAuto' && d.on) pushWidgetState(true);
+      toast(({ navLive: '길안내 나우바', busLive: '버스 나우바 고정', widgetAuto: '위젯 자동 갱신' })[id] + (d.on ? ' 켰어요' : ' 껐어요'));
+    }
   }
 
   /* ------------------------------------------------------------------ */
   /* settings                                                            */
+
   /* ------------------------------------------------------------------ */
   function renderSettings() {
     setHead('설정', '지도와 계정을 내 방식으로', { noClose: false });
@@ -1111,8 +1900,17 @@
 
     html += '<div class="set-block"><div class="set-h"><b>지도 스타일</b><span>style</span></div><div class="seg four">' +
       styles.map((x) => '<button type="button" data-act="style" data-v="' + x[0] + '" class="' + (s.style === x[0] ? 'on' : '') + '">' + I.svg(x[2]) + x[1] + '</button>').join('') + '</div>' +
-      '<div class="set-row" style="margin-top:8px"><span>화면 테마<small>시스템을 따르거나 직접 고릅니다</small></span></div><div class="seg">' +
-      themes.map((t) => '<button type="button" data-act="theme" data-v="' + t[0] + '" class="' + ((s.theme || 'auto') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div></div>';
+      '<div class="set-row" style="margin-top:8px"><span>화면 테마<small>시스템을 따르거나 직접 고릅니다</small></span></div>' +
+      (window.VeloUI ? VeloUI.tabsHtml('theme', themes.map((t) => ({ key: t[0], label: t[1], icon: t[0] === 'auto' ? 'settings' : (t[0] === 'dark' ? 'moon' : 'sun') })), s.theme || 'auto') : '<div class="seg">' + themes.map((t) => '<button type="button" data-act="theme" data-v="' + t[0] + '" class="' + ((s.theme || 'auto') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div>') +
+      '<p class="set-note">다크모드에서는 지도 타일과 상태바·나우바·위젯까지 다크 톤으로 맞춰집니다.</p></div>';
+
+    html += '<div class="set-block"><div class="set-h"><b>나우바 · 라이브 활동</b><span>live updates</span></div>' +
+      (window.VeloUI ? (
+        VeloUI.switchHtml('navLive', s.navLive !== false, '길안내 나우바 표시', '삼성 나우바·상태바에 다음 안내와 진행률을 띄웁니다') +
+        VeloUI.switchHtml('busLive', s.busLive !== false, '버스 실시간 나우바 고정', '고정한 정류장·노선의 도착 시간을 계속 갱신합니다') +
+        VeloUI.switchHtml('widgetAuto', s.widgetAuto !== false, '홈 화면 위젯 자동 갱신', '집·회사·최근 검색을 위젯에 바로 반영합니다')
+      ) : '') +
+      '<p class="set-note">앱에서 처음 켜면 알림 권한을 한 번 요청합니다. 나우바가 안 보이면 설정의 라이브 활동/알림에서 Velo Maps를 허용해 주세요.</p></div>';
 
     html += '<div class="set-block" id="lkBlock">' + accountHtml() + '</div>';
 
@@ -1134,6 +1932,7 @@
 
     body.innerHTML = html;
     I.mount(body);
+    if (window.VeloUI) VeloUI.mountTabs(body);
     flowPanel('tab');
     wireSettings();
   }
@@ -1322,7 +2121,7 @@
       }
       case 'style': {
         S.setSettings({ style: v }, { immediate: true });
-        if (App.engine) App.engine.setStyle(v);
+        if (App.engine) App.engine.setStyle(effectiveStyle());
         updateLayerMenu();
         if (App.view === 'settings') renderSettings();
         break;
@@ -1331,8 +2130,25 @@
         S.setSettings({ theme: v }, { immediate: true });
         applyTheme();
         if (App.view === 'settings') renderSettings();
+        toast(v === 'dark' ? '다크모드로 바꿨어요' : v === 'light' ? '라이트모드로 바꿨어요' : '시스템 테마를 따릅니다');
         break;
       }
+
+      // results / suggestions / bus / transit
+      case 'res-save': toggleResultSave(Number(b.dataset.idx)); break;
+      case 'res-route': { const it = App.results[Number(b.dataset.idx)]; if (it) startRouteTo(it); break; }
+      case 'res-filter': App.resultFilter = v; renderResultsList(); break;
+      case 'sug-open': { const it = (App.suggestList || [])[Number(b.dataset.idx)]; hideSuggest(); if (it) { App.results = (App.suggestList || []).slice(); App.resultQuery = qInput.value.trim(); App.activeResultId = it.id || null; openPlace(it, { from: 'results' }); } break; }
+      case 'sug-recent': { const r = S.state.recent[Number(b.dataset.idx)]; hideSuggest(); if (r) openPlace({ id: 'recent:' + r.lat + ',' + r.lng, name: r.text, lat: r.lat, lng: r.lng, address: r.address }, { from: 'explore' }); break; }
+      case 'sug-cat': { hideSuggest(); qInput.value = ''; qClear.hidden = true; App.query = ''; toggleCategory(b.dataset.cat); break; }
+      case 'sug-term': { const t = b.dataset.v; qInput.value = t; qClear.hidden = false; hideSuggest(); runSearch(t); break; }
+      case 'sug-clear-recent': S.clearRecent(); showSuggestHome(); break;
+      case 'detail-bus-pin': openBusStop({ id: 'osm:bus:' + Number(b.dataset.lat).toFixed(5) + ',' + Number(b.dataset.lng).toFixed(5), name: b.dataset.name, lat: Number(b.dataset.lat), lng: Number(b.dataset.lng), lines: b.dataset.lines || '', kind: 'bus' }); break;
+      case 'bus-open': { const s0 = (App.transitStops || []).find((x) => String(x.id) === String(id)); if (s0) openBusStop(s0); break; }
+      case 'bus-unpin': case 'bs-unpin': unpinBus(); break;
+      case 'bs-pin': pinBusRoute(b.dataset.route, b.dataset.eta, b.dataset.stops, currentBusStopFromButton(b)); break;
+      case 'bs-refresh': refreshBusStop(); break;
+      case 'bs-back': App.view = 'route'; renderRoute(); openPanel(); break;
 
       // LK account
       case 'lk-send': sendLkCode(); break;
@@ -1551,7 +2367,9 @@
     try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) {}
   }
   function speak(text) {
-    if (Nav.muted || !('speechSynthesis' in window) || !text) return;
+    if (Nav.muted || !text) return;
+    try { if (window.VeloMapsNav && window.VeloMapsNav.speak(text)) return; } catch (e) {}
+    if (!('speechSynthesis' in window)) return;
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ko-KR';
@@ -1611,6 +2429,17 @@
     if (App.engine.navPose) App.engine.navPose(lat, lng, bearing, 52, 17.2);
   }
 
+  let lastNavPush = { at: 0, key: '' };
+  function emitNavState(st) {
+    if (!window.VeloMapsNav) return;
+    const key = [st.mode, st.action, st.road, st.distanceText, st.remainText, st.etaText, Math.round(st.progress || 0), st.arrived ? 1 : 0].join('|');
+    const now = Date.now();
+    if (key === lastNavPush.key && now - lastNavPush.at < 1500) return;
+    if (key === lastNavPush.key && now - lastNavPush.at < 350) return;
+    lastNavPush = { at: now, key: key };
+    try { VeloMapsNav.update(st); } catch (e) {}
+  }
+
   function updateNavHud() {
     const remain = Math.max(0, Nav.total - Nav.progress);
     const next = Nav.steps.find((s) => s.at > Nav.progress + 3);
@@ -1619,23 +2448,45 @@
     const eta = new Date(Date.now() + remainDur * 1000);
     const pad = (n) => String(n).padStart(2, '0');
     const el = (id) => document.getElementById(id);
+    const pct = Math.max(0, Math.min(100, (Nav.progress / (Nav.total || 1)) * 100));
+    const etaText = pad(eta.getHours()) + ':' + pad(eta.getMinutes());
+    let actionText = '', roadText = '', nextDist = remain, ico = 'straight';
     if (el('navRemain')) el('navRemain').textContent = U.fmtDist(remain);
-    if (el('navEta')) el('navEta').textContent = pad(eta.getHours()) + ':' + pad(eta.getMinutes());
+    if (el('navEta')) el('navEta').textContent = etaText;
     if (el('navArrive')) el('navArrive').textContent = U.fmtDur(remainDur);
-    if (el('navBar')) el('navBar').style.width = Math.min(100, (Nav.progress / (Nav.total || 1)) * 100) + '%';
+    if (el('navBar')) el('navBar').style.width = pct + '%';
     if (next) {
       const parts = String(next.text || '').split(' · ');
-      if (el('navAction')) el('navAction').textContent = parts[0] || '진행';
-      if (el('navRoad')) el('navRoad').textContent = parts[1] || '남은 거리 ' + U.fmtDist(remain);
-      if (el('navNextDist')) el('navNextDist').textContent = U.fmtDist(Math.max(0, next.at - Nav.progress));
-      if (el('navArrow')) el('navArrow').innerHTML = I.svg(navIcon(parts[0] || ''));
+      actionText = parts[0] || '진행';
+      roadText = parts[1] || '남은 거리 ' + U.fmtDist(remain);
+      nextDist = Math.max(0, next.at - Nav.progress);
+      if (el('navAction')) el('navAction').textContent = actionText;
+      if (el('navRoad')) el('navRoad').textContent = roadText;
+      if (el('navNextDist')) el('navNextDist').textContent = U.fmtDist(nextDist);
+      ico = navIcon(actionText);
+      if (el('navArrow')) el('navArrow').innerHTML = I.svg(ico);
     } else {
       const arrive = remain < 30;
-      if (el('navAction')) el('navAction').textContent = arrive ? '도착' : '목적지 방향';
-      if (el('navRoad')) el('navRoad').textContent = arrive ? '목적지에 도착했어요' : '남은 거리 ' + U.fmtDist(remain);
+      actionText = arrive ? '도착' : '목적지 방향';
+      roadText = arrive ? '목적지에 도착했어요' : '남은 거리 ' + U.fmtDist(remain);
+      nextDist = remain;
+      if (el('navAction')) el('navAction').textContent = actionText;
+      if (el('navRoad')) el('navRoad').textContent = roadText;
       if (el('navNextDist')) el('navNextDist').textContent = U.fmtDist(remain);
-      if (el('navArrow')) el('navArrow').innerHTML = I.svg(arrive ? 'arrive' : 'straight');
+      ico = arrive ? 'arrive' : 'straight';
+      if (el('navArrow')) el('navArrow').innerHTML = I.svg(ico);
     }
+    emitNavState({
+      mode: Nav.mode === 'walk' ? 'walk' : 'car',
+      action: actionText,
+      text: actionText + (nextDist > 0 && actionText !== '도착' ? ' · ' + U.fmtDist(nextDist) + ' 앞' : ''),
+      road: roadText,
+      distance: Math.round(nextDist), distanceText: U.fmtDist(nextDist),
+      remain: Math.round(remain), remainText: U.fmtDist(remain),
+      eta: eta.getTime(), etaText: etaText, remainTimeText: U.fmtDur(remainDur),
+      progress: Math.round(pct), progressPct: pct, icon: ico,
+      arrived: !!Nav.arrived,
+    });
   }
 
   function voiceCheck() {
@@ -1657,8 +2508,14 @@
   }
 
   function navStart() {
+    if (App.route.mode === 'transit') {
+      if (!App.route.transitPlan) { toast('먼저 대중교통 경로를 찾아 주세요'); return; }
+      startTransitNav();
+      return;
+    }
     const d = App.route.data;
     if (!d || !d.coords || d.coords.length < 2) { toast('먼저 경로를 찾아 주세요'); return; }
+    if (window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
     if (d.steps && d.steps.some((s) => /페리|ferry/i.test(s.text || ''))) { /* still fine */ }
     Nav.data = d;
     Nav.coords = d.coords;
@@ -1688,7 +2545,9 @@
     closePanel();
     const start = navPointAt(0);
     navCamera(start.lat, start.lng, navBearingAt(0), true);
+    lastNavPush = { at: 0, key: '' };
     updateNavHud();
+    pushWidgetState();
     speak('경로 안내를 시작합니다. ' + U.fmtDist(Nav.total) + ' 거리입니다.');
     if (navigator.geolocation) {
       try {
@@ -1776,6 +2635,8 @@
     Nav.arrived = true;
     stopSim();
     updateNavHud();
+    lastNavPush = { at: 0, key: '' };
+    updateNavHud();
     speak('목적지에 도착했습니다.');
     const el = document.getElementById('navAction');
     if (el) el.textContent = '도착';
@@ -1783,7 +2644,9 @@
   }
 
   function stopNav() {
+    const wasOn = Nav.on;
     Nav.on = false;
+    Nav.transit = false;
     Nav.follow = true;
     if (Nav.watchId != null) {
       try { navigator.geolocation.clearWatch(Nav.watchId); } catch (e) {}
@@ -1791,11 +2654,16 @@
     }
     clearTimeout(Nav.guard);
     stopSim();
+    if (Nav.timer) { clearInterval(Nav.timer); Nav.timer = null; }
     document.body.classList.remove('nav-on');
     const hud = $('#navHud');
     if (hud) hud.hidden = true;
     try { window.speechSynthesis.cancel(); } catch (e) {}
+    if (Nav.speaking) { try { window.VeloMapsNative && VeloMapsNative.stopSpeak && VeloMapsNative.stopSpeak(); } catch (e) {} }
+    if (window.VeloMapsNav) { try { VeloMapsNav.stop(); } catch (e) {} }
+    lastNavPush = { at: 0, key: '' };
     if (App.engine) App.engine.resetBearing();
+    if (wasOn) pushWidgetState();
     showView('route');
   }
 
@@ -1822,6 +2690,7 @@
       App.fix = fix;
       App.follow = true;
       App.engine.setUser(fix, true);
+      pushWidgetState();
       toast('현위치를 찾았어요');
       if (!App.watchId) {
         App.watchId = Geo.watch((f) => {
@@ -1929,7 +2798,8 @@
       const b = e.target.closest('[data-style]');
       if (!b) return;
       S.setSettings({ style: b.dataset.style }, { immediate: true });
-      if (App.engine) App.engine.setStyle(b.dataset.style);
+      applyTheme();
+      if (App.engine) App.engine.setStyle(effectiveStyle());
       updateLayerMenu();
       closeLayerMenu();
       toast(({ light: '라이트', dark: '다크', satellite: '위성', terrain: '지형' })[b.dataset.style] + ' 지도로 바꿨어요');
@@ -1943,9 +2813,56 @@
     $('#layerBtn').setAttribute('aria-expanded', 'false');
   }
   function updateLayerMenu() {
-    const style = S.settings.style || 'light';
-    Array.prototype.forEach.call($('#layerMenu').querySelectorAll('.lm'), (b) => b.classList.toggle('on', b.dataset.style === style));
+    const menu = $('#layerMenu');
+    if (!menu) return;
+    const style = effectiveStyle();
+    Array.prototype.forEach.call(menu.querySelectorAll('.lm'), (b) => b.classList.toggle('on', b.dataset.style === style));
   }
+
+  /* ------------------------------------------------------------------ */
+  /* native shell hooks (back button, widget actions, notification stop) */
+  /* ------------------------------------------------------------------ */
+  function handleBack() {
+    if (Nav.on) { stopNav(); return '1'; }
+    if (App.pick.active) { cancelPick(); return '1'; }
+    const lm = $('#layerMenu');
+    if (lm && !lm.hidden) { closeLayerMenu(); return '1'; }
+    const sg = $('#suggestBox');
+    if (sg && !sg.hidden) { hideSuggest(); qInput.blur(); return '1'; }
+    if (panel.classList.contains('open')) { goBack(); return '1'; }
+    return '0';
+  }
+  function performAction(action) {
+    if (!action) return;
+    if (action === 'main') { showView('explore'); return; }
+    if (action === 'locate') { locateAndFollow(); return; }
+    if (action.indexOf('route:') === 0) { gotoCat(action.split(':')[1]); return; }
+    handleDeepAction();
+  }
+  function onNativeStop(kind) {
+    if (kind === 'nav') {
+      if (Nav.on) stopNav(); else { lastNavPush = { at: 0, key: '' }; }
+      return;
+    }
+    if (kind === 'bus') {
+      if (App.busPin) {
+        App.busPin = null;
+        U.writeLS('velomaps.busPin', null);
+        if (App.busTicker) { clearInterval(App.busTicker); App.busTicker = null; }
+        renderBusBanner();
+        if (App.view === 'busstop') renderBusStop();
+        pushWidgetState();
+      }
+    }
+  }
+  window.VeloMapsApp = {
+    handleBack: handleBack, performAction: performAction, onNativeStop: onNativeStop,
+    // QA / shell hooks
+    openBusStop: openBusStop, pinBusRoute: pinBusRoute, unpinBus: unpinBus, tickBusPin: tickBusPin,
+    computeTransitPlan: computeTransitPlan, startTransitNav: startTransitNav, stopNav: stopNav, navStart: navStart,
+    pushWidgetState: pushWidgetState, renderBusStop: renderBusStop, loadBusArrivals: loadBusArrivals,
+    version: VERSION,
+  };
 
   /* boot */
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
