@@ -28,6 +28,7 @@
   var K_SESSION = 'velostore_session';
   var K_LEMON = 'lemon_cloud_session';
   var K_DEVICE = 'velostore_device';
+  var K_PREFS = 'velostore_prefs';
   var REFRESH_MARGIN = 90000;
 
   var ICONS = {
@@ -63,7 +64,54 @@
     devices: '<rect x="2.8" y="4.8" width="12.4" height="9.4" rx="1.8"/><path d="M6.2 18h5.6M9 14.2V18"/><rect x="16.6" y="8.2" width="4.9" height="11.2" rx="1.5"/><path d="M18.7 17.2h.7"/>',
     layers: '<path d="M12 3.8 4 8l8 4.2L20 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.4 8 4.2 8-4.2"/>',
     star: '<path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
-    logout: '<path d="M14.5 5H18a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 18 19h-3.5"/><path d="m10 8-4 4 4 4"/><path d="M6 12h9"/>'
+    logout: '<path d="M14.5 5H18a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 18 19h-3.5"/><path d="m10 8-4 4 4 4"/><path d="M6 12h9"/>',
+    settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2L18 18M18 6l-1.8 1.8M7.8 16.2L6 18"/>',
+    share: '<circle cx="17.5" cy="5.5" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/><path d="M8.7 10.8l6.6-3.9M8.7 13.2l6.6 3.9"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+    moon: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/><path d="M17 4.5v3M15.5 6h3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/>'
+  };
+
+  /* Velo UI 실시간 키트(velo-ui/)의 애니메이션 아이콘 — 정지 상태는 ICONS와 같은 선형 SVG이고,
+     탭할 때만 1회(.play) 재생된다. 좌표와 클래스는 velo-ui/app.js와 동일 기준. */
+  var ANIM_ICONS = {
+    search: '<circle class="a-pop" cx="11" cy="11" r="6.5"/><path class="a-arc" style="transform-box:view-box;transform-origin:15.8px 15.8px;--rot:28deg" d="M15.8 15.8L20 20"/>',
+    bell: '<g class="a-swing" style="transform-origin:50% 12%"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></g>',
+    home: '<path class="a-pop" d="M3.5 10.5 12 3.5l8.5 7"/><path class="a-draw" pathLength="1" d="M5.5 9.6V20h13V9.6"/><path class="a-draw a-delay" pathLength="1" d="M9.5 20v-5.6h5V20"/>',
+    person: '<circle class="a-pop" cx="12" cy="8.2" r="4"/><path class="a-draw a-delay" pathLength="1" d="M4.5 20.2c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
+    code: '<path class="a-slide-l" d="m8 7-5 5 5 5"/><path class="a-slide-r" d="m16 7 5 5-5 5"/><path class="a-pulse" d="m13.5 4.5-3 15"/>',
+    refresh: '<g class="a-spin" style="transform-box:view-box;transform-origin:12px 12px"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1"/><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.5 3.5v3.6h-3.6"/><path d="M6.5 20.5v-3.6h3.6"/></g>',
+    update: '<g class="a-spin" style="transform-box:view-box;transform-origin:12px 12px"><path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M18 3.5v4h-4"/><path d="M6 20.5v-4h4"/></g>',
+    grid: '<rect class="a-pop" x="3.5" y="3.5" width="7" height="7" rx="1.7"/><rect class="a-pop a-delay" x="13.5" y="3.5" width="7" height="7" rx="1.7"/><rect class="a-pop a-delay2" x="3.5" y="13.5" width="7" height="7" rx="1.7"/><rect class="a-pop" x="13.5" y="13.5" width="7" height="7" rx="1.7"/>',
+    gamepad: '<path d="M8.2 8.6h7.6a4.6 4.6 0 0 1 4.5 3.7l.7 3.4a2.6 2.6 0 0 1-4.6 2.2l-1.2-1.5H9.8l-1.2 1.5a2.6 2.6 0 0 1-4.6-2.2l.7-3.4a4.6 4.6 0 0 1 3.5-3.7z"/><path class="a-pulse" d="M9.3 11.4v3M7.8 12.9h3"/><circle class="a-pop a-delay" cx="15.6" cy="12.2" r="1.05"/><circle class="a-pop a-delay2" cx="17.6" cy="14.4" r="1.05"/>',
+    music: '<g class="a-bounce-y"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></g>',
+    tool: '<path d="M4 7h9M18.5 7H20M4 17h1.5M11 17h9"/><circle class="a-pop" cx="15.5" cy="7" r="2.3"/><circle class="a-pop a-delay" cx="8" cy="17" r="2.3"/>',
+    document: '<path d="M6.5 3.5h7l5 5v12h-12z"/><path class="a-draw" pathLength="1" d="M13.5 3.5v5h5"/><path class="a-draw a-delay" pathLength="1" d="M9.2 13h5.6M9.2 16.5h5.6"/>',
+    globe: '<g class="a-spin" style="transform-box:view-box;transform-origin:12px 12px"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.6 3.8 5.5 3.8 8.5s-1.3 5.9-3.8 8.5c-2.5-2.6-3.8-5.5-3.8-8.5S9.5 6.1 12 3.5z"/></g>',
+    download: '<g class="a-drop"><path d="M12 4.5v10.5"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/></g><path d="M4.5 20h15"/>',
+    share: '<circle class="a-pop" cx="17.5" cy="5.5" r="2.5"/><circle class="a-pop a-delay" cx="6.5" cy="12" r="2.5"/><circle class="a-pop a-delay2" cx="17.5" cy="18.5" r="2.5"/><path class="a-draw" pathLength="1" d="M8.7 10.8l6.6-3.9M8.7 13.2l6.6 3.9"/>',
+    copy: '<rect class="a-shift" x="8.5" y="8.5" width="11" height="11" rx="2"/><path class="a-shift a-delay" d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+    launch: '<g class="a-slide-r"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/></g><path d="M19 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10"/>',
+    shield: '<path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z"/><path class="a-draw" pathLength="1" d="m8.8 12.2 2.3 2.3 4.2-4.4"/>',
+    spark: '<path class="a-spin" style="transform-box:view-box;transform-origin:12px 12px" d="M12 3.6 13.6 9 19 10.6 13.6 12.2 12 17.6 10.4 12.2 5 10.6 10.4 9z"/>',
+    sliders: '<path d="M4 6.5h6M14 6.5h6M4 12h2.5M10.5 12h9.5M4 17.5h8.5M16.5 17.5h3.5"/><circle class="a-pop" cx="12" cy="6.5" r="2"/><circle class="a-pop a-delay" cx="8.5" cy="12" r="2"/><circle class="a-pop a-delay2" cx="14.5" cy="17.5" r="2"/>',
+    phone: '<g class="a-float"><rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18.6h2"/></g>',
+    devices: '<g class="a-pop"><rect x="2.8" y="4.8" width="12.4" height="9.4" rx="1.8"/><path d="M6.2 18h5.6M9 14.2V18"/><rect x="16.6" y="8.2" width="4.9" height="11.2" rx="1.5"/><path d="M18.7 17.2h.7"/></g>',
+    tag: '<path d="M20.5 13.2 13.2 20.5a2 2 0 0 1-2.8 0L3.5 13.7V3.5h10.2l6.8 6.9a2 2 0 0 1 0 2.8Z"/><circle class="a-pop" cx="7.5" cy="7.5" r="1.2"/>',
+    box: '<g class="a-pop"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4"/><path d="M12 11v10"/></g>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3v4M16.5 3v4M3.5 10h17"/><rect class="a-pop" x="7.4" y="12.6" width="4" height="3.6" rx="0.8"/>',
+    eye: '<g class="a-pulse"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12Z"/><circle class="a-pop" cx="12" cy="12" r="2.8"/></g>',
+    star: '<g class="a-arc" style="--rot:72deg"><path d="m12 3.8 2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></g>',
+    layers: '<g class="a-pop"><path d="M12 3.8 4 8l8 4.2L20 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.4 8 4.2 8-4.2"/></g>',
+    check: '<path class="a-draw" pathLength="1" d="m5 12.5 4.4 4.4L19 7.6"/>',
+    logout: '<path d="M14.5 5H18a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 18 19h-3.5"/><path class="a-slide-l" d="m10 8-4 4 4 4"/><path class="a-draw" pathLength="1" d="M6 12h9"/>',
+    info: '<circle class="a-pulse" cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle class="a-pop" cx="12" cy="7.9" r=".9"/>',
+    back: '<path class="a-slide-l" d="M15 5 8 12l7 7"/>',
+    close: '<path class="a-pop" d="m6 6 12 12M18 6 6 18"/>',
+    settings: '<circle cx="12" cy="12" r="3.2"/><g class="a-spin" style="transform-box:view-box;transform-origin:12px 12px"><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2L18 18M18 6l-1.8 1.8M7.8 16.2L6 18"/></g>',
+    moon: '<path class="a-arc" style="--rot:-16deg" d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/><path class="a-pop" d="M17 4.5v3M15.5 6h3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><g class="a-spin" style="transform-box:view-box;transform-origin:12px 12px"><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></g>',
+    chev: '<path class="a-slide-r" d="m9 5 7 7-7 7"/>'
   };
 
   var CATS = [
@@ -126,7 +174,12 @@
     viewStack: [],
     devName: '',
     remoteLaunch: null,
-    developers: {}
+    developers: {},
+    prefs: { notify: true, theme: 'system' },
+    theme: 'light',
+    nativeDark: null,
+    focusSearch: false,
+    lastTab: ''
   };
 
   if (params.has('store')) {
@@ -139,7 +192,52 @@
   var toastTimer = null;
 
   function ic(name) {
+    var live = ANIM_ICONS[name];
+    if (live && !reducedMotion()) {
+      return '<svg class="ic vi vi-' + name + '" viewBox="0 0 24 24" aria-hidden="true">' + live + '</svg>';
+    }
     return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  var playTimers = new WeakMap();
+  /** 탭할 때만 1회 재생 — 정지 상태에서는 아무 애니메이션도 돌지 않는다. */
+  function playIcon(svg) {
+    if (!svg || !svg.classList || !svg.classList.contains('vi') || reducedMotion()) return;
+    svg.classList.remove('play');
+    void svg.getBoundingClientRect();
+    svg.classList.add('play');
+    var prev = playTimers.get(svg);
+    if (prev) clearTimeout(prev);
+    playTimers.set(svg, setTimeout(function () { svg.classList.remove('play'); }, 1120));
+  }
+
+  function playIconsIn(root) {
+    if (!root || !root.querySelectorAll) return;
+    Array.prototype.forEach.call(root.querySelectorAll('svg.ic.vi'), playIcon);
+  }
+
+  /** 탭 직후 화면이 다시 그려지는 버튼(업데이트 확인·동기화)은 새 버튼에서 아이콘을 1회 재생한다. */
+  function replayIcon(selector) {
+    var host = document.getElementById('main');
+    var svg = host ? host.querySelector(selector + ' svg.ic.vi') : null;
+    if (svg) playIcon(svg);
+  }
+
+  /* Water Flow 표면: 주 버튼을 탭/호버하면 광택이 한 번 흐른다. */
+  var wfTimers = new WeakMap();
+  function waterFlowPlay(el) {
+    if (!el || !el.classList || reducedMotion()) return;
+    el.classList.remove('wf-play');
+    void el.getBoundingClientRect();
+    el.classList.add('wf-play');
+    var prev = wfTimers.get(el);
+    if (prev) clearTimeout(prev);
+    wfTimers.set(el, setTimeout(function () { el.classList.remove('wf-play'); }, 440));
+  }
+
+  function arrowSlot(cls) {
+    var a = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+    return '<span class="arrow-slot' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + a + a + '</span>';
   }
 
   function esc(value) {
@@ -923,13 +1021,27 @@
     if (tbTitleEl) tbTitleEl.textContent = TAB_TITLES[state.tab] || 'Store';
     var stBtn = document.getElementById('searchTrigger');
     if (stBtn) stBtn.classList.toggle('hidden', state.tab === 'dev');
+    var tabChanged = state.lastTab !== state.tab;
     Array.prototype.forEach.call(navEl.querySelectorAll('.dock-tab'), function (btn) {
-      btn.classList.toggle('on', btn.getAttribute('data-tab') === state.tab);
+      var on = btn.getAttribute('data-tab') === state.tab;
+      btn.classList.toggle('on', on);
+      if (on && tabChanged && state.lastTab) {
+        btn.classList.remove('tab-bump');
+        void btn.offsetWidth;
+        btn.classList.add('tab-bump');
+        setTimeout(function () { btn.classList.remove('tab-bump'); }, 380);
+      }
     });
     if (dockPillEl) {
       var idx = TAB_ORDER.indexOf(state.tab);
+      if (tabChanged && state.lastTab) {
+        dockPillEl.classList.remove('is-moving');
+        void dockPillEl.offsetWidth;
+        dockPillEl.classList.add('is-moving');
+      }
       dockPillEl.style.transform = 'translateX(' + (idx > 0 ? idx * 100 : 0) + '%)';
     }
+    state.lastTab = state.tab;
     var bell = document.getElementById('bellBadge');
     if (bell) {
       var n = updatableApps().length + pendingRequests().length;
@@ -939,10 +1051,85 @@
   }
 
   function applyStatusBar() {
-    /* The store is light everywhere, so the status/nav icons stay dark. */
+    /* Light page → dark status/nav icons; dark page → light icons and dark bars. */
     if (!state.native || !window.VeloStore.setStatusBarStyle) return;
-    try { window.VeloStore.setStatusBarStyle(true); } catch (e) { /* ignore */ }
+    try { window.VeloStore.setStatusBarStyle(state.theme !== 'dark'); } catch (e) { /* ignore */ }
   }
+
+  /* ------------------------------------------------------------------ */
+  /* theme (Velo Flow light / dark / system)                            */
+  /* ------------------------------------------------------------------ */
+
+  var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function systemDark() {
+    if (state.native && typeof state.nativeDark === 'boolean') return state.nativeDark;
+    if (state.native && window.VeloStore && window.VeloStore.getDeviceInfo) {
+      try {
+        var info = JSON.parse(window.VeloStore.getDeviceInfo() || '{}');
+        if (info && typeof info.dark === 'boolean') return info.dark;
+      } catch (e) { /* fall back to the media query */ }
+    }
+    return !!(darkQuery && darkQuery.matches);
+  }
+
+  function resolvedTheme() {
+    if (state.prefs.theme === 'dark' || state.prefs.theme === 'light') return state.prefs.theme;
+    return systemDark() ? 'dark' : 'light';
+  }
+
+  function themeLabel(mode) {
+    if (mode === 'dark') return '항상 다크 모드로 표시해요';
+    if (mode === 'light') return '항상 라이트 모드로 표시해요';
+    return '기기의 다크 모드 설정을 따라가요';
+  }
+
+  function applyTheme() {
+    var theme = resolvedTheme();
+    state.theme = theme;
+    var root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    root.style.colorScheme = theme;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0b0b0f' : '#ffffff');
+    applyStatusBar();
+  }
+
+  function moveThemeInd(seg) {
+    if (!seg) return;
+    var ind = seg.querySelector('.theme-ind');
+    var active = seg.querySelector('.is-active');
+    if (!ind || !active) return;
+    ind.style.left = active.offsetLeft + 'px';
+    ind.style.width = active.offsetWidth + 'px';
+  }
+
+  function setThemePref(mode) {
+    if (mode !== 'light' && mode !== 'dark' && mode !== 'system') return;
+    state.prefs.theme = mode;
+    savePrefs();
+    applyTheme();
+    var seg = document.getElementById('themeSeg');
+    if (seg) {
+      Array.prototype.forEach.call(seg.querySelectorAll('[data-theme-opt]'), function (b) {
+        var on = b.getAttribute('data-theme-opt') === mode;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      moveThemeInd(seg);
+    }
+    var sub = document.getElementById('themeSub');
+    if (sub) sub.textContent = themeLabel(mode);
+    showToast((mode === 'dark' ? '다크 모드' : mode === 'light' ? '라이트 모드' : '시스템 테마') + '로 바꿨어요');
+  }
+
+  /** Android가 시스템 테마 변경을 알려 오면 시스템 모드일 때만 따라간다. */
+  window.__veloSystemTheme = function (dark) {
+    state.nativeDark = !!dark;
+    if (state.prefs.theme === 'system') applyTheme();
+  };
+  window.__veloThemeResync = function () { applyTheme(); };
+
 
 
   /* Who makes the apps in this catalogue, straight from the catalogue itself. */
@@ -1082,7 +1269,7 @@
       fresh.style.opacity = '0';
       void fresh.offsetWidth;
       fresh.__slideAnim = true;
-      fresh.style.transition = 'transform 320ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms cubic-bezier(0.16, 1, 0.3, 1)';
+      fresh.style.transition = 'transform 340ms cubic-bezier(0.208, 0, 0.043, 0.997), opacity 220ms cubic-bezier(0.208, 0, 0.043, 0.997)';
       fresh.style.transform = 'translate3d(0,0,0)';
       fresh.style.opacity = '1';
       state.sliding = false;
@@ -1094,7 +1281,7 @@
           f.style.transform = '';
           f.style.opacity = '';
         }
-      }, 340);
+      }, 360);
     }, 110);
   }
 
@@ -1115,7 +1302,7 @@
       var el = inner();
       if (!el) return;
       el.__slideAnim = true;
-      el.style.transition = 'transform 300ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)';
+      el.style.transition = 'transform 320ms cubic-bezier(0.208, 0, 0.043, 0.997), opacity 200ms cubic-bezier(0.208, 0, 0.043, 0.997)';
       el.style.transform = 'translate3d(0,0,0)';
       el.style.opacity = '1';
       setTimeout(function () {
@@ -1126,7 +1313,7 @@
           f.style.transform = '';
           f.style.opacity = '';
         }
-      }, 320);
+      }, 340);
     }
 
     hero.addEventListener('pointerdown', function (e) {
@@ -1266,7 +1453,7 @@
         ? '<button class="sec-more accent" data-action="' + moreAction + '">' + more + '</button>'
         : '<span class="sec-more">' + more + '</span>';
     }
-    var headIcon = iconName ? '<span class="sec-ic">' + ic(iconName) + '</span>' : '';
+    var headIcon = iconName ? '<span class="sec-ic" data-anim>' + ic(iconName) + '</span>' : '';
     return '<section class="sec" id="sec-' + id + '">' +
       '<div class="sec-head"><div class="sec-heading">' + headIcon + '<h2 class="sec-title">' + title + '</h2></div>' + moreHTML + '</div>' +
       body + '</section>';
@@ -1361,14 +1548,32 @@
       '<div class="rows">' + list.map(rowHTML).join('') + '</div>';
   }
 
+  function searchSuggestions() {
+    var out = [];
+    state.apps.slice(0, 3).forEach(function (a) { if (a.name && out.indexOf(a.name) === -1) out.push(a.name); });
+    ['게임', '미디어', '문서'].forEach(function (c) {
+      if (out.indexOf(c) === -1 && state.apps.some(function (a) { return catLabel(a.category) === c; })) out.push(c);
+    });
+    return out.slice(0, 5);
+  }
+
   function renderSearch() {
+    var sugs = searchSuggestions();
     return '<div class="page">' +
       '<header class="mast"><p>앱 이름, 개발자, 카테고리로 찾아요.</p></header>' +
-      '<div class="search-field">' + ic('search') +
-        '<input id="searchInput" type="search" placeholder="앱 이름이나 개발자 검색" autocomplete="off" ' +
-          'enterkeyhint="search" aria-label="앱 검색" value="' + esc(state.query) + '">' +
-        '<button class="search-clear' + (state.query ? '' : ' hidden') + '" id="searchClear" aria-label="검색어 지우기">' +
-          ic('close') + '</button>' +
+      '<div class="search-wrap" id="searchWrap">' +
+        '<div class="search-field" id="searchField">' + ic('search') +
+          '<input id="searchInput" type="search" placeholder="앱 이름이나 개발자 검색" autocomplete="off" ' +
+            'enterkeyhint="search" aria-label="앱 검색" value="' + esc(state.query) + '">' +
+          '<button class="search-clear' + (state.query ? '' : ' hidden') + '" id="searchClear" aria-label="검색어 지우기">' +
+            ic('close') + '</button>' +
+        '</div>' +
+        '<div class="search-suggest" id="searchSuggest" aria-label="추천 검색어">' +
+          '<span class="suggest-k">추천</span>' +
+          sugs.map(function (s, i) {
+            return '<button class="sug-chip" data-suggest="' + esc(s) + '" style="--i:' + i + '">' + esc(s) + '</button>';
+          }).join('') +
+        '</div>' +
       '</div>' +
       chipsHTML('search') +
       '<div id="searchResults">' + searchResultsHTML() + '</div>' +
@@ -1378,7 +1583,17 @@
   function bindSearch() {
     var input = document.getElementById('searchInput');
     var clear = document.getElementById('searchClear');
+    var wrap = document.getElementById('searchWrap');
     if (!input) return;
+    input.addEventListener('focus', function () {
+      if (wrap) wrap.classList.add('is-focus');
+      playIconsIn(document.getElementById('searchField'));
+    });
+    input.addEventListener('blur', function () {
+      setTimeout(function () {
+        if (wrap && !wrap.contains(document.activeElement)) wrap.classList.remove('is-focus');
+      }, 160);
+    });
     input.addEventListener('input', function () {
       state.query = input.value;
       if (clear) clear.classList.toggle('hidden', !state.query);
@@ -1406,6 +1621,64 @@
         '<div class="panel-sub ' + (valueClass || '') + '">' + value + '</div></div>' +
       (actionHTML || '') +
     '</div>';
+  }
+
+  /* Velo UI 스위치 — 설정 패널 안에서 인라인으로 켜고 끈다. */
+  function settingSwitchRow(iconName, title, sub, key, checked) {
+    return '<div class="panel-row" id="prefRow-' + esc(key) + '">' +
+      '<span class="panel-ic">' + ic(iconName) + '</span>' +
+      '<div class="panel-main"><div class="panel-title">' + title + '</div>' +
+        '<div class="panel-sub" id="prefSub-' + esc(key) + '">' + sub + '</div></div>' +
+      '<button type="button" class="cmp-switch" role="switch" aria-checked="' + (checked ? 'true' : 'false') + '" ' +
+        'data-switch="' + esc(key) + '" aria-label="' + title + '"><span class="track"><span class="knob"></span></span></button>' +
+    '</div>';
+  }
+
+  function loadPrefs() {
+    var saved = readStore(K_PREFS);
+    if (saved && typeof saved === 'object') {
+      if (typeof saved.notify === 'boolean') state.prefs.notify = saved.notify;
+      if (saved.theme === 'light' || saved.theme === 'dark' || saved.theme === 'system') state.prefs.theme = saved.theme;
+    }
+  }
+
+  /* 나 탭 → 설정: 라이트·다크·시스템을 Velo UI Sliding Tabs로 고른다. */
+  function themeRowHTML() {
+    var cur = state.prefs.theme || 'system';
+    var opts = [['light', '라이트'], ['dark', '다크'], ['system', '시스템']];
+    return '<div class="panel-row theme-row" id="themeRow">' +
+      '<span class="panel-ic theme-ic" data-anim>' +
+        '<span class="ic-sun">' + ic('sun') + '</span><span class="ic-moon">' + ic('moon') + '</span>' +
+      '</span>' +
+      '<div class="panel-main">' +
+        '<div class="panel-title">화면 테마</div>' +
+        '<div class="panel-sub" id="themeSub">' + themeLabel(cur) + '</div>' +
+        '<div class="theme-seg" id="themeSeg" role="tablist" aria-label="화면 테마">' +
+          '<span class="theme-ind" aria-hidden="true"></span>' +
+          opts.map(function (o) {
+            var on = o[0] === cur;
+            return '<button type="button" role="tab" class="' + (on ? 'is-active' : '') + '" data-theme-opt="' + o[0] + '" aria-selected="' + (on ? 'true' : 'false') + '">' + o[1] + '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function savePrefs() { writeStore(K_PREFS, state.prefs); }
+
+  function togglePref(el) {
+    var key = el.getAttribute('data-switch');
+    if (key !== 'notify') return;
+    var on = el.getAttribute('aria-checked') !== 'true';
+    el.setAttribute('aria-checked', on ? 'true' : 'false');
+    state.prefs.notify = on;
+    savePrefs();
+    if (on && state.native && window.VeloStore && window.VeloStore.requestNotifications) {
+      try { window.VeloStore.requestNotifications(); } catch (e) { /* ignore */ }
+    }
+    var sub = document.getElementById('prefSub-notify');
+    if (sub) sub.textContent = on ? '새 버전과 설치 요청 알림을 받아요' : '알림이 꺼져 있어요';
+    showToast(on ? '업데이트 알림을 켰어요' : '업데이트 알림을 껐어요');
   }
 
   /* Which face of the store card is on screen (download ticks are handled apart). */
@@ -1795,7 +2068,7 @@
             '<span class="sheet-ic">' + ic('phone') + '</span>' +
             '<span class="sheet-main"><span class="sheet-name">' + esc(d.name || '기기') + '</span>' +
               '<span class="sheet-sub">' + esc(d.os || '') + ' · ' + esc(timeAgo(d.updatedAt) || '동기화 전') + '</span></span>' +
-            '<span class="sheet-go">' + (busy ? '보내는 중' : '보내기') + ic('chev') + '</span></button>';
+            '<span class="sheet-go">' + (busy ? '보내는 중' : '보내기') + arrowSlot('sm') + '</span></button>';
         }).join('') + '</div>' +
         '<button class="sheet-cancel" data-action="sheetClose">' + ic('close') + '<span>취소</span></button>' +
       '</div>';
@@ -1913,7 +2186,9 @@
     if (!name) return;
     state.viewStack.push({ kind: 'developer', name: name });
     state.detailOpen = true;
+    detailEl.classList.add('view-flow');
     renderDetail();
+    setTimeout(function () { detailEl.classList.remove('view-flow'); }, 380);
     detailEl.classList.add('show');
     detailEl.setAttribute('aria-hidden', 'false');
     updateNav();
@@ -1962,11 +2237,11 @@
   }
 
   function portalCardHTML() {
-    return '<button class="portal-card" data-action="goDev">' +
+    return '<button class="portal-card wf-btn" data-action="goDev">' +
       '<span class="portal-ic">' + ic('code') + '</span>' +
       '<span class="portal-main"><span class="portal-title">개발자 포털</span>' +
         '<span class="portal-sub">앱별 조회·설치 통계와 Velo Developer Portal</span></span>' +
-      '<span class="portal-go">' + ic('chev') + '</span></button>';
+      '<span class="portal-go">' + arrowSlot() + '</span></button>';
   }
 
   function renderMe() {
@@ -2025,11 +2300,13 @@
 
     var settingsHTML = sectionHTML('settings', '설정',
       '<div class="panel">' +
+        themeRowHTML() +
         settingRow('shield', '앱 설치 권한', permValue, permClass, permAction) +
         settingRow('refresh', '업데이트 확인', esc(lastCheckedText), checkedClass,
-          '<button class="pill plain sm" data-action="checkUpdate">' + ic('refresh') + '<span class="pill-label">확인</span></button>') +
+          '<button class="pill plain sm wf-btn" data-action="checkUpdate">' + ic('refresh') + '<span class="pill-label">확인</span></button>') +
+        settingSwitchRow('bell', '업데이트 알림', state.prefs.notify ? '새 버전과 설치 요청 알림을 받아요' : '알림이 꺼져 있어요', 'notify', !!state.prefs.notify) +
         settingRow('phone', '이 기기', deviceLabel, '') +
-      '</div>', null, null, 'sliders');
+      '</div>', null, null, 'settings');
 
     var deviceShort = state.device && state.device.model
       ? state.device.model
@@ -2252,8 +2529,21 @@
     mainEl.style.setProperty('--page-dir', String(pageDir));
     mainEl.style.setProperty('--page-delay', '0ms');
     if (state.tab === 'home') { mainEl.innerHTML = renderHome(); bindHeroSwipe(); }
-    else if (state.tab === 'search') { mainEl.innerHTML = renderSearch(); bindSearch(); }
-    else if (state.tab === 'me') mainEl.innerHTML = renderMe();
+    else if (state.tab === 'search') {
+      mainEl.innerHTML = renderSearch();
+      bindSearch();
+      if (state.focusSearch) {
+        state.focusSearch = false;
+        setTimeout(function () {
+          var inp = document.getElementById('searchInput');
+          if (inp && state.tab === 'search') inp.focus({ preventScroll: true });
+        }, 70);
+      }
+    }
+    else if (state.tab === 'me') {
+      mainEl.innerHTML = renderMe();
+      requestAnimationFrame(function () { moveThemeInd(document.getElementById('themeSeg')); });
+    }
     else if (state.tab === 'dev') renderDevTab();
     updateNav();
     applyStatusBar();
@@ -2283,6 +2573,7 @@
 
   function switchTab(tab) {
     if (state.detailOpen) closeAllDetail();
+    if (tab === 'search') state.focusSearch = true;
     var order = { home: 0, search: 1, me: 2, dev: 3 };
     var prev = order[state.tab] || 0;
     var next = order[tab] || 0;
@@ -2314,10 +2605,21 @@
     applyStatusBar();
   }
 
+  function pulseChip(id) {
+    var chip = mainEl.querySelector('.chip[data-chip="' + id + '"]');
+    if (!chip) return;
+    chip.classList.remove('is-picked');
+    void chip.offsetWidth;
+    chip.classList.add('is-picked');
+    playIconsIn(chip);
+    setTimeout(function () { chip.classList.remove('is-picked'); }, 380);
+  }
+
   function handleChip(id, context) {
     if (context === 'home') {
       state.category = id;
       renderTab(false);
+      pulseChip(id);
       return;
     }
     state.category = id;
@@ -2325,6 +2627,7 @@
     if (chips) chips.outerHTML = chipsHTML('search');
     var box = document.getElementById('searchResults');
     if (box) box.innerHTML = searchResultsHTML();
+    pulseChip(id);
   }
 
   /* ------------------------------------------------------------------ */
@@ -2407,11 +2710,63 @@
     return state.viewStack.length ? state.viewStack[state.viewStack.length - 1] : null;
   }
 
+  /* ---- share · copy link (Velo UI icons) ----------------------------- */
+
+  function appShareUrl(app) {
+    if (!app) return '';
+    if (app.type === 'web' && app.webUrl) return app.webUrl;
+    if (app.apkUrl) return app.apkUrl;
+    return STORE_WEB_PAGE;
+  }
+
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function shareApp(app) {
+    var url = appShareUrl(app);
+    if (navigator.share) {
+      try {
+        navigator.share({ title: app.name, text: (app.tagline || app.name) + ' · Velo Store', url: url }).catch(function () { /* 닫힘 */ });
+        return;
+      } catch (e) { /* fall through to copy */ }
+    }
+    copyText(url).then(function (ok) { showToast(ok ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); });
+  }
+
+  function copyAppLink(app) {
+    copyText(appShareUrl(app)).then(function (ok) { showToast(ok ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); });
+  }
+
+  function detailActionsHTML(app) {
+    return '<div class="d-actions" id="detailActions">' +
+      '<button class="d-act wf-btn" data-action="share" data-app="' + esc(app.id) + '">' + ic('share') + '<span>공유</span></button>' +
+      '<button class="d-act wf-btn" data-action="copyLink" data-app="' + esc(app.id) + '">' + ic('copy') + '<span>링크 복사</span></button>' +
+    '</div>';
+  }
+
   function remoteInstallHTML(app) {
     if (app.type === 'web') return '';
     if (!signedIn()) {
       return '<button class="remote-link" data-action="login">' + ic('phone') +
-        '<span>다른 기기에 설치<span class="remote-sub">LK 계정으로 로그인하고 다른 기기를 선택해 보내요</span></span>' + ic('chev') + '</button>';
+        '<span>다른 기기에 설치<span class="remote-sub">LK 계정으로 로그인하고 다른 기기를 선택해 보내요</span></span>' + arrowSlot('sm') + '</button>';
     }
     var others = otherDevices();
     var hint = others.length
@@ -2423,7 +2778,7 @@
     return '<button class="remote-link' + (others.length ? '' : ' off') + '" data-action="remoteInstall" data-app="' + esc(app.id) + '">' +
       ic('phone') + '<span>다른 기기에 설치<span class="remote-sub">' +
         (sent.length ? sent[0].targetDeviceName + '에 보냈어요 · ' + esc(timeAgo(sent[0].createdAt)) : esc(hint)) +
-      '</span></span>' + ic('chev') + '</button>';
+      '</span></span>' + arrowSlot('sm') + '</button>';
   }
 
   function renderDetail() {
@@ -2455,6 +2810,7 @@
           '</div>' +
         '</header>' +
         '<div class="d-cta-wrap" id="detailCta">' + ctaHTML(app) + '</div>' +
+        detailActionsHTML(app) +
         '<div class="d-remote" id="detailRemote">' + remoteInstallHTML(app) + '</div>' +
         stripHTML(app) +
         (app._shots && app._shots.length
@@ -2486,7 +2842,7 @@
 
   /** Water Flow: the tapped card's bounds open into the detail sheet while its icon glides into the header. */
   function animateDetailIn(origin) {
-    var wf = 'cubic-bezier(0.16, 1, 0.3, 1)';
+    var wf = 'cubic-bezier(0.208, 0, 0.043, 0.997)';
     var head = detailEl.querySelector('.d-head');
     if (head) head.style.animation = 'none';
     var bar = detailEl.querySelector('.detail-bar');
@@ -2499,8 +2855,8 @@
     }
     var titles = detailEl.querySelector('.d-titles');
     if (titles && titles.animate) {
-      titles.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
-        { duration: 240, delay: 50, easing: wf, fill: 'backwards' });
+      titles.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 300, delay: 60, easing: wf, fill: 'backwards' });
     }
     var icon = detailEl.querySelector('.d-icon');
     if (icon && origin.icon && icon.animate) {
@@ -2513,7 +2869,7 @@
         icon.animate([
           { transform: 'translate(' + dx.toFixed(2) + 'px,' + dy.toFixed(2) + 'px) scale(' + sx.toFixed(4) + ',' + sy.toFixed(4) + ')', borderRadius: origin.icon.width < 70 ? '14px' : '18px' },
           { transform: 'translate(0,0) scale(1,1)' }
-        ], { duration: 360, easing: wf, transformOrigin: 'top left' });
+        ], { duration: 380, easing: wf, transformOrigin: 'top left' });
       }
     }
     var anim = detailEl.animate([
@@ -2535,7 +2891,7 @@
     };
     anim.onfinish = cleanup;
     anim.oncancel = function () { if (detailEl.__introAnim === anim) detailEl.__introAnim = null; };
-    setTimeout(cleanup, 440);
+    setTimeout(cleanup, 460);
   }
 
   function openDetail(id, sourceEl) {
@@ -2608,7 +2964,9 @@
       state.viewStack.pop();
       var next = currentView();
       state.detailId = next && next.kind === 'app' ? next.id : null;
+      detailEl.classList.add('view-flow');
       renderDetail();
+      setTimeout(function () { detailEl.classList.remove('view-flow'); }, 380);
       if (!fromPop) {
         if (history.state && history.state.velo) { state.ignorePop = true; history.back(); }
       }
@@ -2648,7 +3006,7 @@
       var anim = detailEl.animate([
         { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 },
         { clipPath: insetClip(origin.card, 18), opacity: 0 }
-      ], { duration: 280, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'both' });
+      ], { duration: 280, easing: 'cubic-bezier(0.208, 0, 0.043, 0.997)', fill: 'both' });
       state.detailCloseAnim = anim;
       var done = function () {
         if (state.detailCloseAnim === anim) state.detailCloseAnim = null;
@@ -2859,7 +3217,8 @@
     var source = await loadCatalog(true);
     refreshInstalled();
     state.lastChecked = new Date();
-    if (state.detailOpen) renderDetail(); else renderTab(false);
+    if (state.detailOpen) renderDetail();
+    else { renderTab(false); replayIcon('[data-action="checkUpdate"]'); }
     var n = updatableApps().length;
     var storeUpd = storeUpdateAvailable();
     var msg;
@@ -2993,7 +3352,32 @@
     var chipEl = t.closest ? t.closest('[data-chip]') : null;
     var tabEl = t.closest ? t.closest('[data-tab]') : null;
     var cardEl = t.closest ? t.closest('[data-app]') : null;
+    var sugEl = t.closest ? t.closest('[data-suggest]') : null;
+    var swEl = t.closest ? t.closest('[data-switch]') : null;
+    var themeOptEl = t.closest ? t.closest('[data-theme-opt]') : null;
 
+    /* Velo UI: 아이콘은 탭한 요소 안에서만 1회 재생, 주 버튼은 Water Flow 광택. */
+    var playRoot = t.closest ? t.closest('button, [role="button"], [data-anim]') : null;
+    if (playRoot) {
+      playIconsIn(playRoot);
+      if (playRoot.matches && playRoot.matches('.pill.brand, .pill.soft, .pill.busy, .cta, .hero-cta, .lk-login, .portal-card, .remote-link, .sheet-row, .d-act')) {
+        waterFlowPlay(playRoot);
+      }
+    }
+
+    if (themeOptEl) { setThemePref(themeOptEl.getAttribute('data-theme-opt')); return; }
+    if (swEl) { togglePref(swEl); return; }
+    if (sugEl) {
+      var sug = sugEl.getAttribute('data-suggest') || '';
+      var inp = document.getElementById('searchInput');
+      state.query = sug;
+      if (inp) { inp.value = sug; inp.focus({ preventScroll: true }); }
+      var sClear = document.getElementById('searchClear');
+      if (sClear) sClear.classList.remove('hidden');
+      var sBox = document.getElementById('searchResults');
+      if (sBox) sBox.innerHTML = searchResultsHTML();
+      return;
+    }
     if (tabEl) {
       var tab = tabEl.getAttribute('data-tab');
       if (state.tab !== tab || state.detailOpen) switchTab(tab);
@@ -3008,9 +3392,11 @@
       var appId = actionEl.getAttribute('data-app');
       var app = appId ? state.byId.get(appId) : null;
       if (action === 'bell' || action === 'profile') { switchTab('me'); return; }
-      if (action === 'search') { switchTab('search'); return; }
+      if (action === 'search') { state.focusSearch = true; switchTab('search'); return; }
       if (action === 'goDev') { switchTab('dev'); return; }
       if (action === 'devStore') { switchTab('home'); return; }
+      if (action === 'share' && app) { shareApp(app); return; }
+      if (action === 'copyLink' && app) { copyAppLink(app); return; }
       if (action === 'devRetry') {
         state.devAuth.status = 'idle';
         if (state.tab === 'dev') renderTab(false);
@@ -3023,7 +3409,7 @@
       }
       if (action === 'login') { login(); return; }
       if (action === 'logout') { logout(); return; }
-      if (action === 'syncNow') { syncDevices({ force: true }).then(function (r) { if (r.ok) { showToast('동기화했어요'); renderTab(false); } else if (r.error) showToast(r.error); }); return; }
+      if (action === 'syncNow') { syncDevices({ force: true }).then(function (r) { if (r.ok) { showToast('동기화했어요'); renderTab(false); replayIcon('[data-action="syncNow"]'); } else if (r.error) showToast(r.error); }); return; }
       if (action === 'developer') { openDeveloper(actionEl.getAttribute('data-dev')); return; }
       if (action === 'remoteInstall') { openSheet(actionEl.getAttribute('data-app')); return; }
       if (action === 'sheetClose') { closeSheet(); return; }
@@ -3080,6 +3466,10 @@
   });
 
   var scrollScheduled = false;
+  window.addEventListener('resize', function () {
+    if (state.tab === 'me') moveThemeInd(document.getElementById('themeSeg'));
+  });
+
   window.addEventListener('scroll', function () {
     if (scrollScheduled) return;
     scrollScheduled = true;
@@ -3092,6 +3482,7 @@
 
   /* Back from the LK login tab: pick up a session saved there and recheck the gate. */
   function onReturn() {
+    applyTheme();
     var had = signedIn();
     loadSession();
     var has = signedIn();
@@ -3120,6 +3511,12 @@
   async function init() {
     state.native = typeof window.VeloStore !== 'undefined' && !!window.VeloStore;
     if (state.native) document.documentElement.classList.add('native-shell');
+    loadPrefs();
+    applyTheme();
+    if (darkQuery) {
+      if (darkQuery.addEventListener) darkQuery.addEventListener('change', function () { if (state.prefs.theme === 'system') applyTheme(); });
+      else if (darkQuery.addListener) darkQuery.addListener(function () { if (state.prefs.theme === 'system') applyTheme(); });
+    }
     if (state.demo && !state.demoInstalled) state.demoInstalled = JSON.parse(JSON.stringify(DEMO_INSTALLED));
     mainEl.innerHTML = '<div class="page"><div class="loading">불러오는 중…</div></div>';
     updateNav();
@@ -3131,6 +3528,7 @@
       return;
     }
     loadDevice();
+    applyTheme();
     refreshInstalled();
     deviceId();
     if (signedIn()) {
