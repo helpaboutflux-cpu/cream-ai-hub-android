@@ -491,7 +491,12 @@ window.Geo = (function () {
   function lineBadgeText(line, kind) {
     const l = String(line || '').trim();
     if (!l) return transitKindLabel(kind);
-    if (kind === 'subway' && !/호선|선|철|line|지하철/i.test(l)) return l + '선';
+    if (/^\d+$/.test(l)) {
+      if (kind === 'bus') return l + '번';
+      // 1~9호선·수도권 노선 번호는 '호선', 그 외 큰 번호는 버스 노선일 가능성이 높다
+      return Number(l) <= 9 ? l + '호선' : l + '번';
+    }
+    if (kind === 'subway' && !/호선|선|철|line|지하철/i.test(l)) return l + '호선';
     if (kind === 'bus' && !/(번|급행|간선|지선|광역|마을|bus)/i.test(l)) return l + '번';
     return l;
   }
