@@ -160,7 +160,7 @@
       }
       if (App.engine.caps && App.engine.caps.dark === false) {
         const mapEl = $('#map');
-        if (mapEl) mapEl.classList.toggle('is-night', dark);
+        if (mapEl) mapEl.classList.toggle('is-kakao-night', dark);
       }
     }
     if (mq) {
@@ -1890,6 +1890,7 @@
     setHead('설정', '지도와 계정을 내 방식으로', { noClose: false });
     const s = S.settings;
     const styles = [['light', '라이트', 'sun'], ['dark', '다크', 'moon'], ['satellite', '위성', 'satellite'], ['terrain', '지형', 'terrain']];
+    const curStyle = effectiveStyle();
     const themes = [['auto', '시스템'], ['light', '라이트'], ['dark', '다크']];
     let html = '';
 
@@ -1899,7 +1900,7 @@
       '<p class="set-note">카카오맵으로 바로 쓸 수 있게 설정돼 있어요. 지도나 검색이 안 뜨면 기본 지도로 바꿔 보세요.</p></div>';
 
     html += '<div class="set-block"><div class="set-h"><b>지도 스타일</b><span>style</span></div><div class="seg four">' +
-      styles.map((x) => '<button type="button" data-act="style" data-v="' + x[0] + '" class="' + (s.style === x[0] ? 'on' : '') + '">' + I.svg(x[2]) + x[1] + '</button>').join('') + '</div>' +
+      styles.map((x) => '<button type="button" data-act="style" data-v="' + x[0] + '" class="' + (curStyle === x[0] ? 'on' : '') + '">' + I.svg(x[2]) + x[1] + '</button>').join('') + '</div>' +
       '<div class="set-row" style="margin-top:8px"><span>화면 테마<small>시스템을 따르거나 직접 고릅니다</small></span></div>' +
       (window.VeloUI ? VeloUI.tabsHtml('theme', themes.map((t) => ({ key: t[0], label: t[1], icon: t[0] === 'auto' ? 'settings' : (t[0] === 'dark' ? 'moon' : 'sun') })), s.theme || 'auto') : '<div class="seg">' + themes.map((t) => '<button type="button" data-act="theme" data-v="' + t[0] + '" class="' + ((s.theme || 'auto') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div>') +
       '<p class="set-note">다크모드에서는 지도 타일과 상태바·나우바·위젯까지 다크 톤으로 맞춰집니다.</p></div>';
