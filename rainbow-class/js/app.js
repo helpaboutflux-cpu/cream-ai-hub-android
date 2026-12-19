@@ -172,27 +172,27 @@
   function subjectName(id) { return RC.subjectById(id).name; }
 
   function coverArt(kind, high) {
-    var svgOpen = '<svg class="book-art' + (high ? ' hs' : '') + '" viewBox="0 0 400 305" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="' + (high ? '1.15' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">';
+    var svgOpen = '<svg class="book-art' + (high ? ' hs' : '') + '" viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="' + (high ? '1.15' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">';
     var A = {
-      'curve-right': '<path d="M236 0 C250 92 316 126 400 128 L400 0 Z" fill="currentColor" fill-opacity=".16" stroke="none"/><path d="M236 0 C250 92 316 126 400 128"/><path d="M0 236 C96 252 168 236 252 305 L0 305 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 236 C96 252 168 236 252 305"/>',
-      'curve-swoop': '<path d="M252 0 C262 112 322 210 400 262 L400 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M252 0 C262 112 322 210 400 262"/><path d="M0 252 C70 214 128 262 198 305 L0 305 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 252 C70 214 128 262 198 305"/>',
-      'voca': '<path d="M0 268 C120 250 260 282 400 262 L400 305 L0 305 Z" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M0 268 C120 250 260 282 400 262"/>',
-      'curve-arc': '<path d="M226 0 C306 70 368 152 400 305 L400 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M226 0 C306 70 368 152 400 305"/><path d="M0 0 L0 84 C68 56 132 54 196 78 L196 0 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 84 C68 56 132 54 196 78"/>',
-      'curve-step': '<path d="M300 0 L304 120 L214 192 L244 305 L400 305 L400 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M300 0 L304 120 L214 192 L244 305"/><path d="M0 28 L96 28"/>',
-      'school-curve': '<path d="M0 0 C186 8 296 98 318 305 L0 305 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M0 0 C186 8 296 98 318 305"/><circle cx="322" cy="214" r="42" fill="#FFFFFF" fill-opacity=".12"/><circle cx="322" cy="214" r="42"/>',
-      'circle-arc': '<path d="M0 305 C118 204 208 122 302 0 L0 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M0 305 C118 204 208 122 302 0"/>',
-      'circle-grid': '<path d="M232 0 L400 0 L400 305 L176 305 Z" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M232 0 L176 305 M298 0 L242 305 M364 0 L308 305 M206 102 L382 102 M190 202 L400 202"/>',
-      'circle-graph': '<path d="M0 305 L400 305 M34 0 L34 305"/> <path d="M34 262 L140 230 L236 166 L400 58" stroke-width="1.8"/><circle cx="140" cy="230" r="4.8" fill="currentColor" stroke="none"/><circle cx="236" cy="166" r="4.8" fill="currentColor" stroke="none"/><path d="M34 305 L400 305 M34 0 L34 305" stroke-width="1"/>',
-      'circle-rings': '<circle cx="340" cy="52" r="36" fill="currentColor" fill-opacity=".14"/><circle cx="340" cy="52" r="36"/><circle cx="340" cy="52" r="70"/><circle cx="340" cy="52" r="104"/>',
-      'school-circle': '<circle cx="318" cy="150" r="128" fill="currentColor" fill-opacity=".12"/><circle cx="318" cy="150" r="128"/><path d="M0 0 C150 20 244 108 262 305" stroke-width="1.6"/>'
+      'curve-right': '<path d="M176 0 C188 116 236 166 300 168 L300 0 Z" fill="currentColor" fill-opacity=".16" stroke="none"/><path d="M176 0 C188 116 236 166 300 168"/><path d="M0 314 C72 332 146 322 214 400 L0 400 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 314 C72 332 146 322 214 400"/>',
+      'curve-swoop': '<path d="M190 0 C198 146 240 282 300 352 L300 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M190 0 C198 146 240 282 300 352"/><path d="M0 336 C54 298 100 326 156 400 L0 400 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 336 C54 298 100 326 156 400"/>',
+      'voca': '<path d="M0 352 C90 334 196 376 300 352 L300 400 L0 400 Z" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M0 352 C90 334 196 376 300 352"/>',
+      'curve-arc': '<path d="M170 0 C232 104 276 224 300 400 L300 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M170 0 C232 104 276 224 300 400"/><path d="M0 400 L0 366 C46 384 92 386 140 368 L140 400 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 366 C46 384 92 386 140 368"/>',
+      'curve-step': '<path d="M222 0 L228 168 L156 260 L182 400 L300 400 L300 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M222 0 L228 168 L156 260 L182 400"/>',
+      'school-curve': '<path d="M0 0 C142 10 224 132 240 400 L0 400 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M0 0 C142 10 224 132 240 400"/><circle cx="242" cy="294" r="48" fill="#FFFFFF" fill-opacity=".12"/><circle cx="242" cy="294" r="48"/>',
+      'circle-arc': '<path d="M0 400 C96 280 190 148 268 0 L0 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M0 400 C96 280 190 148 268 0"/>',
+      'circle-grid': '<path d="M172 0 L300 0 L300 400 L132 400 Z" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M172 0 L132 400 M222 0 L182 400 M272 0 L232 400 M156 124 L288 124 M144 268 L300 268"/>',
+      'circle-graph': '<path d="M0 400 L300 400 M26 0 L26 400"/><path d="M26 344 L105 302 L177 218 L300 76" stroke-width="1.8"/><circle cx="105" cy="302" r="4.8" fill="currentColor" stroke="none"/><circle cx="177" cy="218" r="4.8" fill="currentColor" stroke="none"/>',
+      'circle-rings': '<circle cx="252" cy="62" r="28" fill="currentColor" fill-opacity=".14"/><circle cx="252" cy="62" r="28"/><circle cx="252" cy="62" r="56"/><circle cx="252" cy="62" r="84"/>',
+      'school-circle': '<circle cx="236" cy="200" r="112" fill="currentColor" fill-opacity=".12"/><circle cx="236" cy="200" r="112"/><path d="M0 0 C112 26 184 146 198 400" stroke-width="1.6"/>'
     };
     return svgOpen + (A[kind] || A['curve-right']) + (high ? HS_ART : '') + '</svg>';
   }
 
-  /* 고등학교 · 2022 개정 교재 전용 — 세밀한 그리드·코너 프레임 라인 아트 */
-  var HS_ART = '<g class="hs-grid"><path d="M40 0V305M80 0V305M120 0V305M160 0V305M200 0V305M240 0V305M280 0V305M320 0V305M360 0V305"/><path d="M0 38H400M0 76H400M0 114H400M0 152H400M0 190H400M0 228H400M0 266H400"/></g>' +
-    '<path class="hs-frame" d="M12 28V12H28M372 12H388V28M388 277V293H372M28 293H12V277"/>' +
-    '<path class="hs-tick" d="M12 152H20M380 152H388M200 12V20M200 285V293"/>';
+  /* 고등학교 · 2022 개정 교재 전용 — 세로 3:4 표지용 세밀한 그리드·코너 프레임 라인 아트 */
+  var HS_ART = '<g class="hs-grid"><path d="M30 0V400M60 0V400M90 0V400M120 0V400M150 0V400M180 0V400M210 0V400M240 0V400M270 0V400"/><path d="M0 40H300M0 80H300M0 120H300M0 160H300M0 200H300M0 240H300M0 280H300M0 320H300M0 360H300"/></g>' +
+    '<path class="hs-frame" d="M12 30V12H30M270 12H288V30M288 370V388H270M30 388H12V370"/>' +
+    '<path class="hs-tick" d="M12 200H22M278 200H288M150 12V22M150 378V388"/>';
 
   function coverClass(book) {
     var subj = RC.subjectById(book.subject).id;
