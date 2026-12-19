@@ -67,6 +67,75 @@ window.Photo = (function () {
     };
   }
 
+  async function mapillaryPhotos(lat, lng, token, limit) {
+    if (!token) return [];
+    const max = limit || 6;
+    const fields = 'id,thumb_1024_url,captured_at,geometry,is_pano,quality_score';
+    const fetchBox = async (d) => {
+      const bbox = [lng - d, lat - d, lng + d, lat + d].join(',');
+      const data = await U.fetchJSON(
+        'https://graph.mapillary.com/images?access_token=' + encodeURIComponent(token) +
+        '&fields=' + fields + '&bbox=' + bbox + '&limit=50', null, 9000);
+      return (data && data.data) || [];
+    };
+    let items = await fetchBox(0.0012);
+    if (items.length < 3) {
+      const wider = await fetchBox(0.0032).catch(() => []);
+      const seen = new Set(items.map((x) => x.id));
+      wider.forEach((x) => { if (!seen.has(x.id)) items.push(x); });
+    }
+    if (!items.length) return [];
+    const here = { lat: lat, lng: lng };
+    const scored = [];
+    items.forEach((it) => {
+      const g = it.geometry && it.geometry.coordinates;
+      if (!g || !it.thumb_1024_url) return;
+      const dist = U.haversine(here, { lat: g[1], lng: g[0] });
+      if (dist > 320) return;
+      const q = Number(it.quality_score) || 0;
+      const at = Number(it.captured_at) || 0;
+      const year = at ? new Date(at).getFullYear() : 0;
+      const fresh = year >= 2022 ? 0.6 : (year >= 2019 ? 0.3 : 0);
+      scored.push({ it: it, pano: it.is_pano ? 1 : 0, rank: q + fresh - Math.min(dist, 320) / 3200, dist: dist });
+    });
+    if (!scored.length) return [];
+    scored.sort((a, b) => (a.pano - b.pano) || (b.rank - a.rank));
+    const out = [];
+    const seenUrl = new Set();
+    for (let i = 0; i < scored.length && out.length < max; i++) {
+      const best = scored[i].it;
+      if (seenUrl.has(best.thumb_1024_url)) continue;
+      seenUrl.add(best.thumb_1024_url);
+      const when = best.captured_at ? new Date(Number(best.captured_at)).toISOString().slice(0, 10) : '';
+      out.push({
+        url: best.thumb_1024_url,
+        title: 'Mapillary 기여자' + (when ? ' · ' + when : ''),
+        link: 'https://www.mapillary.com/app/?focus=photo&pKey=' + encodeURIComponent(best.id),
+        source: 'Mapillary',
+        capturedAt: when,
+      });
+    }
+    return out;
+  }
+
+  async function photosFor(lat, lng, opts) {
+    const o = opts || {};
+    const k = 'multi|' + key(lat, lng) + '|' + (o.name || '') + '|' + (o.foursquareKey ? 'f' : '') + (o.mapillaryToken ? 'm' : '');
+    if (cache.has(k)) return cache.get(k);
+    let list = [];
+    if (o.mapillaryToken) {
+      try { list = await mapillaryPhotos(lat, lng, o.mapillaryToken, 6); } catch (e) { list = []; }
+    }
+    if (!list.length && o.foursquareKey) {
+      try {
+        const one = await foursquarePhoto(lat, lng, o.name, o.foursquareKey);
+        if (one && one.url) list = [one];
+      } catch (e) {}
+    }
+    cache.set(k, list);
+    return list;
+  }
+
   async function photoFor(lat, lng, opts) {
     const o = opts || {};
     const k = key(lat, lng) + '|' + (o.name || '') + '|' + (o.foursquareKey ? 'f' : '') + (o.mapillaryToken ? 'm' : '');
@@ -116,5 +185,5 @@ window.Photo = (function () {
     }
   }
 
-  return { photoFor, drawMiniMap };
+  return { photoFor, photosFor, mapillaryPhotos, drawMiniMap };
 })();
