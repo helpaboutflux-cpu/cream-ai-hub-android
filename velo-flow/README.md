@@ -9,9 +9,9 @@ Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, 
 | 탭 | 해시 | 뷰 | 내용 |
 | --- | --- | --- | --- |
 | 홈 | `#home` (기본) | `#view-home` | Velo Soft 히어로 · 비전(About) · 제품군 · Velo Flow 배너 · 최신 소식 하이라이트 |
-| 제품 | `#products` | `#view-products` | 제품 5종 상세(VeloMusic · Velo Store · Velo Maps · Folio · Velo Developer Portal) + Soft Hub 배너 |
+| 제품 | `#products` | `#view-products` | 제품 6종 상세(VeloMusic · Velo Store · Velo Maps · Folio · Velo Developer Portal · Velo UI) + Soft Hub 배너 |
 | Velo Flow | `#velo-flow` | `#view-velo-flow` | Water Flow 데모 · 4가지 기초 규격(타이포·컬러·라운드·면) · 9가지 UI 원칙 |
-| 소식 | `#news` | `#view-news` | Velo Soft 업데이트 소식 5건(최신이 맨 위) |
+| 소식 | `#news` | `#view-news` | Velo Soft 업데이트 소식 9건(최신이 맨 위) |
 
 - `app.js`의 라우터가 `hashchange`로 뷰를 전환한다. 나가는 뷰 `view-leaving` 180ms → 들어오는 뷰 `view-entering` → 400ms Water Flow 곡선으로 자리 잡는다. (`prefers-reduced-motion`에서는 즉시 전환)
 - **하위 호환 해시**: `#ecosystem` → 제품, `#water-flow` · `#demo` → Velo Flow의 Water Flow 섹션, `#specs` · `#principles` → Velo Flow의 해당 섹션, `#top` → 홈. 딥링크로 들어오면 해당 뷰를 연 뒤 섹션 위치로 스크롤하고, 웹 폰트 교체 뒤 위치가 밀리면 `document.fonts.ready`에서 한 번 더 맞춘다.
@@ -68,4 +68,4 @@ Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, 
 
 - 소식은 홈의 하이라이트(`#home-news`, 최신 2건)와 소식 뷰(`#view-news`, 전체)에 둔다. 새 소식을 올릴 때는 두 `ol.news-list` 맨 위에 같은 내용의 `li.news-item`을 추가한다(최신이 위). 첫 항목에만 `is-latest` 클래스와 `span.news-tag` “최신”을 붙인다.
 - 각 항목은 `div.news-meta`(카테고리 아이콘 타일 `span.news-icon` → `time.news-date` → `span.news-tag`), `p.news-kicker`(제품 · 버전), `h3` 제목, 본문, `p.news-facts`(실제 수치), 관련 링크 순으로 적는다.
-- 현재(2026.12.18) 항목: **Velo Store v1.0.7**(플로팅 글래스 하단 바 · VeloMusic 스타일 헤더 · 190ms 탭 전환), VeloMusic v2.15.3, Velo Soft 홈 개편, Velo Store v1.0.6, Velo Flow v1.0.
+- 현재(2026.12.19) 항목: **Velo Maps v1.0.0**(첫 안드로이드 앱 출시 · TAGO 실시간 버스 · 삼성 나우바 길안내), VeloMusic v2.15.4(곡 매칭 정확도 개선 · 크롬캐스트 · Velo UI 키트), Velo Store v1.0.10(Velo UI 키트 전체 적용 · Velo Flow 다크모드), Velo UI v1.0(애니메이션 아이콘 32종 · 모션 컴포넌트 16종), Velo Store v1.0.7, VeloMusic v2.15.3, Velo Soft 홈 개편, Velo Store v1.0.6, Velo Flow v1.0.
