@@ -38,38 +38,116 @@
     message: '<path d="M21 12a8 8 0 0 1-11.7 7.1L4 20l1-5.1A8 8 0 1 1 21 12z"/>',
     'chevron-right': '<path d="M9 6l6 6-6 6"/>',
     list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
-    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    user: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M16 8l4 4-4 4"/><path d="M20 12H9"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    shield: '<path d="M12 3.5 19 6v5.3c0 4.2-2.7 7.4-7 9.2-4.3-1.8-7-5-7-9.2V6z"/><path d="m8.8 12.2 2.3 2.3 4.2-4.6"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>'
   };
   function ic(name, size) {
     var s = size || 16;
     return '<svg class="icon" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
   }
 
-  /* ================= 상태 저장 ================= */
+  /* ================= 상태 저장 (LK ID 사용자별 + 클라우드 동기화) ================= */
   var STORE_KEY = 'rainbow-class-v1';
+  var AUTH = { ready: false, user: null, syncing: false, syncError: '', lastSync: 0 };
   function defaultState() {
-    return { settings: { autoRead: true, voiceKo: '', voiceEn: '', rate: '1' }, customBooks: [], books: {} };
+    return { settings: { autoRead: true, voiceKo: '', voiceEn: '', rate: '1' }, customBooks: [], books: {}, updatedAt: 0 };
   }
-  function loadState() {
+  function stateKey(uid) { return STORE_KEY + ':u:' + uid; }
+  function normalizeState(p) {
+    var d = defaultState();
+    if (!p || typeof p !== 'object') return d;
+    return {
+      settings: Object.assign(d.settings, p.settings || {}),
+      customBooks: Array.isArray(p.customBooks) ? p.customBooks : [],
+      books: p.books && typeof p.books === 'object' ? p.books : {},
+      updatedAt: Number(p.updatedAt) || 0
+    };
+  }
+  function loadStateFor(uid) {
     try {
-      var raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return defaultState();
-      var p = JSON.parse(raw);
-      var d = defaultState();
-      return {
-        settings: Object.assign(d.settings, p.settings || {}),
-        customBooks: Array.isArray(p.customBooks) ? p.customBooks : [],
-        books: p.books && typeof p.books === 'object' ? p.books : {}
-      };
-    } catch (e) { return defaultState(); }
+      var raw = localStorage.getItem(stateKey(uid));
+      if (raw) return normalizeState(JSON.parse(raw));
+      /* 로그인 전 버전의 로컬 기록이 있으면 이 LK ID 로 한 번 이어받는다. */
+      var legacy = localStorage.getItem(STORE_KEY);
+      if (legacy) { var m = normalizeState(JSON.parse(legacy)); m.updatedAt = Math.max(m.updatedAt || 0, 1); return m; }
+    } catch (e) { }
+    return defaultState();
   }
-  var S = loadState();
+  var S = defaultState();
   var saveTimer = null;
+  var syncTimer = null;
+  function currentUid() { return (AUTH.user && AUTH.user.id) || ''; }
+  function writeLocal() {
+    try { var uid = currentUid(); if (uid) localStorage.setItem(stateKey(uid), JSON.stringify(S)); } catch (e) { /* 저장 공간 부족 등 무시 */ }
+  }
   function save() {
+    S.updatedAt = Date.now();
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* 저장 공간 부족 등 무시 */ }
-    }, 80);
+    saveTimer = setTimeout(function () { writeLocal(); scheduleSync(); }, 80);
+  }
+  function payloadOf(st) {
+    return { v: 1, app: 'rainbow-class', updatedAt: st.updatedAt || 0, data: { settings: st.settings, customBooks: st.customBooks, books: st.books } };
+  }
+  function applyPayload(p) {
+    if (!p || !p.data) return null;
+    return normalizeState({ settings: p.data.settings, customBooks: p.data.customBooks, books: p.data.books, updatedAt: p.updatedAt || 0 });
+  }
+  function scheduleSync(delay) {
+    if (!currentUid() || !window.LKAuth) return;
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { syncNow(); }, delay == null ? 1400 : delay);
+  }
+  function updateSyncBadge() {
+    var el = document.getElementById('sync-state');
+    if (!el) return;
+    el.textContent = AUTH.syncing ? '동기화 중…' : AUTH.syncError ? '기기에 저장됨 (클라우드 연결 대기)' : AUTH.lastSync ? 'LK ID에 저장됨' : 'LK ID 계정';
+    el.className = 'sync-note' + (AUTH.syncError ? ' is-off' : '');
+  }
+  function syncNow() {
+    if (!currentUid() || !window.LKAuth || AUTH.syncing) return Promise.resolve(false);
+    AUTH.syncing = true; AUTH.syncError = ''; updateSyncBadge();
+    return window.LKAuth.fetchState().then(function (remote) {
+      if (remote && remote.data && Number(remote.updatedAt) > Number(S.updatedAt || 0)) {
+        var st = applyPayload(remote);
+        if (st) {
+          S = st; writeLocal();
+          var ae = document.activeElement;
+          var typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '');
+          if (!typing) renderRoute();
+        }
+      }
+      return window.LKAuth.putState(payloadOf(S));
+    }).then(function (ok) {
+      AUTH.syncing = false;
+      if (!ok) throw new Error('sync-failed');
+      AUTH.lastSync = Date.now(); updateSyncBadge();
+      return true;
+    }).catch(function (e) {
+      AUTH.syncing = false; AUTH.syncError = (e && e.message) || 'sync-error'; updateSyncBadge();
+      return false;
+    });
+  }
+  function enterUser(user) {
+    AUTH.user = user;
+    S = loadStateFor(user.id);
+    if (!AUTH.ready) return;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
+    renderRoute();
+    scheduleSync(0);
+  }
+  function leaveUser() {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
+    writeLocal();
+    AUTH.user = null; AUTH.lastSync = 0; AUTH.syncError = ''; AUTH.syncing = false;
+    S = defaultState();
+    if (AUTH.ready) renderRoute();
   }
   function bsFor(bookId) {
     if (!S.books[bookId]) {
@@ -83,7 +161,7 @@
 
   /* ================= 보기(View) 임시 상태 ================= */
   var VIEW = {
-    lib: { subject: 'all', q: '' },
+    lib: { subject: 'all', q: '', curriculum: 'all' },
     confirmRemove: null,
     create: null
   };
@@ -93,30 +171,33 @@
   /* ================= 공용 렌더 ================= */
   function subjectName(id) { return RC.subjectById(id).name; }
 
-  function coverArt(kind) {
-    var svgOpen = '<svg class="book-art" viewBox="0 0 400 305" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">';
+  function coverArt(kind, high) {
+    var svgOpen = '<svg class="book-art' + (high ? ' hs' : '') + '" viewBox="0 0 400 305" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="' + (high ? '1.15' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">';
     var A = {
-      'curve-right': '<path d="M236 0 C250 92 316 126 400 128 L400 0 Z" fill="rgba(30,58,95,.09)" stroke="none"/><path d="M236 0 C250 92 316 126 400 128"/><path d="M0 236 C96 252 168 236 252 305 L0 305 Z" fill="rgba(30,58,95,.06)" stroke="none"/><path d="M0 236 C96 252 168 236 252 305"/>',
-      'curve-swoop': '<path d="M252 0 C262 112 322 210 400 262 L400 0 Z" fill="rgba(30,58,95,.08)" stroke="none"/><path d="M252 0 C262 112 322 210 400 262"/><path d="M0 252 C70 214 128 262 198 305 L0 305 Z" fill="rgba(30,58,95,.07)" stroke="none"/><path d="M0 252 C70 214 128 262 198 305"/>',
-      'voca': '<path d="M0 268 C120 250 260 282 400 262 L400 305 L0 305 Z" fill="rgba(30,58,95,.07)" stroke="none"/><path d="M0 268 C120 250 260 282 400 262"/>',
-      'curve-arc': '<path d="M226 0 C306 70 368 152 400 305 L400 0 Z" fill="rgba(30,58,95,.08)" stroke="none"/><path d="M226 0 C306 70 368 152 400 305"/><path d="M0 0 L0 84 C68 56 132 54 196 78 L196 0 Z" fill="rgba(30,58,95,.06)" stroke="none"/><path d="M0 84 C68 56 132 54 196 78"/>',
-      'curve-step': '<path d="M300 0 L304 120 L214 192 L244 305 L400 305 L400 0 Z" fill="rgba(30,58,95,.08)" stroke="none"/><path d="M300 0 L304 120 L214 192 L244 305"/><path d="M0 28 L96 28"/>',
-      'school-curve': '<path d="M0 0 C186 8 296 98 318 305 L0 305 Z" fill="rgba(30,58,95,.08)" stroke="none"/><path d="M0 0 C186 8 296 98 318 305"/><circle cx="322" cy="214" r="42" fill="rgba(255,255,255,.55)"/><circle cx="322" cy="214" r="42"/>',
-      'circle-arc': '<path d="M0 305 C118 204 208 122 302 0 L0 0 Z" fill="rgba(30,58,95,.07)" stroke="none"/><path d="M0 305 C118 204 208 122 302 0"/>',
-      'circle-grid': '<path d="M232 0 L400 0 L400 305 L176 305 Z" fill="rgba(30,58,95,.05)" stroke="none"/><path d="M232 0 L176 305 M298 0 L242 305 M364 0 L308 305 M206 102 L382 102 M190 202 L400 202"/>',
-      'circle-graph': '<path d="M0 305 L400 305 M34 0 L34 305"/> <path d="M34 262 L140 230 L236 166 L400 58" stroke-width="1.6"/><circle cx="140" cy="230" r="4.5" fill="currentColor" stroke="none"/><circle cx="236" cy="166" r="4.5" fill="currentColor" stroke="none"/><path d="M34 305 L400 305 M34 0 L34 305" stroke-width="1"/>',
-      'circle-rings': '<circle cx="340" cy="52" r="36" fill="rgba(30,58,95,.05)"/><circle cx="340" cy="52" r="36"/><circle cx="340" cy="52" r="70"/><circle cx="340" cy="52" r="104"/>',
-      'school-circle': '<circle cx="318" cy="150" r="128" fill="rgba(30,58,95,.05)"/><circle cx="318" cy="150" r="128"/><path d="M0 0 C150 20 244 108 262 305" stroke-width="1.5"/>'
+      'curve-right': '<path d="M236 0 C250 92 316 126 400 128 L400 0 Z" fill="currentColor" fill-opacity=".16" stroke="none"/><path d="M236 0 C250 92 316 126 400 128"/><path d="M0 236 C96 252 168 236 252 305 L0 305 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 236 C96 252 168 236 252 305"/>',
+      'curve-swoop': '<path d="M252 0 C262 112 322 210 400 262 L400 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M252 0 C262 112 322 210 400 262"/><path d="M0 252 C70 214 128 262 198 305 L0 305 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 252 C70 214 128 262 198 305"/>',
+      'voca': '<path d="M0 268 C120 250 260 282 400 262 L400 305 L0 305 Z" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M0 268 C120 250 260 282 400 262"/>',
+      'curve-arc': '<path d="M226 0 C306 70 368 152 400 305 L400 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M226 0 C306 70 368 152 400 305"/><path d="M0 0 L0 84 C68 56 132 54 196 78 L196 0 Z" fill="currentColor" fill-opacity=".10" stroke="none"/><path d="M0 84 C68 56 132 54 196 78"/>',
+      'curve-step': '<path d="M300 0 L304 120 L214 192 L244 305 L400 305 L400 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M300 0 L304 120 L214 192 L244 305"/><path d="M0 28 L96 28"/>',
+      'school-curve': '<path d="M0 0 C186 8 296 98 318 305 L0 305 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M0 0 C186 8 296 98 318 305"/><circle cx="322" cy="214" r="42" fill="#FFFFFF" fill-opacity=".12"/><circle cx="322" cy="214" r="42"/>',
+      'circle-arc': '<path d="M0 305 C118 204 208 122 302 0 L0 0 Z" fill="currentColor" fill-opacity=".14" stroke="none"/><path d="M0 305 C118 204 208 122 302 0"/>',
+      'circle-grid': '<path d="M232 0 L400 0 L400 305 L176 305 Z" fill="currentColor" fill-opacity=".12" stroke="none"/><path d="M232 0 L176 305 M298 0 L242 305 M364 0 L308 305 M206 102 L382 102 M190 202 L400 202"/>',
+      'circle-graph': '<path d="M0 305 L400 305 M34 0 L34 305"/> <path d="M34 262 L140 230 L236 166 L400 58" stroke-width="1.8"/><circle cx="140" cy="230" r="4.8" fill="currentColor" stroke="none"/><circle cx="236" cy="166" r="4.8" fill="currentColor" stroke="none"/><path d="M34 305 L400 305 M34 0 L34 305" stroke-width="1"/>',
+      'circle-rings': '<circle cx="340" cy="52" r="36" fill="currentColor" fill-opacity=".14"/><circle cx="340" cy="52" r="36"/><circle cx="340" cy="52" r="70"/><circle cx="340" cy="52" r="104"/>',
+      'school-circle': '<circle cx="318" cy="150" r="128" fill="currentColor" fill-opacity=".12"/><circle cx="318" cy="150" r="128"/><path d="M0 0 C150 20 244 108 262 305" stroke-width="1.6"/>'
     };
-    return svgOpen + (A[kind] || A['curve-right']) + '</svg>';
+    return svgOpen + (A[kind] || A['curve-right']) + (high ? HS_ART : '') + '</svg>';
   }
 
-  function toneFor(book) {
-    var map = {
-      'curve-right': 'tone-paper', 'curve-swoop': 'tone-cream', 'voca': 'tone-mist', 'curve-arc': 'tone-paper', 'curve-step': 'tone-mist', 'school-curve': 'tone-cream',
-      'circle-arc': 'tone-paper', 'circle-grid': 'tone-mist', 'circle-graph': 'tone-cream', 'circle-rings': 'tone-paper', 'school-circle': 'tone-mist'
-    };
-    return map[book.cover] || 'tone-paper';
+  /* 고등학교 · 2022 개정 교재 전용 — 세밀한 그리드·코너 프레임 라인 아트 */
+  var HS_ART = '<g class="hs-grid"><path d="M40 0V305M80 0V305M120 0V305M160 0V305M200 0V305M240 0V305M280 0V305M320 0V305M360 0V305"/><path d="M0 38H400M0 76H400M0 114H400M0 152H400M0 190H400M0 228H400M0 266H400"/></g>' +
+    '<path class="hs-frame" d="M12 28V12H28M372 12H388V28M388 277V293H372M28 293H12V277"/>' +
+    '<path class="hs-tick" d="M12 152H20M380 152H388M200 12V20M200 285V293"/>';
+
+  function coverClass(book) {
+    var subj = RC.subjectById(book.subject).id;
+    var cv = book.cover || 'curve-right';
+    return 'subj-' + subj + ' cv-' + cv + (RC.bookCurriculum(book) === 'hs' ? ' cur-hs' : '');
   }
   function coverIcon(book) {
     var map = { 'curve-right': 'edit', 'curve-swoop': 'book-open', 'voca': 'book-open', 'curve-arc': 'edit', 'curve-step': 'clipboard', 'school-curve': 'building', 'circle-arc': 'book-open', 'circle-grid': 'layers', 'circle-graph': 'target', 'circle-rings': 'chart', 'school-circle': 'building' };
@@ -126,7 +207,7 @@
     var kind = book.badgeKind || 'pill';
     var text = book.badge || '';
     if (kind === 'circle') {
-      var parts = String(text).split(' ').filter(Boolean);
+      var parts = String(text).split(/\s*·\s*|\s+/).filter(Boolean);
       if (parts.length === 1 && parts[0].length > 5) { /* 한 덩어리 */ }
       return '<span class="cover-badge badge-circle">' + parts.map(function (p) { return '<span>' + esc(p) + '</span>'; }).join('') + '</span>';
     }
@@ -135,10 +216,11 @@
   function coverInner(book) {
     var isVoca = book.cover === 'voca';
     if (isVoca) {
-      return '<span class="book-cover ' + toneFor(book) + '">' + coverArt(book.cover) +
+      return '<span class="book-cover ' + coverClass(book) + '">' + coverArt(book.cover, RC.bookCurriculum(book) === 'hs') +
         '<span class="cover-badge badge-' + esc(book.badgeKind || 'pill') + '">' + esc(book.badge || '') + '</span>' +
         '<span class="cover-icon">' + ic(coverIcon(book), 17) + '</span>' +
         '<span class="cover-voca"><span class="voca-my">My</span><span class="voca-big"><i>VO</i><span class="voca-slash">/</span><i>CA</i></span></span>' +
+        (RC.bookCurriculum(book) === 'hs' ? '<span class="cover-cur">2022 개정</span>' : '') +
         '<span class="cover-mark right">rainbow class</span></span>';
     }
     var titleHTML;
@@ -147,11 +229,12 @@
     } else {
       titleHTML = '<span class="line">' + esc(book.title) + '</span>';
     }
-    return '<span class="book-cover ' + toneFor(book) + '">' + coverArt(book.cover) +
+    return '<span class="book-cover ' + coverClass(book) + '">' + coverArt(book.cover, RC.bookCurriculum(book) === 'hs') +
       badgeHTML(book) +
       '<span class="cover-icon">' + ic(coverIcon(book), 17) + '</span>' +
       '<span class="cover-title">' + titleHTML + '</span>' +
       (book.subtitle ? '<span class="cover-sub">' + esc(book.subtitle) + '</span>' : '') +
+      (RC.bookCurriculum(book) === 'hs' ? '<span class="cover-cur">2022 개정</span>' : '') +
       '<span class="cover-mark' + (book.subject === 'english' && book.cover !== 'curve-step' ? ' right' : '') + '">rainbow class</span>' +
       '</span>';
   }
@@ -162,7 +245,7 @@
     var meta = book.mode === 'exam'
       ? '<span class="mode-exam">시험대비 모드</span>'
       : '<span>5단계 정규진도</span>';
-    var html = '<div class="book-item' + (book.custom ? ' book-custom' : '') + '" data-book-item="' + esc(book.id) + '">';
+    var html = '<div class="book-item' + (book.custom ? ' book-custom' : '') + '" data-book-item="' + esc(book.id) + '" data-subject="' + esc(RC.subjectById(book.subject).id) + '">';
     html += '<button class="book-card" type="button" data-act="open-book" data-book="' + esc(book.id) + '" aria-label="' + esc(book.title) + ' 교재 열기">' + coverInner(book) + '</button>';
     html += '<div class="book-meta"><b>' + esc(subjectName(book.subject)) + '</b><span class="dot">·</span><span>' + units.length + '단원</span><span class="dot">·</span>' + meta + '</div>';
     if (book.custom) {
@@ -179,19 +262,24 @@
   /* ================= 해시 라우팅 ================= */
   function parseRoute() {
     var h = (location.hash || '#/').replace(/^#/, '');
-    if (!h || h === '/') return { name: 'library' };
+    if (!h || h === '/' || h === '') return { name: 'landing' };
     var p = h.split('/').filter(Boolean);
+    if (p[0] === 'class') return { name: 'library' };
     if (p[0] === 'create') return { name: 'create' };
     if (p[0] === 'course') return { name: 'course', bookId: decodeURIComponent(p[1] || ''), unitIdx: p[2] != null ? parseInt(p[2], 10) || 0 : null, stage: p[3] != null ? parseInt(p[3], 10) || 1 : null };
     if (p[0] === 'exam') return { name: 'exam', bookId: decodeURIComponent(p[1] || ''), tab: p[2] || 'range' };
-    return { name: 'library' };
+    return { name: 'landing' };
   }
   function go(hash) { location.hash = hash; }
   function renderRoute() {
+    if (!AUTH.ready) return;
     var r = parseRoute();
     stopTimerIfLeaving(r);
+    /* 소개(#/)만 누구나 볼 수 있고, 클래스·교재 만들기·학습실·시험대비는 LK ID 로그인 필수 */
+    if (r.name !== 'landing' && !AUTH.user) { renderGate(r); return; }
     window.scrollTo(0, 0);
-    if (r.name === 'library') renderLibrary();
+    if (r.name === 'landing') renderLanding();
+    else if (r.name === 'library') renderLibrary();
     else if (r.name === 'create') renderCreate();
     else if (r.name === 'course') {
       var book = RC.getTextbook(r.bookId, S.customBooks);
@@ -210,46 +298,179 @@
     if (timerInterval) { /* 타이머는 상태에 저장되므로 유지 */ }
   }
 
-  /* ================= 상단 바 ================= */
+  /* ================= 상단 바 (소개 · 클래스 · LK ID) ================= */
   function renderTopbar(ctx) {
+    ctx = ctx || {};
     var el = document.getElementById('topbar');
+    var route = parseRoute();
+    var user = AUTH.user;
     var html = '<div class="topbar-inner">';
-    if (ctx && ctx.back) {
-      html += '<button class="topbar-back" type="button" data-act="nav" data-href="#/">' + ic('arrow-left', 16) + '교재 목록</button>';
+    if (ctx.back) {
+      html += '<button class="topbar-back" type="button" data-act="nav" data-href="#/class">' + ic('arrow-left', 16) + '교재 목록</button>';
       html += '<a class="brand" href="#/" aria-label="Rainbow Class 홈"><span class="brand-mark">' + ic('book-open', 17) + '</span><span class="brand-name">Rainbow Class</span></a>';
       if (ctx.bookTitle) html += '<div class="topbar-ctx"><span class="ctx-sep">/</span><span class="ctx-book">' + esc(ctx.bookTitle || '') + '</span>' + (ctx.unit ? '<span class="ctx-sep">·</span><span class="ctx-unit">' + esc(ctx.unit) + '</span>' : '') + '</div>';
     } else {
       html += '<a class="brand" href="#/" aria-label="Rainbow Class 홈"><span class="brand-mark">' + ic('book-open', 17) + '</span><span class="brand-name">Rainbow Class</span><span class="brand-sub">Study</span></a>';
+      html += '<nav class="topnav" aria-label="주요 메뉴">' +
+        '<a class="topnav-link' + (route.name === 'landing' ? ' active' : '') + '" href="#/">소개</a>' +
+        '<a class="topnav-link' + (route.name !== 'landing' ? ' active' : '') + '" href="#/class">클래스</a></nav>';
     }
     html += '<div class="topbar-actions">';
-    if (ctx && ctx.action) html += ctx.action;
-    else if (!(ctx && ctx.hideCreate)) html += '<a class="btn btn-soft btn-sm" href="#/create">' + ic('plus', 14) + '교재 만들기</a>';
+    if (ctx.action) html += ctx.action;
+    else if (!ctx.hideCreate && route.name !== 'landing' && route.name !== 'create' && route.name !== 'gate') html += '<a class="btn btn-soft btn-sm top-create" href="#/create">' + ic('plus', 14) + '교재 만들기</a>';
+    if (user) {
+      html += '<span class="user-chip" title="' + esc(user.email) + '"><span class="user-avatar">' + esc((user.name || user.email || '?').charAt(0).toUpperCase()) + '</span><span class="user-meta"><b>' + esc(user.name || user.email) + '</b><small>' + esc(user.email) + '</small></span></span>';
+      html += '<button class="btn btn-ghost btn-sm auth-btn" type="button" data-act="auth-logout">' + ic('logout', 14) + '로그아웃</button>';
+    } else {
+      html += '<a class="btn btn-soft btn-sm auth-btn" href="#/class">' + ic('user', 14) + 'LK ID 로그인</a>';
+    }
     html += '</div></div>';
     el.innerHTML = html;
-    document.title = ctx && ctx.title ? ctx.title : 'Rainbow Class — 5단계 학습 교재';
+    document.title = ctx.title ? ctx.title : 'Rainbow Class — 5단계 학습 교재';
   }
 
   function renderNotFound() {
     renderTopbar({ title: '찾을 수 없음' });
-    document.getElementById('app').innerHTML = '<div class="lib-empty" style="margin-top:40px">교재를 찾을 수 없어요. <button class="btn btn-sm" data-act="nav" data-href="#/" style="margin-left:8px">교재 목록으로</button></div>';
+    document.getElementById('app').innerHTML = '<div class="lib-empty" style="margin-top:40px">교재를 찾을 수 없어요. <button class="btn btn-sm" data-act="nav" data-href="#/class" style="margin-left:8px">교재 목록으로</button></div>';
   }
 
-  /* ================= 라이브러리 ================= */
+  /* ================= LK ID 로그인 게이트 (인라인 · 팝업 없음) ================= */
+  var GATE = { email: '', sent: false, busy: false, msg: '', kind: '' };
+  function gateTarget(r) {
+    if (r.name === 'create') return '교재 만들기';
+    if (r.name === 'course' || r.name === 'exam') return '학습실';
+    return '클래스';
+  }
+  function renderGate(r) {
+    CUR = null;
+    renderTopbar({ title: 'LK ID 로그인 — Rainbow Class', hideCreate: true });
+    var em = GATE.email || '';
+    try { if (!em) em = sessionStorage.getItem('rainbowclass.last_email') || ''; } catch (e) { }
+    var target = gateTarget(r);
+    var msgHTML = GATE.msg ? '<div id="gate-msg" class="gate-msg ' + (GATE.kind || '') + '" role="status">' + esc(GATE.msg) + '</div>' : '<div id="gate-msg" class="gate-msg"></div>';
+    var html = '<section class="gate-wrap"><div class="gate-card">' +
+      '<div class="gate-mark">' + ic('lock', 22) + '</div>' +
+      '<p class="eyebrow">LK ID · Rainbow Class</p>' +
+      '<h1>LK ID로 로그인하고 시작하세요</h1>' +
+      '<p class="gate-lead"><b>' + esc(target) + '</b>는 LK ID 로그인 후 이용할 수 있어요. 학습 진도와 내가 만든 교재는 LK ID 계정에 안전하게 저장됩니다.</p>' +
+      '<form class="gate-form" id="gate-form" novalidate>' +
+      '<div class="field"><label for="gate-email">이메일</label><input id="gate-email" type="email" inputmode="email" autocomplete="email" value="' + esc(em) + '" placeholder="name@example.com"></div>' +
+      (GATE.sent ? '<div class="field"><label for="gate-code">인증 코드 <small>메일로 받은 6자리 숫자</small></label><input id="gate-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000"></div>' : '') +
+      '<button class="btn btn-primary btn-block gate-submit" type="submit" id="gate-submit">' + ic(GATE.sent ? 'check' : 'mail', 16) + (GATE.busy ? '처리 중…' : (GATE.sent ? '인증 확인' : '인증 코드 받기')) + '</button>' +
+      (GATE.sent ? '<button class="btn btn-ghost btn-block btn-sm" type="button" data-act="gate-resend">이메일을 바꾸거나 코드 다시 받기</button>' : '') +
+      '</form>' +
+      msgHTML +
+      '<div class="gate-or"><span>또는</span></div>' +
+      '<button class="btn btn-line btn-block" type="button" data-act="gate-google"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M21 12h-9"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>Google 계정으로 계속하기</button>' +
+      '<p class="gate-note">처음이라면 이메일만 입력해도 LK ID가 만들어지고 6자리 인증 코드가 메일로 발송됩니다.</p>' +
+      '<a class="gate-back" href="#/">' + ic('arrow-left', 14) + '소개 페이지로 돌아가기</a>' +
+      '</div></section>';
+    document.getElementById('app').innerHTML = html;
+    var form = document.getElementById('gate-form');
+    if (form) form.addEventListener('submit', function (e) { e.preventDefault(); gateSubmit(); });
+    window.scrollTo(0, 0);
+  }
+  function gateErr(e) {
+    GATE.busy = false; GATE.kind = 'is-bad';
+    GATE.msg = (e && e.message) ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+    renderGate(parseRoute());
+  }
+  function gateSubmit() {
+    if (GATE.busy) return;
+    var emEl = document.getElementById('gate-email');
+    var coEl = document.getElementById('gate-code');
+    var em = (emEl ? emEl.value : GATE.email || '').trim();
+    GATE.email = em;
+    if (!GATE.sent) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { GATE.kind = 'is-bad'; GATE.msg = '이메일 주소를 정확히 입력해 주세요.'; renderGate(parseRoute()); return; }
+      GATE.busy = true; GATE.msg = ''; GATE.kind = ''; renderGate(parseRoute());
+      window.LKAuth.sendCode(em).then(function () {
+        GATE.busy = false; GATE.sent = true; GATE.kind = 'is-ok';
+        GATE.msg = '인증 코드를 보냈어요. 메일함에서 6자리 숫자를 확인해 입력해 주세요.';
+        renderGate(parseRoute());
+        var c = document.getElementById('gate-code'); if (c) c.focus();
+      }).catch(gateErr);
+      return;
+    }
+    if (!window.LKAuth) { gateErr(new Error('LK ID 모듈을 불러오지 못했습니다.')); return; }
+    var code = coEl ? coEl.value : '';
+    GATE.busy = true; GATE.msg = ''; GATE.kind = ''; renderGate(parseRoute());
+    window.LKAuth.verifyCode(em, code).then(function () {
+      GATE.busy = false; GATE.sent = false; GATE.msg = ''; GATE.kind = '';
+      /* lkauth:change 이벤트가 사용자 상태를 불러와 현재 라우트를 다시 그린다. */
+    }).catch(gateErr);
+  }
+
+  /* ================= 소개 페이지 (#/) ================= */
+  function showcaseCard(book, caption) {
+    if (!book) return '';
+    return '<div class="showcase-item"><div class="showcase-card">' + coverInner(book) + '</div>' +
+      (caption === false ? '' : '<span class="showcase-cap">' + esc(book.title) + '</span>') + '</div>';
+  }
+  function renderLanding() {
+    CUR = null;
+    renderTopbar({ title: 'Rainbow Class — 5단계 학습 교재', hideCreate: true });
+    var byId = function (id) { return RC.getTextbook(id, []); };
+    var en = RC.TEXTBOOKS.filter(function (b) { return b.subject === 'english' && RC.bookCurriculum(b) === 'ms'; });
+    var enHs = RC.TEXTBOOKS.filter(function (b) { return b.subject === 'english' && RC.bookCurriculum(b) === 'hs'; });
+    var sampleHs = ['hs-en-my-grammar', 'hs-math-concept-100', 'hs-history-concept-100', 'hs-social-concept-100', 'hs-science-concept-100'].map(byId);
+    var heroCovers = ['en-my-school', 'math-complete-100', 'hs-science-concept-100'].map(byId);
+    var subjRows = RC.SUBJECTS.filter(function (s) { return s.id !== 'english'; }).map(function (s) {
+      var books = RC.TEXTBOOKS.filter(function (b) { return b.subject === s.id && RC.bookCurriculum(b) === 'ms'; });
+      return '<div class="show-subject" data-subject="' + s.id + '"><div class="show-subject-head"><b>' + esc(s.name) + '</b><span>' + esc(s.en) + ' · ' + books.length + '종</span></div><div class="show-row">' + books.map(function (b) { return showcaseCard(b); }).join('') + '</div></div>';
+    }).join('');
+    var html = '<div class="landing">' +
+      '<section class="landing-hero">' +
+        '<div class="landing-hero-copy"><p class="eyebrow">Rainbow Class · 5단계 학습 교재</p>' +
+        '<h1>교재를 고르고,<br><em>5단계</em>로 익히는 공부</h1>' +
+        '<p class="landing-lead">영어·수학·역사·사회·과학 자체 교재를 진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제 순서로 꾸준히 익혀요. 중학교 교재 26권에 고등학교 2022 개정 교재 26권을 더해 총 52권이 준비되어 있어요.</p>' +
+        '<div class="landing-cta"><a class="btn btn-primary btn-lg" href="#/class">클래스 시작하기' + ic('arrow-right', 16) + '</a><a class="btn btn-line btn-lg" href="#/create">' + ic('plus', 16) + '교재 만들기</a></div>' +
+        '<p class="landing-note">' + ic('lock', 13) + '클래스·학습실은 LK ID 로그인 후 이용할 수 있어요. 소개 페이지는 누구나 볼 수 있습니다.</p></div>' +
+        '<div class="landing-hero-art" aria-hidden="true">' + heroCovers.map(function (b, i) { return '<div class="hero-cover hero-cover-' + (i + 1) + '">' + coverInner(b) + '</div>'; }).join('') + '</div>' +
+      '</section>' +
+      '<section class="landing-stats"><div><b>52</b><span>기본 교재<br>중학교 26 · 고등 26</span></div><div><b>5</b><span>개 과목<br>영어·수학·역사·사회·과학</span></div><div><b>5</b><span>단계 정규진도<br>진도부터 숙제까지</span></div><div><b>2022</b><span>개정 교육과정<br>고등 교재 반영</span></div></section>' +
+      '<section class="landing-sec" id="series"><div class="sec-head"><p class="eyebrow">Textbook Series</p><h2>과목별 자체 교재 시리즈</h2><p>같은 과목은 고유 컬러로, 교재 종류마다 그라데이션 농도와 면적을 달리해 한눈에 구분됩니다. 중학교 과정은 부드러운 곡선과 틴트, 고등학교 2022 개정 과정은 더 깊고 구조적인 그리드·프레임 표지예요.</p></div>' +
+        '<div class="show-block" data-subject="english"><div class="show-subject-head"><b>영어</b><span>English · 6종</span></div><div class="show-row show-row-6">' + en.map(function (b) { return showcaseCard(b); }).join('') + '</div></div>' +
+        subjRows +
+        '<div class="show-block hs-show"><div class="show-subject-head"><b>고등학교 · 2022 개정</b><span>공통영어1·2 · 공통수학2·대수 · 한국사1·2 · 통합사회1·2 · 통합과학1·2</span></div><div class="show-row">' + sampleHs.map(function (b) { return showcaseCard(b); }).join('') + '</div></div>' +
+      '</section>' +
+      '<section class="landing-sec" id="modes"><div class="sec-head"><p class="eyebrow">Study Modes</p><h2>5단계 정규진도형 vs 시험대비형</h2><p>교재 성격에 따라 매일 쌓는 5단계 정규진도와, 학교 시험 범위를 묶어 실전처럼 푸는 시험대비형으로 나뉩니다.</p></div>' +
+        '<div class="mode-grid">' +
+          '<article class="mode-card"><span class="mode-tag">5단계 정규진도형</span><h3>진도 → 문제 풀이 → 더 풀기 → 복습 → 숙제</h3><ol class="mode-steps"><li><b>01 진도</b><span>핵심 강의 카드와 교재 본문·개념 확인 빈칸</span></li><li><b>02 문제 풀이</b><span>실시간 타이머와 교재 문제 10개, 다 풀었어요 일괄 채점</span></li><li><b>03 더 풀기</b><span>취약한 부분 자동 집계 후 다시 출제 8문제</span></li><li><b>04 저번 진도 복습</b><span>저번 진도 5 + 취약 7 + 고난도 3 = 15문제</span></li><li><b>05 숙제</b><span>D-day 디데이와 진도 10 + 취약 15 + 고난도 3 + 서술형 2 = 30문제</span></li></ol></article>' +
+          '<article class="mode-card mode-exam-card"><span class="mode-tag">My School · 시험대비형</span><h3>시험 범위 → 실전 모의평가 → 서술형·오답 분석</h3><ol class="mode-steps"><li><b>01 시험 범위</b><span>학교 시험 범위 단원을 골라 묶기</span></li><li><b>02 실전 모의평가</b><span>40분 타이머 · 20문항 (객관식·빈칸 12 + 단답 2 + 고난도 4 + 서술형 2)</span></li><li><b>03 서술형·오답 분석</b><span>취약 개념 막대, 내 답안 vs 모범 답안·키워드 충족 확인</span></li><li><b>시험대비 교재</b><span>영어 My School, 수학·역사·사회·과학 My school 5종</span></li></ol></article>' +
+        '</div></section>' +
+      '<section class="landing-sec" id="features"><div class="sec-head"><p class="eyebrow">Features</p><h2>공부를 끝까지 해내게 돕는 기능</h2></div>' +
+        '<div class="feat-grid">' +
+          '<article class="feat-card"><span class="feat-ico">' + ic('clipboard', 20) + '</span><h3>수동 실시간 채점 · 힌트 우선</h3><p>풀 때는 정오답을 보여 주지 않고 [다 풀었어요]를 누르면 한 번에 채점합니다. 틀린 문제와 모르겠어요는 힌트를 먼저 보여 주고 다시 풀게 한 뒤, 원하면 정답·해설을 확인해요.</p></article>' +
+          '<article class="feat-card"><span class="feat-ico">' + ic('ai', 20) + '</span><h3>AI 학습 도우미 · 음성(TTS)</h3><p>Ask 입력으로 개념·문제 번호·본문을 묻고, 채점 요약과 응답을 브라우저 음성으로 자동 낭독합니다. 한국어·영어 음성과 속도를 고를 수 있어요.</p></article>' +
+          '<article class="feat-card"><span class="feat-ico">' + ic('layers', 20) + '</span><h3>나만의 교재 · LK ID 동기화</h3><p>과목·교육과정·교재 유형·단원 제목·핵심 개념을 적으면 개념 본문과 문제가 담긴 교재가 만들어지고, 학습 진도와 함께 LK ID 계정에 저장됩니다.</p></article>' +
+        '</div></section>' +
+      '<section class="landing-end"><div><p class="eyebrow">Start Now</p><h2>오늘의 공부를 시작해 볼까요?</h2><p>LK ID로 로그인하면 나의 진도와 내가 만든 교재가 어느 기기에서든 이어집니다.</p></div><div class="landing-cta"><a class="btn btn-primary btn-lg" href="#/class">클래스 시작하기' + ic('arrow-right', 16) + '</a><a class="btn btn-line btn-lg" href="#/create">' + ic('plus', 16) + '교재 만들기</a></div></section>' +
+      '<footer class="landing-foot"><span>Rainbow Class</span><span>5단계 학습 교재 · LK ID</span></footer>' +
+      '</div>';
+    document.getElementById('app').innerHTML = html;
+    window.scrollTo(0, 0);
+  }
+
+  /* ================= 클래스 · 교재 라이브러리 (#/class) ================= */
   function allBooks() { return S.customBooks.concat(RC.TEXTBOOKS); }
   function renderLibrary() {
     CUR = null;
     var total = RC.TEXTBOOKS.length;
-    renderTopbar({ title: 'Rainbow Class — 5단계 학습 교재' });
+    renderTopbar({ title: '클래스 — Rainbow Class' });
     var subjects = RC.SUBJECTS;
-    var html = '<section class="hero">' +
-      '<div><p class="eyebrow">Rainbow Class · Study Library</p>' +
+    var user = AUTH.user || {};
+    var html = '<section class="hero class-hero">' +
+      '<div><p class="eyebrow">Rainbow Class · Class Library</p>' +
       '<h1>교재를 고르고,<br><em>5단계</em>로 익히는 공부</h1>' +
-      '<p class="hero-lead">영어·수학·역사·사회·과학 교재를 진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제 순서로 꾸준히 익혀요. 필요하면 과목과 단원을 골라 나만의 교재도 직접 만듭니다.</p></div>' +
+      '<p class="hero-lead">영어·수학·역사·사회·과학 교재를 진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제 순서로 꾸준히 익혀요. 중학교 26권과 고등학교 2022 개정 26권을 고르고, 나만의 교재도 직접 만듭니다.</p></div>' +
       '<div class="hero-side">' +
-      '<div class="hero-fact"><b>' + total + '</b><span>기본 교재<br>5개 과목 시리즈</span></div>' +
+      '<div class="hero-fact"><b>' + total + '</b><span>기본 교재<br>중학교 26 · 고등 26</span></div>' +
       '<div class="hero-fact"><b>5</b><span>단계 정규진도<br>진도부터 숙제까지</span></div>' +
       '<div class="hero-fact"><b>' + S.customBooks.length + '</b><span>내가 만든<br>자체 교재</span></div>' +
-      '</div></section>';
+      '</div></section>' +
+      '<div class="class-bar"><span class="class-who">' + ic('user', 14) + '<b>' + esc(user.name || 'LK ID') + '</b><span>' + esc(user.email || '') + '</span></span>' +
+      '<span class="sync-note" id="sync-state">' + (AUTH.syncing ? '동기화 중…' : AUTH.syncError ? '기기에 저장됨 (클라우드 연결 대기)' : AUTH.lastSync ? 'LK ID에 저장됨' : 'LK ID 계정') + '</span></div>';
 
     html += '<div class="lib-toolbar">' +
       '<div class="subject-tabs" role="tablist" aria-label="과목 선택">' +
@@ -258,6 +479,10 @@
       '</div>' +
       '<div class="lib-search">' + ic('search', 16) + '<input id="lib-search" type="search" placeholder="교재 · 단원 검색" aria-label="교재 검색" data-input="lib-search" value="' + esc(VIEW.lib.q) + '"></div>' +
       '<a class="btn btn-primary" href="#/create">' + ic('plus', 15) + '교재 만들기</a>' +
+      '</div>' +
+      '<div class="cur-tabs" role="tablist" aria-label="교육과정 선택">' +
+      '<span class="cur-label">교육과정</span>' +
+      RC.CURRICULA.map(function (c) { return '<button class="cur-tab' + (VIEW.lib.curriculum === c.id ? ' active' : '') + '" type="button" data-act="curriculum" data-curriculum="' + c.id + '">' + esc(c.name) + '</button>'; }).join('') +
       '</div>';
 
     html += '<div id="library-list"></div>';
@@ -270,8 +495,11 @@
     var el = document.getElementById('library-list');
     if (!el) return;
     var q = VIEW.lib.q.trim().toLowerCase();
+    var cur = VIEW.lib.curriculum || 'all';
+    function curOk(b) { return cur === 'all' || RC.bookCurriculum(b) === cur; }
     var html = '';
     var my = S.customBooks.filter(function (b) {
+      if (!curOk(b)) return false;
       if (VIEW.lib.subject !== 'all' && b.subject !== VIEW.lib.subject) return false;
       if (!q) return true;
       return (b.title + ' ' + subjectName(b.subject) + ' ' + (b.desc || '')).toLowerCase().indexOf(q) !== -1;
@@ -285,65 +513,75 @@
     groups.forEach(function (sub) {
       var books = RC.TEXTBOOKS.filter(function (b) {
         if (b.subject !== sub.id) return false;
+        if (!curOk(b)) return false;
         if (!q) return true;
         var unitTitles = RC.bookUnits(b).map(function (u) { return u.title + ' ' + u.overview; }).join(' ');
         return (b.title + ' ' + b.badge + ' ' + (b.subtitle || '') + ' ' + (b.desc || '') + ' ' + unitTitles).toLowerCase().indexOf(q) !== -1;
       });
-      if (!books.length && q) return;
-      html += '<section class="lib-section"><div class="lib-section-head"><h2>' + esc(sub.name) + ' 교재</h2><span class="en">' + esc(sub.en) + '</span><span class="count">' + books.length + '권 · ' + esc(sub.tagline) + '</span></div>';
+      if (!books.length && (q || cur !== 'all')) return;
+      html += '<section class="lib-section" data-subject="' + esc(sub.id) + '"><div class="lib-section-head"><h2>' + esc(sub.name) + ' 교재</h2><span class="en">' + esc(sub.en) + '</span><span class="count">' + books.length + '권 · ' + esc(sub.tagline) + '</span></div>';
       html += books.length ? '<div class="book-grid">' + books.map(bookItemHTML).join('') + '</div>' : '<div class="lib-empty">이 과목에는 기본 교재가 없어요.</div>';
       html += '</section>';
     });
     if (q && !html) html = '<div class="lib-empty" style="margin-top:20px">“' + esc(VIEW.lib.q) + '” 검색 결과가 없어요. 다른 단어로 찾아보거나 교재를 직접 만들어 보세요.</div>';
-    if (!q && VIEW.lib.subject === 'all' && !S.customBooks.length) { /* nothing */ }
     el.innerHTML = html;
   }
 
   /* ================= 교재 만들기 ================= */
   function defaultCreate() {
-    return { subjectId: 'english', cardType: 'grammar', title: 'My Grammar', grade: '중3', term: '2학기', unit: '', keywords: '', memo: '', badge: '' };
+    return { curriculum: 'ms', subjectId: 'english', cardType: 'grammar', title: 'My Grammar', grade: '중3', term: '2학기', unit: '', keywords: '', memo: '', badge: '' };
   }
   function cardTypes(subjectId) { return RC.CARD_TYPES[subjectId] || []; }
   function findCardType(subjectId, id) { var t = cardTypes(subjectId).filter(function (c) { return c.id === id; })[0]; return t || cardTypes(subjectId)[0]; }
+  function defaultGrade(c) { return c.curriculum === 'hs' ? '고1' : (c.subjectId === 'math' ? '고1' : '중3'); }
 
   function renderCreate() {
     CUR = null;
     if (!VIEW.create) VIEW.create = defaultCreate();
     var c = VIEW.create;
+    if (!c.curriculum) c.curriculum = 'ms';
     var types = cardTypes(c.subjectId);
     var type = findCardType(c.subjectId, c.cardType);
-    renderTopbar({ back: true, title: '교재 만들기 — Rainbow Class', action: '<a class="btn btn-sm" href="#/">교재 목록</a>' });
+    renderTopbar({ back: true, title: '교재 만들기 — Rainbow Class', action: '<a class="btn btn-sm" href="#/class">교재 목록</a>' });
     var previewBook = {
       id: 'preview', custom: true, subject: c.subjectId, title: c.title || type.title,
       badge: computeBadge(c), badgeKind: type.badgeKind || 'pill', cover: type.cover,
-      subtitle: type.subtitle || '', mode: type.mode || 'regular',
+      subtitle: type.subtitle || '', mode: type.mode || 'regular', curriculum: c.curriculum,
       units: [c.unit || 'unit']
     };
-    var html = '<div class="create-wrap">' +
-      '<div class="create-head"><div><p class="eyebrow">New Textbook</p><h1>교재 만들기</h1><p>과목과 단원을 고르고 핵심 개념을 적으면 개념 본문과 문제가 담긴 나만의 교재가 만들어져요.</p></div></div>' +
+    var gradeOptions = c.curriculum === 'hs' ? ['고1', '고2', '고3'] : ['중1', '중2', '중3', '고1', '고2'];
+    var html = '<div class="create-wrap" data-subject="' + esc(c.subjectId) + '" data-curriculum="' + esc(c.curriculum) + '">' +
+      '<div class="create-head"><div><p class="eyebrow">New Textbook</p><h1>교재 만들기</h1><p>교육과정·과목·단원을 고르고 핵심 개념을 적으면 개념 본문과 문제가 담긴 나만의 교재가 만들어져요.</p></div></div>' +
       '<div class="create-grid"><form class="form-card" data-form="create" novalidate>' +
-      '<div class="field"><span class="field-label">과목</span><div class="pick-grid">' +
-      RC.SUBJECTS.map(function (s) { return '<button type="button" class="pick' + (c.subjectId === s.id ? ' active' : '') + '" data-act="create-subject" data-subject="' + s.id + '">' + esc(s.name) + '</button>'; }).join('') +
+      '<div class="field"><span class="field-label">교육과정</span><div class="pick-grid">' +
+      '<button type="button" class="pick' + (c.curriculum === 'ms' ? ' active' : '') + '" data-act="create-curriculum" data-curriculum="ms">중학교</button>' +
+      '<button type="button" class="pick' + (c.curriculum === 'hs' ? ' active' : '') + '" data-act="create-curriculum" data-curriculum="hs">고등학교 · 2022 개정</button>' +
+      '</div></div>' +
+      '<div class="field"><span class="field-label">과목 <small>' + (c.curriculum === 'hs' ? '2022 개정 고등학교 과목' : '중학교 공통 과목') + '</small></span><div class="pick-grid">' +
+      RC.SUBJECTS.map(function (s) {
+        var label = c.curriculum === 'hs' ? (esc(s.name) + ' <small>' + esc(RC.HS_SUBJECTS[s.id] || '') + '</small>') : esc(s.name);
+        return '<button type="button" class="pick' + (c.subjectId === s.id ? ' active' : '') + '" data-act="create-subject" data-subject="' + s.id + '">' + label + '</button>';
+      }).join('') +
       '</div></div>' +
       '<div class="field"><span class="field-label">교재 유형 <small>표지와 학습 모드가 정해져요</small></span><div class="type-grid">' +
       types.map(function (t) {
-        var badge = t.badgeKind === 'circle' ? RC.defaultBadge(c.subjectId, t.id) : (t.badge || RC.defaultBadge(c.subjectId, t.id));
+        var badge = computeBadge(Object.assign({}, c, { cardType: t.id }));
         return '<button type="button" class="type-pick' + (type.id === t.id ? ' active' : '') + '" data-act="create-type" data-type="' + t.id + '"><b>' + esc(t.title) + '</b><span>' + esc(t.mode === 'exam' ? '시험대비 전용 모드' : '5단계 정규진도') + (badge ? ' · ' + esc(badge) : '') + '</span></button>';
       }).join('') +
       '</div></div>' +
       '<div class="field-row">' +
-      '<div class="field"><label for="f-grade">학년</label><select id="f-grade" data-change="create-field" data-field="grade">' + ['중1', '중2', '중3', '고1', '고2'].map(function (g) { return '<option' + (c.grade === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="f-grade">학년</label><select id="f-grade" data-change="create-field" data-field="grade">' + gradeOptions.map(function (g) { return '<option' + (c.grade === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="f-term">학기</label><select id="f-term" data-change="create-field" data-field="term">' + ['1학기', '2학기'].map(function (g) { return '<option' + (c.term === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
       '</div>' +
       '<div class="field-row">' +
       '<div class="field"><label for="f-title">교재 이름</label><input id="f-title" type="text" data-input="create-field" data-field="title" value="' + esc(c.title) + '" placeholder="' + esc(type.title) + '"></div>' +
       '<div class="field"><label for="f-badge">배지 문구 <small>비우면 자동</small></label><input id="f-badge" type="text" data-input="create-field" data-field="badge" value="' + esc(c.badge) + '" placeholder="' + esc(computeBadge(c)) + '"></div>' +
       '</div>' +
-      '<div class="field"><label for="f-unit">단원 제목</label><input id="f-unit" type="text" data-input="create-field" data-field="unit" value="' + esc(c.unit) + '" placeholder="예: 관계대명사, 이차방정식, 헌법과 기본권"></div>' +
-      '<div class="field"><label for="f-keywords">핵심 개념 <small>쉼표(,)로 구분 · 최대 8개</small></label><input id="f-keywords" type="text" data-input="create-field" data-field="keywords" value="' + esc(c.keywords) + '" placeholder="예: that, which, who, whom"></div>' +
-      '<div class="field"><label for="f-memo">핵심 정리 문장 <small>선택 · 한 줄에 하나씩 “개념 - 설명”</small></label><textarea id="f-memo" data-input="create-field" data-field="memo" placeholder="예: that - 사람과 사물 모두를 이끄는 관계대명사">' + esc(c.memo) + '</textarea></div>' +
+      '<div class="field"><label for="f-unit">단원 제목</label><input id="f-unit" type="text" data-input="create-field" data-field="unit" value="' + esc(c.unit) + '" placeholder="예: 분사구문, 도형의 방정식, 인권과 헌법"></div>' +
+      '<div class="field"><label for="f-keywords">핵심 개념 <small>쉼표(,)로 구분 · 최대 8개</small></label><input id="f-keywords" type="text" data-input="create-field" data-field="keywords" value="' + esc(c.keywords) + '" placeholder="예: 분사구문, 도치, 가정법"></div>' +
+      '<div class="field"><label for="f-memo">핵심 정리 문장 <small>선택 · 한 줄에 하나씩 “개념 - 설명”</small></label><textarea id="f-memo" data-input="create-field" data-field="memo" placeholder="예: 분사구문 - 부사절을 줄여 만든 구문">' + esc(c.memo) + '</textarea></div>' +
       '<div id="create-error" class="form-error hidden"></div>' +
-      '<div class="form-actions"><button class="btn btn-primary" type="submit" id="create-submit">' + ic('check', 16) + '교재 만들기</button><a class="btn btn-ghost" href="#/">취소</a></div>' +
+      '<div class="form-actions"><button class="btn btn-primary" type="submit" id="create-submit">' + ic('check', 16) + '교재 만들기</button><a class="btn btn-ghost" href="#/class">취소</a></div>' +
       '</form>' +
       '<aside class="preview-col"><span class="preview-label">표지 미리보기</span><div class="preview-card" id="create-preview">' +
       '<button class="book-card" type="button" tabindex="-1" aria-hidden="true" style="pointer-events:none">' + coverInner(previewBook) + '</button>' +
@@ -356,6 +594,10 @@
   function computeBadge(c) {
     if (c.badge && c.badge.trim()) return c.badge.trim();
     var type = findCardType(c.subjectId, c.cardType);
+    if (c.curriculum === 'hs') {
+      var hsName = RC.HS_SUBJECTS[c.subjectId] || '공통과목';
+      return (c.grade || '고1') + ' · ' + hsName;
+    }
     if (c.subjectId === 'english') {
       if (type.badgeKind === 'grade') return c.grade + ' ' + c.term;
       return type.badge || 'Starter';
@@ -369,7 +611,7 @@
     if (!el || !VIEW.create) return;
     var c = VIEW.create;
     var type = findCardType(c.subjectId, c.cardType);
-    var previewBook = { id: 'preview', custom: true, subject: c.subjectId, title: c.title || type.title, badge: computeBadge(c), badgeKind: type.badgeKind || 'pill', cover: type.cover, subtitle: type.subtitle || '', mode: type.mode || 'regular', units: ['unit'] };
+    var previewBook = { id: 'preview', custom: true, subject: c.subjectId, title: c.title || type.title, badge: computeBadge(c), badgeKind: type.badgeKind || 'pill', cover: type.cover, subtitle: type.subtitle || '', mode: type.mode || 'regular', curriculum: c.curriculum, units: ['unit'] };
     el.innerHTML = '<button class="book-card" type="button" tabindex="-1" aria-hidden="true" style="pointer-events:none">' + coverInner(previewBook) + '</button>';
     var badgeInput = document.getElementById('f-badge');
     if (badgeInput && !VIEW.create.badge) badgeInput.placeholder = computeBadge(c);
@@ -385,7 +627,7 @@
     if (problems.length) { if (errEl) { errEl.textContent = problems.join(' '); errEl.classList.remove('hidden'); } return; }
     var type = findCardType(c.subjectId, c.cardType);
     var book = RC.buildCustomTextbook({
-      subjectId: c.subjectId, cardType: c.cardType, title: (c.title || '').trim() || type.title,
+      subjectId: c.subjectId, cardType: c.cardType, curriculum: c.curriculum, title: (c.title || '').trim() || type.title,
       badge: computeBadge(c), grade: c.grade + ' ' + c.term, unitTitle: unitTitle, keywords: kw, memo: c.memo || ''
     });
     S.customBooks.unshift(book);
@@ -1086,7 +1328,15 @@
     var act = t.getAttribute('data-act');
     var bs, book, unit, set, key, qid, a;
 
-    if (act === 'nav') { e.preventDefault(); go(t.getAttribute('data-href') || '#/'); return; }
+    if (act === 'nav') { e.preventDefault(); go(t.getAttribute('data-href') || '#/class'); return; }
+    if (act === 'auth-logout') {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      writeLocal();
+      if (window.LKAuth) window.LKAuth.signOut();
+      return;
+    }
+    if (act === 'gate-resend') { GATE.sent = false; GATE.msg = ''; GATE.kind = ''; GATE.busy = false; renderGate(parseRoute()); return; }
+    if (act === 'gate-google') { if (window.LKAuth) window.LKAuth.google(location.hash || '#/class'); return; }
 
     if (act === 'open-book') {
       book = RC.getTextbook(t.getAttribute('data-book'), S.customBooks);
@@ -1112,12 +1362,26 @@
       renderLibraryList();
       return;
     }
+    if (act === 'curriculum') {
+      VIEW.lib.curriculum = t.getAttribute('data-curriculum') || 'all';
+      document.querySelectorAll('.cur-tab').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-curriculum') === VIEW.lib.curriculum); });
+      renderLibraryList();
+      return;
+    }
 
     /* 교재 만들기 */
+    if (act === 'create-curriculum') {
+      var cc = VIEW.create || (VIEW.create = defaultCreate());
+      cc.curriculum = t.getAttribute('data-curriculum') === 'hs' ? 'hs' : 'ms';
+      cc.grade = defaultGrade(cc);
+      cc.badge = '';
+      renderCreate();
+      return;
+    }
     if (act === 'create-subject') {
-      var c = VIEW.create;
+      var c = VIEW.create || (VIEW.create = defaultCreate());
       c.subjectId = t.getAttribute('data-subject');
-      c.grade = c.subjectId === 'math' ? '고1' : '중3';
+      c.grade = defaultGrade(c);
       var types = cardTypes(c.subjectId);
       c.cardType = types[0].id;
       c.title = types[0].title;
@@ -1414,10 +1678,35 @@
 
   /* ================= 시작 ================= */
   RC.TTS.init();
+  window.addEventListener('lkauth:change', function (e) {
+    var d = (e && e.detail) || {};
+    if (d.signedIn && d.user) {
+      if (!AUTH.user || AUTH.user.id !== d.user.id || !AUTH.ready) enterUser(d.user);
+      else { AUTH.user = d.user; if (AUTH.ready) renderRoute(); }
+    } else if (AUTH.user) {
+      leaveUser();
+    } else if (AUTH.ready) {
+      renderRoute();
+    }
+  });
   window.addEventListener('hashchange', renderRoute);
   window.addEventListener('beforeunload', function () {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) {}
+    try { var uid = currentUid(); if (uid) localStorage.setItem(stateKey(uid), JSON.stringify(S)); } catch (e) {}
   });
   if (!location.hash) location.replace('#/');
-  else renderRoute();
+  /* LK ID 세션 복원·OAuth 토큰 해시 처리 후 첫 화면을 그린다. */
+  var bootP = (window.LKAuth ? window.LKAuth.init() : Promise.resolve({ signedIn: false }));
+  bootP.then(function (info) {
+    AUTH.ready = true;
+    if (info && info.signedIn && info.user) {
+      AUTH.user = info.user;
+      S = loadStateFor(info.user.id);
+    } else {
+      AUTH.user = null; S = defaultState();
+    }
+    renderRoute();
+    if (info && info.signedIn && info.user) scheduleSync(0);
+  }).catch(function () {
+    AUTH.ready = true; AUTH.user = null; S = defaultState(); renderRoute();
+  });
 })();

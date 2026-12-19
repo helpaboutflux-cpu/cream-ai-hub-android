@@ -99,7 +99,14 @@
     return null;
   };
   RC.bookUnits = function (book) {
-    return (book.units || []).map(function (uid) { return RC.UNITS[uid]; }).filter(Boolean);
+    var out = [];
+    (book.units || []).forEach(function (uid) {
+      var u = RC.UNITS[uid];
+      /* 다른 기기·새로고침에서도 자체 교재 단원이 이어지도록 저장된 단원 본문을 복원한다. */
+      if (!u && book.customUnit && book.customUnit.id === uid) { RC.UNITS[uid] = book.customUnit; u = book.customUnit; }
+      if (u) out.push(u);
+    });
+    return out;
   };
 
   /* ---------- fact 변형 문제 3종 ---------- */
@@ -416,9 +423,10 @@
       id: bookId, custom: true, subject: form.subjectId, title: form.title || type.title,
       badge: form.badge || RC.defaultBadge(form.subjectId, form.cardType), badgeKind: type.badgeKind || 'pill',
       cover: type.cover, subtitle: type.subtitle || '', level: grade || '내 교재',
-      mode: type.mode || 'regular', units: [unitId],
+      mode: type.mode || 'regular', units: [unitId], curriculum: form.curriculum === 'hs' ? 'hs' : 'ms',
       examName: (grade || subject.name) + ' ' + (form.title || type.title) + ' 시험대비',
       desc: memo ? memo.split(/\n/)[0].slice(0, 80) : ('내가 만든 ' + subject.name + ' ' + shortTitle + ' 교재'),
+      customUnit: RC.UNITS[unitId],
       createdAt: now
     };
     return textbook;

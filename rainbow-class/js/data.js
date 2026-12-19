@@ -69,6 +69,15 @@
   RC.CARD_TYPES.social = RC.CARD_TYPES.math;
   RC.CARD_TYPES.science = RC.CARD_TYPES.math;
 
+  /* 2022 개정 고등학교 과목명 */
+  RC.HS_SUBJECTS = { english: '공통영어1', math: '공통수학2', history: '한국사1', social: '통합사회1', science: '통합과학1' };
+  RC.CURRICULA = [
+    { id: 'all', name: '전체' },
+    { id: 'hs', name: '고등학교 · 2022 개정' },
+    { id: 'ms', name: '중학교' }
+  ];
+  RC.bookCurriculum = function (book) { return book && book.curriculum === 'hs' ? 'hs' : 'ms'; };
+
   RC.defaultBadge = function (subjectId, cardTypeId) {
     if (subjectId === 'english') {
       var t = RC.CARD_TYPES.english.filter(function (c) { return c.id === cardTypeId; })[0];
@@ -172,4 +181,96 @@
       subtitle: '- 학교 시험대비', level: '중3 과학', mode: 'exam', units: ['sc-c1', 'sc-t1'],
       examName: '중3 과학 2학기 기말고사', desc: '운동과 에너지, 화학 반응의 규칙성을 학교 시험 범위로 묶은 시험대비 교재' })
   ];
+
+  /* ---------- 고등학교 · 2022 개정 교육과정 교재 (위 26권은 그대로 유지) ---------- */
+  RC.HS_TEXTBOOKS = [
+    /* ---------------- 영어 — 공통영어1 · 공통영어2 ---------------- */
+    T({ id: 'hs-en-my-grammar', curriculum: 'hs', subject: 'english', title: 'My Grammar', badge: '고1 · 공통영어1', badgeKind: 'pill', cover: 'curve-right',
+      level: '고1 · 공통영어1', mode: 'regular', units: ['en-h1', 'en-h2'],
+      desc: '분사구문과 도치·가정법까지, 고등 영어 문장 구조를 체계적으로 세우는 2022 개정 공통영어 문법 교재' }),
+    T({ id: 'hs-en-my-reading', curriculum: 'hs', subject: 'english', title: 'My Reading', badge: '고1 · 공통영어1', badgeKind: 'pill', cover: 'curve-swoop',
+      level: '고1 · 공통영어1', mode: 'regular', units: ['en-h3'],
+      desc: '설명문·논설문의 중심 내용과 추론을 훈련하는 고등 비문학 독해 교재' }),
+    T({ id: 'hs-en-my-voca', curriculum: 'hs', subject: 'english', title: 'My VOCA', badge: '고1 · 공통영어2', badgeKind: 'pill', cover: 'voca',
+      level: '고1 · 공통영어2', mode: 'regular', units: ['en-h4'],
+      desc: '혼동 어휘와 접두·접미 파생어로 고등 필수 어휘를 넓히는 어휘 교재' }),
+    T({ id: 'hs-en-my-writing', curriculum: 'hs', subject: 'english', title: 'My Writing', badge: '고1 · 공통영어2', badgeKind: 'pill', cover: 'curve-arc',
+      level: '고1 · 공통영어2', mode: 'regular', units: ['en-h5'],
+      desc: '수능·내신 서술형 영작의 문장 전환과 조건 영작을 익히는 고등 영작 교재' }),
+    T({ id: 'hs-en-my-exam', curriculum: 'hs', subject: 'english', title: 'My Exam', badge: '고1 · 공통영어2', badgeKind: 'grade', cover: 'curve-step',
+      level: '고1 · 공통영어2', mode: 'regular', units: ['en-h1', 'en-h2'],
+      desc: '고1 공통영어 범위를 실전 흐름으로 정리하는 고등 내신·수능 대비 교재' }),
+    T({ id: 'hs-en-my-school', curriculum: 'hs', subject: 'english', title: 'My School', badge: '고1 · 공통영어2', badgeKind: 'grade', cover: 'school-curve',
+      subtitle: '- 학교 시험대비', level: '고1 · 공통영어2', mode: 'exam', units: ['en-h1', 'en-h2'],
+      examName: '고1 2학기 공통영어2 기말고사', desc: '공통영어 시험 범위를 묶어 모의평가와 서술형·오답 분석까지 준비하는 고등 시험대비 교재' }),
+
+    /* ---------------- 수학 — 공통수학2 · 대수 ---------------- */
+    T({ id: 'hs-math-concept-100', curriculum: 'hs', subject: 'math', title: '개념 100', badge: '고1 · 공통수학2', badgeKind: 'circle', cover: 'circle-arc',
+      level: '고1 · 공통수학2', mode: 'regular', units: ['ma-h1'],
+      desc: '도형의 방정식을 개념부터 차근차근 정리하는 2022 개정 공통수학2 개념 교재' }),
+    T({ id: 'hs-math-type-100', curriculum: 'hs', subject: 'math', title: '유형 100', badge: '고1 · 공통수학2', badgeKind: 'circle', cover: 'circle-grid',
+      level: '고1 · 공통수학2', mode: 'regular', units: ['ma-h2'],
+      desc: '집합과 명제의 대표 유형을 풀이 전략으로 익히는 2022 개정 공통수학2 유형 교재' }),
+    T({ id: 'hs-math-complete-100', curriculum: 'hs', subject: 'math', title: '완성 100', badge: '고1 · 대수', badgeKind: 'circle', cover: 'circle-graph',
+      level: '고1 · 대수', mode: 'regular', units: ['ma-h3', 'ma-h5'],
+      desc: '함수와 삼각함수를 실전 난도로 마무리하는 2022 개정 대수 완성 교재' }),
+    T({ id: 'hs-math-calc-100', curriculum: 'hs', subject: 'math', title: '연산 100', badge: '고1 · 대수', badgeKind: 'circle', cover: 'circle-rings',
+      level: '고1 · 대수', mode: 'regular', units: ['ma-h4'],
+      desc: '지수함수와 로그함수의 계산을 빠르고 정확하게 만드는 2022 개정 대수 연산 교재' }),
+    T({ id: 'hs-math-school', curriculum: 'hs', subject: 'math', title: 'My school', badge: '고1 · 공통수학2', badgeKind: 'circle', cover: 'school-circle',
+      subtitle: '- 학교 시험대비', level: '고1 · 공통수학2', mode: 'exam', units: ['ma-h1', 'ma-h2'],
+      examName: '고1 공통수학2 2학기 기말고사', desc: '도형의 방정식과 집합·명제를 학교 시험 범위로 묶은 고등 시험대비 교재' }),
+
+    /* ---------------- 역사 — 한국사1 · 한국사2 ---------------- */
+    T({ id: 'hs-history-concept-100', curriculum: 'hs', subject: 'history', title: '개념 100', badge: '고1 · 한국사1', badgeKind: 'circle', cover: 'circle-arc',
+      level: '고1 · 한국사1', mode: 'regular', units: ['hi-h1'],
+      desc: '근대 국민 국가 수립 운동의 흐름을 개념 중심으로 정리하는 2022 개정 한국사1 교재' }),
+    T({ id: 'hs-history-type-100', curriculum: 'hs', subject: 'history', title: '유형 100', badge: '고1 · 한국사1', badgeKind: 'circle', cover: 'circle-grid',
+      level: '고1 · 한국사1', mode: 'regular', units: ['hi-h2'],
+      desc: '일제 강점기와 독립 운동을 자료 유형으로 익히는 2022 개정 한국사1 교재' }),
+    T({ id: 'hs-history-complete-100', curriculum: 'hs', subject: 'history', title: '완성 100', badge: '고1 · 한국사2', badgeKind: 'circle', cover: 'circle-graph',
+      level: '고1 · 한국사2', mode: 'regular', units: ['hi-h3'],
+      desc: '대한민국 정부 수립과 현대 사회의 변동을 실전 문제로 마무리하는 2022 개정 한국사2 교재' }),
+    T({ id: 'hs-history-calc-100', curriculum: 'hs', subject: 'history', title: '연산 100', badge: '고1 · 한국사1', badgeKind: 'circle', cover: 'circle-rings',
+      level: '고1 · 한국사1', mode: 'regular', units: ['hi-h4'],
+      desc: '연표와 역사 자료를 분석하며 사건의 순서와 시대 구분을 굳히는 한국사 연표 교재' }),
+    T({ id: 'hs-history-school', curriculum: 'hs', subject: 'history', title: 'My school', badge: '고1 · 한국사1', badgeKind: 'circle', cover: 'school-circle',
+      subtitle: '- 학교 시험대비', level: '고1 · 한국사1', mode: 'exam', units: ['hi-h1', 'hi-h2'],
+      examName: '고1 한국사1 2학기 기말고사', desc: '근대 국민 국가 수립부터 일제 강점기·독립 운동까지 학교 시험 범위로 묶은 시험대비 교재' }),
+
+    /* ---------------- 사회 — 통합사회1 · 통합사회2 ---------------- */
+    T({ id: 'hs-social-concept-100', curriculum: 'hs', subject: 'social', title: '개념 100', badge: '고1 · 통합사회1', badgeKind: 'circle', cover: 'circle-arc',
+      level: '고1 · 통합사회1', mode: 'regular', units: ['so-h1'],
+      desc: '인권과 헌법의 핵심 개념을 정리하는 2022 개정 통합사회1 교재' }),
+    T({ id: 'hs-social-type-100', curriculum: 'hs', subject: 'social', title: '유형 100', badge: '고1 · 통합사회1', badgeKind: 'circle', cover: 'circle-grid',
+      level: '고1 · 통합사회1', mode: 'regular', units: ['so-h2'],
+      desc: '시장 경제와 금융의 원리를 사례 유형으로 익히는 2022 개정 통합사회1 교재' }),
+    T({ id: 'hs-social-complete-100', curriculum: 'hs', subject: 'social', title: '완성 100', badge: '고1 · 통합사회2', badgeKind: 'circle', cover: 'circle-graph',
+      level: '고1 · 통합사회2', mode: 'regular', units: ['so-h3', 'so-h4'],
+      desc: '사회 정의와 지속 가능한 삶을 실전 문제로 마무리하는 2022 개정 통합사회2 교재' }),
+    T({ id: 'hs-social-calc-100', curriculum: 'hs', subject: 'social', title: '연산 100', badge: '고1 · 통합사회1', badgeKind: 'circle', cover: 'circle-rings',
+      level: '고1 · 통합사회1', mode: 'regular', units: ['so-h2'],
+      desc: '환율·물가지수·실업률 등 경제 지표 계산을 반복하는 통합사회 자료 분석 교재' }),
+    T({ id: 'hs-social-school', curriculum: 'hs', subject: 'social', title: 'My school', badge: '고1 · 통합사회1', badgeKind: 'circle', cover: 'school-circle',
+      subtitle: '- 학교 시험대비', level: '고1 · 통합사회1', mode: 'exam', units: ['so-h1', 'so-h2'],
+      examName: '고1 통합사회1 2학기 기말고사', desc: '인권과 헌법, 시장 경제와 금융을 학교 시험 범위로 묶은 시험대비 교재' }),
+
+    /* ---------------- 과학 — 통합과학1 · 통합과학2 ---------------- */
+    T({ id: 'hs-science-concept-100', curriculum: 'hs', subject: 'science', title: '개념 100', badge: '고1 · 통합과학1', badgeKind: 'circle', cover: 'circle-arc',
+      level: '고1 · 통합과학1', mode: 'regular', units: ['sc-h1'],
+      desc: '물질의 규칙성과 결합을 개념 중심으로 정리하는 2022 개정 통합과학1 교재' }),
+    T({ id: 'hs-science-type-100', curriculum: 'hs', subject: 'science', title: '유형 100', badge: '고1 · 통합과학1', badgeKind: 'circle', cover: 'circle-grid',
+      level: '고1 · 통합과학1', mode: 'regular', units: ['sc-h2'],
+      desc: '역학적 시스템과 에너지를 문제 유형으로 익히는 2022 개정 통합과학1 교재' }),
+    T({ id: 'hs-science-complete-100', curriculum: 'hs', subject: 'science', title: '완성 100', badge: '고1 · 통합과학2', badgeKind: 'circle', cover: 'circle-graph',
+      level: '고1 · 통합과학2', mode: 'regular', units: ['sc-h3', 'sc-h4'],
+      desc: '생명 시스템과 환경·에너지를 실전 문제로 마무리하는 2022 개정 통합과학2 교재' }),
+    T({ id: 'hs-science-calc-100', curriculum: 'hs', subject: 'science', title: '연산 100', badge: '고1 · 통합과학1', badgeKind: 'circle', cover: 'circle-rings',
+      level: '고1 · 통합과학1', mode: 'regular', units: ['sc-h2'],
+      desc: '속력·가속도·일과 에너지 계산을 반복하는 통합과학 연산 교재' }),
+    T({ id: 'hs-science-school', curriculum: 'hs', subject: 'science', title: 'My school', badge: '고1 · 통합과학1', badgeKind: 'circle', cover: 'school-circle',
+      subtitle: '- 학교 시험대비', level: '고1 · 통합과학1', mode: 'exam', units: ['sc-h1', 'sc-h2'],
+      examName: '고1 통합과학1 2학기 기말고사', desc: '물질의 규칙성과 역학적 시스템을 학교 시험 범위로 묶은 시험대비 교재' })
+  ];
+  RC.TEXTBOOKS = RC.TEXTBOOKS.concat(RC.HS_TEXTBOOKS);
 })();
