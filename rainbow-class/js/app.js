@@ -529,7 +529,7 @@
       };
     }
     return {
-      lead: '진도 → 문제 풀이 → 더 풀기 → 저번 진도 복습 → 숙제',
+      lead: '',
       steps: [
         ['01', '진도', '핵심 강의와 개념 확인 빈칸'],
         ['02', '문제 풀이', '타이머 · 교재 문제 10개 · 일괄 채점'],
@@ -552,7 +552,7 @@
       return '<li class="flow-step"><span class="flow-num">' + s[0] + '</span><div class="flow-step-body"><h3>' + esc(s[1]) + '</h3><p>' + esc(s[2]) + '</p></div></li>';
     }).join('');
     el.innerHTML = '<div class="flow-tabs" role="tablist" aria-label="학습 흐름">' + tabs + '</div>' +
-      '<div class="flow-panel"><p class="flow-lead">' + esc(data.lead) + '</p><ol class="flow-steps' + (mode === 'exam' ? ' is-exam' : '') + '">' + steps + '</ol></div>';
+      '<div class="flow-panel">' + (data.lead ? '<p class="flow-lead">' + esc(data.lead) + '</p>' : '') + '<ol class="flow-steps' + (mode === 'exam' ? ' is-exam' : '') + '">' + steps + '</ol></div>';
   }
   function renderLanding() {
     CUR = null;
@@ -569,7 +569,7 @@
         '<div class="landing-hero-art" aria-hidden="true">' + heroCovers.map(function (b, i) { return '<div class="hero-cover hero-cover-' + (i + 1) + '">' + coverInner(b) + '</div>'; }).join('') + '</div>' +
       '</section>' +
       '<section class="landing-sec" id="series">' +
-        '<div class="sec-head sec-head-split"><h2>과목별 자체 교재</h2><p class="sec-hint">과목과 교육과정을 고르고, 화살표나 스와이프로 넘겨 보세요.</p></div>' +
+        '<div class="sec-head sec-head-split"><h2>과목별 자체 교재</h2><p class="sec-hint">좌우 화살표나 스와이프로 넘겨 보세요.</p></div>' +
         '<div id="landing-series"></div>' +
       '</section>' +
       '<section class="landing-sec" id="modes">' +
@@ -598,7 +598,7 @@
     var subjects = RC.SUBJECTS;
     var html = '<section class="hero class-hero">' +
       '<h1>클래스</h1>' +
-      '<p class="hero-lead">영어·수학·역사·사회·과학 자체 교재 52권. 과목과 교육과정을 골라 시작하세요.</p></section>' +
+      '<p class="hero-lead">영어·수학·역사·사회·과학 자체 교재 52권</p></section>' +
       '<div class="lib-toolbar">' +
       '<div class="subject-tabs" role="tablist" aria-label="과목 선택">' +
       '<button class="subject-tab' + (VIEW.lib.subject === 'all' ? ' active' : '') + '" type="button" data-act="subject" data-subject="all">전체</button>' +
