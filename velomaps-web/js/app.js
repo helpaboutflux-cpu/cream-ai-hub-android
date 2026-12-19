@@ -948,7 +948,7 @@
       html += '<div class="sheet-actions"><button type="button" class="btn solid wide" data-act="detail-bus-pin" data-lat="' + p.lat + '" data-lng="' + p.lng + '" data-name="' + U.esc(p.name || '버스 정류장') + '" data-lines="' + U.esc(p.lines || '') + '">' + I.svg('bus') + '나우바에 고정 · 실시간 보기</button></div>';
     }
 
-    html += '<div class="sheet-actions"><a class="btn ghost wide" href="' + U.externalLinks(p).kakao + '" target="_blank" rel="noopener">' + I.svg('arrow') + '카카오맵에서 열기</a>' +
+    html += '<div class="sheet-actions"><a class="btn ghost wide mb-arrow" href="' + U.externalLinks(p).kakao + '" target="_blank" rel="noopener">' + I.svg('arrow') + '카카오맵에서 열기</a>' +
       (saved ? '<button type="button" class="btn danger" data-act="delete-saved" data-id="' + U.esc(saved.id) + '">' + I.svg('trash') + '빼기</button>' : '') + '</div>';
 
     if (!saved) html += '<p class="detail-note">저장하면 집·학교/회사·맛집·가볼 곳으로 묶어 두고 LK 계정으로 기기 간에 이어 쓸 수 있어요.</p>';
