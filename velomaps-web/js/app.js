@@ -3435,7 +3435,8 @@
       let busStop = null;
       try {
         if (Geo.tagoNearby) {
-          const near = await Geo.tagoNearby(p.lat, p.lng);
+          let near = await Geo.tagoNearby(p.lat, p.lng);
+          if (!near || !near.length) { await new Promise((r) => setTimeout(r, 450)); near = await Geo.tagoNearby(p.lat, p.lng); }
           const hit = (near || []).find((s) => s.distance <= 28) || ((near && near[0] && near[0].distance <= 40) ? near[0] : null);
           if (hit) busStop = hit;
         }
