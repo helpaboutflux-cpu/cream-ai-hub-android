@@ -190,7 +190,7 @@
           id: 'route-line', type: 'line', source: 'route',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': this.routeMode === 'walk' ? '#1f7a4d' : '#7c5cf0',
+            'line-color': this.routeMode === 'walk' ? '#1f7a4d' : '#F43F5E',
             'line-width': 5.2,
             'line-opacity': 0.96,
           },
@@ -206,7 +206,7 @@
         map.addLayer({
           id: 'measure-line', type: 'line', source: 'measure',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#7c5cf0', 'line-width': 3.4, 'line-dasharray': [1.6, 1.2] },
+          paint: { 'line-color': '#F43F5E', 'line-width': 3.4, 'line-dasharray': [1.6, 1.2] },
         });
       }
     }
@@ -468,7 +468,7 @@
         if (src && src.setData) src.setData(this._routeGeoJSON());
         else this._addRouteLayers();
         if (map.getLayer('route-line')) {
-          map.setPaintProperty('route-line', 'line-color', this.routeMode === 'walk' ? '#1f7a4d' : '#7c5cf0');
+          map.setPaintProperty('route-line', 'line-color', this.routeMode === 'walk' ? '#1f7a4d' : '#F43F5E');
         }
         try {
           if (this.routeMode === 'walk' && map.getLayer('route-line')) {
