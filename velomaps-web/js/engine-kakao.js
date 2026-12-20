@@ -33,16 +33,25 @@
   }
 
   function placeItem(p) {
+    const cg = p.category_group_code || '';
+    const cat = p.category_name || '';
+    let kind = cg || 'place';
+    if (!cg && /버스|정류장/.test(cat)) kind = 'bus';
+    if (!cg && /지하철|전철/.test(cat)) kind = 'subway';
     return {
       id: 'kakao:' + p.id,
+      placeId: String(p.id || ''),
       name: p.place_name || '장소',
       lat: Number(p.y),
       lng: Number(p.x),
       address: p.road_address_name || p.address_name || '',
-      kind: p.category_group_code || 'place',
+      roadAddress: p.road_address_name || '',
+      jibunAddress: p.address_name || '',
+      category: cat,
+      kind: kind,
       source: 'kakao',
       phone: p.phone || '',
-      url: p.place_url || '',
+      url: p.place_url ? String(p.place_url).replace(/^http:/, 'https:') : '',
     };
   }
 
@@ -65,6 +74,9 @@
       this.routeCoords = null;
       this.ready = false;
       this.caps = { rotate: false, dark: false, pick: true };
+      this._traffic = false;
+      this._cctv = [];
+      this._progUntil = 0;
       this.onMarkerClick = this.opts.onMarkerClick || function () {};
     }
 
@@ -86,6 +98,18 @@
       kakao.maps.event.addListener(this.map, 'click', (e) => {
         if (this.opts.onClick) this.opts.onClick({ lat: e.latLng.getLat(), lng: e.latLng.getLng() });
       });
+      // 사용자가 지도를 직접 드래그·휠 줌할 때만 자동 추적을 해제한다 (프로그램 이동 제외)
+      kakao.maps.event.addListener(this.map, 'dragstart', () => {
+        if (this._progUntil && Date.now() < this._progUntil) return;
+        if (this.opts.onUserPan) this.opts.onUserPan();
+      });
+      kakao.maps.event.addListener(this.map, 'zoomstart', () => {
+        if (this._progUntil && Date.now() < this._progUntil) return;
+        if (this.opts.onUserPan) this.opts.onUserPan();
+      });
+      if (this.container) {
+        this.container.addEventListener('wheel', () => { if (this.opts.onUserPan) this.opts.onUserPan(); }, { passive: true });
+      }
       this.ready = true;
       return this;
     }
@@ -95,6 +119,43 @@
       this.styleName = name;
       const id = window.kakao.maps.MapTypeId[MAP_TYPE[name] || 'ROADMAP'];
       this.map.setMapTypeId(id);
+      if (this._traffic) { try { this.map.addOverlayMapTypeId(window.kakao.maps.MapTypeId.TRAFFIC); } catch (e) {} }
+    }
+
+    /** 도로 혼잡도 레이어 — 카카오맵 교통정보 오버레이(TRAFFIC). 실시간 색상(원활/서행/정체). */
+    setTraffic(on) {
+      if (!this.map || !window.kakao) return false;
+      try {
+        if (on) this.map.addOverlayMapTypeId(window.kakao.maps.MapTypeId.TRAFFIC);
+        else this.map.removeOverlayMapTypeId(window.kakao.maps.MapTypeId.TRAFFIC);
+        this._traffic = !!on;
+        return true;
+      } catch (e) { return false; }
+    }
+
+    /** CCTV 마커 — 좌표 위 카메라 핀. */
+    showCctv(items, onTap) {
+      if (!this.map || !window.kakao) return;
+      this.clearCctv();
+      (items || []).forEach((it) => {
+        const x = Number(it.x != null ? it.x : it.lng); const y = Number(it.y != null ? it.y : it.lat);
+        if (!isFinite(x) || !isFinite(y)) return;
+        const el = document.createElement('div');
+        el.className = 'mk-cctv';
+        el.innerHTML = '<i>' + I.svg('camera') + '</i>';
+        el.title = it.name || 'CCTV';
+        el.addEventListener('click', (ev) => { ev.stopPropagation(); onTap(it); });
+        const ov = new window.kakao.maps.CustomOverlay({
+          position: new window.kakao.maps.LatLng(y, x), content: el, yAnchor: 1, zIndex: 4,
+        });
+        ov.setMap(this.map);
+        this._cctv.push(ov);
+      });
+    }
+
+    clearCctv() {
+      (this._cctv || []).forEach((o) => { try { o.setMap(null); } catch (e) {} });
+      this._cctv = [];
     }
 
     getCenter() {
@@ -105,6 +166,7 @@
 
     flyTo(lat, lng, zoom) {
       if (!this.map || !window.kakao) return;
+      this._progUntil = Date.now() + 900;
       this.map.panTo(new window.kakao.maps.LatLng(lat, lng));
       if (zoom != null) this.map.setLevel(Math.max(1, Math.min(14, 20 - Math.round(zoom))), { animate: true });
     }
@@ -120,16 +182,19 @@
     }
 
     navPose(lat, lng, bearing, pitch, zoom) {
+      this._progUntil = Date.now() + 900;
       this.flyTo(lat, lng, zoom || 17);
     }
 
     zoomBy(d) {
-      if (this.map) this.map.setLevel(Math.max(1, Math.min(14, this.map.getLevel() - d)), { animate: true });
+      if (!this.map) return;
+      this._progUntil = Date.now() + 700;
+      this.map.setLevel(Math.max(1, Math.min(14, this.map.getLevel() - d)), { animate: true });
     }
     resetBearing() {}
     getBearing() { return 0; }
     resize() { if (this.map && window.kakao) this.map.relayout(); }
-    destroy() { if (this.map) { this.map = null; } }
+    destroy() { this.clearCctv(); if (this.map) { this.map = null; } }
 
     // ---------- markers ----------
     _overlay(item, cls, html, anchorY) {
@@ -354,5 +419,6 @@
     }
   }
 
+  KakaoEngine.load = loadSdk;
   window.KakaoEngine = KakaoEngine;
 })();
