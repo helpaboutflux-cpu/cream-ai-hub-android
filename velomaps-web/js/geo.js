@@ -618,11 +618,11 @@ window.Geo = (function () {
     const it = items.item;
     return Array.isArray(it) ? it : (it ? [it] : []);
   }
-  function tagoFetch(endpoint, params) {
+  function tagoFetch(endpoint, params, timeout) {
     try {
       const bridge = window.VeloMapsNav;
       if (!bridge || typeof bridge.fetchTago !== 'function') return Promise.resolve(null);
-      return Promise.resolve(bridge.fetchTago(endpoint, Object.assign({ _type: 'json' }, params || {}))).catch(() => null);
+      return Promise.resolve(bridge.fetchTago(endpoint, Object.assign({ _type: 'json' }, params || {}), timeout || 9000)).catch(() => null);
     } catch (e) { return Promise.resolve(null); }
   }
   /** TAGO 주변 정류소 (getCrdntPrxmtSttnList). 앱은 네이티브 브리지, 웹은 프록시 사용. */
@@ -650,12 +650,12 @@ window.Geo = (function () {
     } catch (e) { return []; }
   }
   /** TAGO 정류소별 실시간 버스 도착 (getSttnAcctoArvlPrearngeInfoList). */
-  async function tagoArrivals(cityCode, nodeId) {
+  async function tagoArrivals(cityCode, nodeId, timeout) {
     try {
       if (!cityCode || !nodeId) return [];
       const data = await tagoFetch('ArvlInfoInqireService/getSttnAcctoArvlPrearngeInfoList', {
         cityCode: String(cityCode), nodeId: String(nodeId), numOfRows: 30, pageNo: 1,
-      });
+      }, timeout || 3500);
       return tagoItems(data).map((it) => ({
         routeNo: String(it.routeno || ''), routeId: String(it.routeid || ''),
         routeType: String(it.routetp || ''), vehicleType: String(it.vehicletp || ''),
@@ -667,12 +667,12 @@ window.Geo = (function () {
     } catch (e) { return []; }
   }
   /** TAGO 정류소·특정 노선의 실시간 도착 (getSttnAcctoSpcifyRouteBusArvlPrearngeInfoList). */
-  async function tagoRouteArrival(cityCode, nodeId, routeId) {
+  async function tagoRouteArrival(cityCode, nodeId, routeId, timeout) {
     try {
       if (!cityCode || !nodeId || !routeId) return null;
       const data = await tagoFetch('ArvlInfoInqireService/getSttnAcctoSpcifyRouteBusArvlPrearngeInfoList', {
         cityCode: String(cityCode), nodeId: String(nodeId), routeId: String(routeId), numOfRows: 5, pageNo: 1,
-      });
+      }, timeout || 3000);
       const it = tagoItems(data)[0];
       if (!it || !it.routeno) return null;
       return {
@@ -684,12 +684,12 @@ window.Geo = (function () {
     } catch (e) { return null; }
   }
   /** TAGO 정류소 경유 노선 목록 (getSttnThrghRouteList) — 기점·종점·노선유형 포함. */
-  async function tagoStopRoutes(cityCode, nodeId) {
+  async function tagoStopRoutes(cityCode, nodeId, timeout) {
     try {
       if (!cityCode || !nodeId) return [];
       const data = await tagoFetch('BusSttnInfoInqireService/getSttnThrghRouteList', {
-        cityCode: String(cityCode), nodeId: String(nodeId), numOfRows: 200, pageNo: 1,
-      });
+        cityCode: String(cityCode), nodeId: String(nodeId), numOfRows: 120, pageNo: 1,
+      }, timeout || 3500);
       return tagoItems(data).map((it) => ({
         routeId: String(it.routeid || ''), routeNo: String(it.routeno || ''),
         routeType: String(it.routetp || ''), start: String(it.startnodenm || ''), end: String(it.endnodenm || ''),
@@ -757,10 +757,10 @@ window.Geo = (function () {
     return near;
   }
   /** 카카오맵 장소 상세(영업시간·메뉴·편의시설·로드뷰·지하철 출구) — Worker /place 경유. */
-  async function placeDetail(placeId) {
+  async function placeDetail(placeId, timeout) {
     if (!window.Api || !placeId) return null;
     try {
-      const d = await window.Api.place(String(placeId));
+      const d = await window.Api.place(String(placeId), { timeout: timeout || 3000 });
       return d && d.ok ? d : null;
     } catch (e) { return null; }
   }
@@ -772,9 +772,9 @@ window.Geo = (function () {
     if (!window.Api) return null;
     try { const d = await window.Api.cctv(bbox, road || 'ex'); return d || { ok: false, error: 'FAILED' }; } catch (e) { return { ok: false, error: 'FAILED' }; }
   }
-  async function subwayArrivals(name) {
+  async function subwayArrivals(name, timeout) {
     if (!window.Api) return { ok: false, error: 'NO_API' };
-    try { const d = await window.Api.subway(name); return d || { ok: false, error: 'FAILED' }; } catch (e) { return { ok: false, error: 'FAILED' }; }
+    try { const d = await window.Api.subway(name, timeout || 3500); return d || { ok: false, error: 'FAILED' }; } catch (e) { return { ok: false, error: 'FAILED' }; }
   }
   /** 지하철 출구(OSM railway=subway_entrance) — Worker /exits 프록시(미러 재시도+1일 캐시) 우선, 실패 시 직접 Overpass. */
   async function stationExits(lat, lng) {
@@ -789,18 +789,22 @@ window.Geo = (function () {
     }).filter((x) => isFinite(x.lat) && isFinite(x.lng)).sort((a, b) => (parseInt(a.no || '99', 10) || 99) - (parseInt(b.no || '99', 10) || 99));
     try {
       if (window.Api && window.Api.exits) {
-        const d = await window.Api.exits(lat, lng, 420);
+        const d = await window.Api.exits(lat, lng, 420, 2800);
         if (d && d.ok && d.items && d.items.length) return norm(d.items);
       }
     } catch (e) {}
-    const body = '(node["railway"="subway_entrance"](around:420,' + lat.toFixed(5) + ',' + lng.toFixed(5) + '););out body 40;';
+    // Overpass 직접 호출은 Worker(/exits)가 실패했을 때만, 짧은 타임아웃으로 시도한다.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2600);
     try {
-      const data = await overpass(body);
+      const body = '(node["railway"="subway_entrance"](around:420,' + lat.toFixed(5) + ',' + lng.toFixed(5) + '););out body 40;';
+      const data = await U.fetchJSON(OVERPASS[0], { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent('[out:json][timeout:2];' + body), signal: ctrl.signal }, 2600);
       return norm((data.elements || []).map((el) => {
         const t = el.tags || {};
         return { id: el.type + el.id, name: t['name:ko'] || t.name || '', ref: t.ref || '', lat: el.lat, lng: el.lon };
       }));
     } catch (e) { return []; }
+    finally { clearTimeout(timer); }
   }
 
   /** 실시간 도착 — TAGO 버스 / 서울 지하철 (Worker 프록시 경유). 없으면 null. */
@@ -844,6 +848,7 @@ window.Geo = (function () {
       o.nodeId = o.nodeId || o.tagoNodeId || (String(o.id || '').startsWith('tago:') ? String(o.id).slice(5) : '');
       o.stopNo = o.stopNo || o.tagoStopNo || '';
       o.kind = 'bus';
+      if (Array.isArray(o.routes)) o.routesLoaded = true;
       o.distance = U.haversine(point, o);
       return o;
     }).filter((b) => isFinite(b.lat) && isFinite(b.lng)).sort((a, b) => a.distance - b.distance).slice(0, 6);
@@ -899,11 +904,14 @@ window.Geo = (function () {
     return best;
   }
 
+  async function ensureRoutes(list) {
+    const need = (list || []).filter((b) => !b.routesLoaded);
+    if (!need.length) return;
+    await Promise.all(need.map((b) => routesAtStop(b).then((r) => { b.routes = r || []; b.routesLoaded = true; }).catch(() => { b.routes = b.routes || []; b.routesLoaded = true; })));
+  }
+
   async function busDirectCandidate(F, T, from, to) {
-    const fRoutes = await Promise.all(F.buses.map((b) => routesAtStop(b).catch(() => [])));
-    const tRoutes = await Promise.all(T.buses.map((b) => routesAtStop(b).catch(() => [])));
-    F.buses.forEach((b, i) => { b.routes = fRoutes[i] || []; });
-    T.buses.forEach((b, i) => { b.routes = tRoutes[i] || []; });
+    await Promise.all([ensureRoutes(F.buses), ensureRoutes(T.buses)]);
     let best = null;
     F.buses.forEach((a) => {
       if (!a.routes || !a.routes.length) return;
@@ -918,24 +926,28 @@ window.Geo = (function () {
     return best;
   }
 
-  async function transferCandidate(F, T, from, to, mid) {
-    // make sure F/T routes are loaded (busDirectCandidate usually did this already)
-    if (F.buses.some((b) => !b.routes)) {
-      const r = await Promise.all(F.buses.map((b) => b.routes ? b.routes : routesAtStop(b).catch(() => [])));
-      F.buses.forEach((b, i) => { b.routes = r[i] || []; });
+  async function transferCandidate(F, T, from, to, mid, midStops) {
+    await Promise.all([ensureRoutes(F.buses), ensureRoutes(T.buses)]);
+    let M = null;
+    if (midStops && midStops.length) {
+      // Worker /transit already fetched midpoint stops + their routes in the same edge batch.
+      const buses = midStops.map((b) => Object.assign({}, b, {
+        kind: 'bus', cityCode: b.cityCode || '', nodeId: b.nodeId || '',
+        routes: b.routes || [], routesLoaded: true, distance: U.haversine(mid, b),
+      }));
+      M = { buses: buses.sort((x, y) => x.distance - y.distance).slice(0, 5) };
+    } else {
+      let nearMid = { stations: [], buses: [] };
+      try {
+        const osmP = transitNear(mid.lat, mid.lng, { radius: 2600, busRadius: 1600 }).catch(() => null);
+        const osm = await Promise.race([osmP, new Promise((r) => setTimeout(() => r(null), 2500))]);
+        nearMid = await mergeTagoNearby(osm || { stations: [], buses: [] }, mid.lat, mid.lng);
+      } catch (e) { return null; }
+      M = prepTransitStops(nearMid, mid);
+      if (!M.buses.length) return null;
+      await ensureRoutes(M.buses);
     }
-    if (T.buses.some((b) => !b.routes)) {
-      const r = await Promise.all(T.buses.map((b) => b.routes ? b.routes : routesAtStop(b).catch(() => [])));
-      T.buses.forEach((b, i) => { b.routes = r[i] || []; });
-    }
-    let nearMid = { stations: [], buses: [] };
-    try {
-      nearMid = await mergeTagoNearby(await transitNear(mid.lat, mid.lng, { radius: 2600, busRadius: 1600 }), mid.lat, mid.lng);
-    } catch (e) { return null; }
-    const M = prepTransitStops(nearMid, mid);
-    if (!M.buses.length) return null;
-    const mRoutes = await Promise.all(M.buses.map((b) => routesAtStop(b).catch(() => [])));
-    M.buses.forEach((b, i) => { b.routes = mRoutes[i] || []; });
+    if (!M || !M.buses.length) return null;
     let best = null;
     F.buses.forEach((a) => {
       if (!a.routes || !a.routes.length) return;
@@ -971,16 +983,17 @@ window.Geo = (function () {
 
   async function enrichPlanRealtime(plan) {
     const rides = (plan.legs || []).filter((l) => l.type === 'ride');
-    for (let i = 0; i < rides.length; i++) {
-      const leg = rides[i];
-      if (leg.kind === 'bus') {
-        const cc = leg.board && leg.board.cityCode; const nid = leg.board && leg.board.nodeId;
-        const rid = (leg.route && leg.route.routeId) || (leg.board && leg.board.routeId) || '';
-        if (cc && nid) {
+    // 모든 구간의 실시간 도착을 병렬로 조회한다 (짧은 타임아웃 — 늦으면 그냥 예상치로 남긴다).
+    await Promise.all(rides.map(async (leg) => {
+      try {
+        if (leg.kind === 'bus') {
+          const cc = leg.board && leg.board.cityCode; const nid = leg.board && leg.board.nodeId;
+          const rid = (leg.route && leg.route.routeId) || (leg.board && leg.board.routeId) || '';
+          if (!cc || !nid) return;
           let hit = null;
-          if (rid) hit = await tagoRouteArrival(cc, nid, rid).catch(() => null);
+          if (rid) hit = await tagoRouteArrival(cc, nid, rid, 2800).catch(() => null);
           if (!hit) {
-            const list = await tagoArrivals(cc, nid).catch(() => []);
+            const list = await tagoArrivals(cc, nid, 2800).catch(() => []);
             const want = rno(leg.line);
             hit = list.find((r) => rno(r.routeNo) === want) || list.find((r) => rno(r.routeNo).includes(want) || want.includes(rno(r.routeNo)));
           }
@@ -991,41 +1004,90 @@ window.Geo = (function () {
             leg.wait = waitReal;
             plan.realtime = true;
           }
-        }
-      } else if (leg.board && leg.board.baseName && leg.board.kind !== 'bus') {
-        const res = await subwayArrivals(leg.board.baseName).catch(() => null);
-        if (res && res.ok && res.items && res.items.length) {
-          const want = normLine(leg.line);
-          const hit = res.items.find((it) => normLine(it.line) === want) || res.items[0];
-          if (hit) {
-            const etaMin = Math.max(1, Math.ceil((hit.etaSec || 0) / 60));
-            leg.realtime = { route: hit.line, etaMin: etaMin, stopsLeft: 0, message: hit.message, dest: hit.destination, source: '서울 지하철', at: Date.now() };
-            const waitReal = Math.max(20, etaMin * 60);
-            plan.duration = Math.max(60, plan.duration - (leg.wait || 0) + waitReal);
-            leg.wait = waitReal;
-            plan.realtime = true;
+        } else if (leg.board && leg.board.baseName && leg.board.kind !== 'bus') {
+          const res = await subwayArrivals(leg.board.baseName, 2800).catch(() => null);
+          if (res && res.ok && res.items && res.items.length) {
+            const want = normLine(leg.line);
+            const hit = res.items.find((it) => normLine(it.line) === want) || res.items[0];
+            if (hit) {
+              const etaMin = Math.max(1, Math.ceil((hit.etaSec || 0) / 60));
+              leg.realtime = { route: hit.line, etaMin: etaMin, stopsLeft: 0, message: hit.message, dest: hit.destination, source: '서울 지하철', at: Date.now() };
+              const waitReal = Math.max(20, etaMin * 60);
+              plan.duration = Math.max(60, plan.duration - (leg.wait || 0) + waitReal);
+              leg.wait = waitReal;
+              plan.realtime = true;
+            }
           }
         }
-      }
-    }
+      } catch (e) { /* ignore one leg */ }
+    }));
     if (plan.realtime) plan.note = '실시간 도착을 반영한 예상 경로입니다. 도보·환승 시간은 거리 기준 추정치예요.';
     return plan;
   }
 
-  /**
-   * 대중교통 경로 계산 v2.
-   * 1) 출발·도착 주변 정류장(TAGO)과 역(카카오/OSM) — 정류장별 경유 노선(getSttnThrghRouteList)으로 공통 노선을 찾아 실제 버스 직행을 구성
-   * 2) 지하철은 역 노선 정보로 공통 노선 직행을 구성
-   * 3) 직접 노선이 없으면 중간 지점 정류장 경유 1회 환승
-   * 4) 그래도 없으면 가장 가까운 승·하차 지점으로 추정
-   * 이후 TAGO 도착정보·서울 지하철 실시간 도착을 합산한다.
-   */
+  /** Worker /transit 응답의 TAGO 정류소(+경유 노선)를 플래너용 버스 정류장으로 병합한다. */
+  function busStopsFrom(workerSide, near, point) {
+    const out = [];
+    const add = (b) => {
+      const o = Object.assign({}, b);
+      o.kind = 'bus';
+      o.cityCode = o.cityCode || o.tagoCityCode || '';
+      o.nodeId = o.nodeId || o.tagoNodeId || (String(o.id || '').startsWith('tago:') ? String(o.id).slice(5) : '');
+      o.stopNo = o.stopNo || o.tagoStopNo || '';
+      o.id = o.id || (o.cityCode && o.nodeId ? ('tago:' + o.nodeId) : ('buses:' + o.name + ':' + (o.lat || '') + ',' + (o.lng || '')));
+      o.distance = U.haversine(point, o);
+      if (!isFinite(o.lat) || !isFinite(o.lng)) return;
+      const dup = out.some((x) => (x.nodeId && o.nodeId && x.nodeId === o.nodeId && x.cityCode === o.cityCode) || U.haversine(x, o) < 12);
+      if (dup) return;
+      out.push(o);
+    };
+    if (workerSide && Array.isArray(workerSide.stops)) {
+      workerSide.stops.forEach((s) => add(Object.assign({}, s, { routes: s.routes || [], routesLoaded: true, source: 'tago' })));
+    }
+    ((near && near.buses) || []).forEach(add);
+    out.sort((a, b) => a.distance - b.distance);
+    return out.slice(0, 6);
+  }
+
   async function transitPlan(from, to, opts) {
     const o = opts || {};
-    const nearFrom = await mergeTagoNearby(o.nearFrom || await transitNear(from.lat, from.lng, { radius: 1400, busRadius: 700 }), from.lat, from.lng);
-    const nearTo = await mergeTagoNearby(o.nearTo || await transitNear(to.lat, to.lng, { radius: 1400, busRadius: 700 }), to.lat, to.lng);
-    const F = prepTransitStops(nearFrom, from);
-    const T = prepTransitStops(nearTo, to);
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    // 엣지 플래너(Worker /transit): 양끝+중간 정류소와 경유 노선을 한 번에 병렬 조회한다.
+    const workerP = o.workerPromise || ((window.Api && window.Api.transit) ? window.Api.transit(from.lat, from.lng, to.lat, to.lng, { timeout: 9500, k: 4, mk: 2 }).catch(() => null) : Promise.resolve(null));
+    const [worker, nearPair] = await Promise.all([
+      Promise.resolve(workerP).catch(() => null),
+      (async () => {
+        const needF = !(o.nearFrom && (o.nearFrom.stations || o.nearFrom.buses));
+        const needT = !(o.nearTo && (o.nearTo.stations || o.nearTo.buses));
+        const [a, b] = await Promise.all([
+          needF ? tagoNearby(from.lat, from.lng).then((buses) => ({ stations: [], buses: buses || [] })).catch(() => ({ stations: [], buses: [] })) : Promise.resolve(o.nearFrom),
+          needT ? tagoNearby(to.lat, to.lng).then((buses) => ({ stations: [], buses: buses || [] })).catch(() => ({ stations: [], buses: [] })) : Promise.resolve(o.nearTo),
+        ]);
+        return [a, b];
+      })(),
+    ]);
+    const nearFromBase = nearPair[0] || { stations: [], buses: [] };
+    const nearToBase = nearPair[1] || { stations: [], buses: [] };
+    const wf = worker && worker.ok ? worker.from : null;
+    const wt = worker && worker.ok ? worker.to : null;
+    const wm = worker && worker.ok && worker.mid ? worker.mid : null;
+    const F = {
+      stations: prepTransitStops({ stations: nearFromBase.stations || [], buses: [] }, from).stations,
+      buses: busStopsFrom(wf, nearFromBase, from),
+    };
+    const T = {
+      stations: prepTransitStops({ stations: nearToBase.stations || [], buses: [] }, to).stations,
+      buses: busStopsFrom(wt, nearToBase, to),
+    };
+    // Worker가 한쪽 정류소를 비워 보냈으면(업스트림 지연) 클라이언트의 TAGO 주변 정류소로 보강한다.
+    if (!F.buses.length || !T.buses.length) {
+      const [fb, tb] = await Promise.all([
+        !F.buses.length ? tagoNearby(from.lat, from.lng).catch(() => []) : Promise.resolve([]),
+        !T.buses.length ? tagoNearby(to.lat, to.lng).catch(() => []) : Promise.resolve([]),
+      ]);
+      if (!F.buses.length) F.buses = busStopsFrom(null, { buses: fb || [] }, from);
+      if (!T.buses.length) T.buses = busStopsFrom(null, { buses: tb || [] }, to);
+    }
     if ((!F.buses.length && !F.stations.length) || (!T.buses.length && !T.stations.length)) {
       throw new Error('주변에 대중교통 정류장이나 역이 없어요');
     }
@@ -1036,7 +1098,7 @@ window.Geo = (function () {
     let best = null;
     [subC, busC].forEach((c) => { if (c && (!best || c.score < best.score)) best = c; });
     if (!best) {
-      try { best = await transferCandidate(F, T, from, to, mid); } catch (e) { best = null; }
+      try { best = await transferCandidate(F, T, from, to, mid, wm ? wm.stops : null); } catch (e) { best = null; }
     }
     if (!best) {
       // fallback — closest pair, marked estimated
@@ -1062,7 +1124,15 @@ window.Geo = (function () {
     }
     if (best.rough) plan.note = '정확한 노선 정보를 찾지 못해 가장 가까운 승·하차 지점으로 계산한 추정 경로입니다.';
     else await enrichPlanRealtime(plan);
-    plan.near = { from: nearFrom, to: nearTo };
+    plan.near = {
+      from: { stations: F.stations, buses: F.buses },
+      to: { stations: T.stations, buses: T.buses },
+    };
+    plan.meta = {
+      workerMs: worker && worker.elapsedMs != null ? worker.elapsedMs : null,
+      workerDirect: worker && worker.ok ? !!worker.direct : null,
+      elapsedMs: Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0),
+    };
     return plan;
   }
 
