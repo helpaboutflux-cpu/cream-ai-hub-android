@@ -1554,7 +1554,7 @@
           '<b><span class="' + transitLineClass(leg.kind) + '">' + U.esc(leg.lineText) + '</span>' + U.esc(leg.board.name) + ' → ' + U.esc(leg.alight.name) + '</b>' +
           '<small>' + leg.stops + '정거장 · 약 ' + U.fmtDur(leg.duration) + ' <span class="tp-stops">· 승차 ' + U.esc(leg.board.name) + ' / 하차 ' + U.esc(leg.alight.name) + '</span></small>' + routeInfo + rt +
           (leg.kind === 'bus' ? '<div style="margin-top:6px"><button type="button" class="bs-pin' + (isPinnedStop(leg.board.name, leg.lineText) ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(leg.lineText) + '" data-eta="' + (leg.realtime ? leg.realtime.etaMin : '') + '" data-stops="' + (leg.realtime ? leg.realtime.stopsLeft : leg.stops) + '" data-stop="' + U.esc(leg.board.name) + '" data-lat="' + leg.board.lat + '" data-lng="' + leg.board.lng + '" data-city="' + U.esc(leg.board.cityCode || '') + '" data-node="' + U.esc(leg.board.nodeId || '') + '">' + I.svg('pin') + '나우바에 고정</button>' +
-          (leg.board.cityCode && leg.board.nodeId ? '<button type="button" class="bs-pin" data-act="bus-route-open" data-route-no="' + U.esc(leg.line) + '" data-route-id="' + U.esc((leg.route && leg.route.routeId) || '') + '" data-route-type="' + U.esc((leg.route && leg.route.routeType) || '') + '" data-start="' + U.esc((leg.route && leg.route.start) || '') + '" data-end="' + U.esc((leg.route && leg.route.end) || '') + '">' + I.svg('bus') + '노선 상세</button>' : '') + '</div>' : '') +
+          (leg.board.cityCode && leg.board.nodeId ? '<button type="button" class="bs-pin" data-act="bus-route-open" data-route-no="' + U.esc(leg.line) + '" data-route-id="' + U.esc((leg.route && leg.route.routeId) || '') + '" data-route-type="' + U.esc((leg.route && leg.route.routeType) || '') + '" data-start="' + U.esc((leg.route && leg.route.start) || '') + '" data-end="' + U.esc((leg.route && leg.route.end) || '') + '" data-stop="' + U.esc(leg.board.name || '') + '" data-city="' + U.esc(leg.board.cityCode || '') + '" data-node="' + U.esc(leg.board.nodeId || '') + '" data-lat="' + leg.board.lat + '" data-lng="' + leg.board.lng + '">' + I.svg('bus') + '노선 상세</button>' : '') + '</div>' : '') +
           '</div></div>';
       }
     });
@@ -1880,7 +1880,7 @@
   /* ------------------------------------------------------------------ */
   function openBusRoute(route) {
     if (!route || !route.routeNo) return;
-    const stop = App.busStop || {};
+    const stop = (route && route.stop) || App.busStop || {};
     App.busRoute = {
       stop: stop, routeNo: String(route.routeNo), routeId: route.routeId || '',
       routeType: route.routeType || '', start: route.start || '', end: route.end || '',
@@ -1943,17 +1943,20 @@
       html += '<div class="de-chips" style="padding:8px 2px 2px">' +
         (br.info.firstTime ? '<span class="de-chip">첫차 ' + U.esc(fmtHhmm(br.info.firstTime)) + '</span>' : '') +
         (br.info.lastTime ? '<span class="de-chip">막차 ' + U.esc(fmtHhmm(br.info.lastTime)) + '</span>' : '') +
-        (br.info.interval ? '<span class="de-chip">배차 ' + U.esc(br.info.interval) + '분</span>' : '') +
+        (br.info.interval ? '<span class="de-chip">평일 배차 ' + U.esc(br.info.interval) + '분</span>' : '') +
+        (br.info.intervalSat ? '<span class="de-chip">토 ' + U.esc(br.info.intervalSat) + '분</span>' : '') +
+        (br.info.intervalSun ? '<span class="de-chip">일 ' + U.esc(br.info.intervalSun) + '분</span>' : '') +
         '</div>';
     }
     html += '<div class="sheet-actions" style="margin-top:10px"><button type="button" class="btn solid wide bs-pin" data-act="bs-pin" data-route="' + U.esc(br.routeNo) + '" data-eta="' + (br.etaMin != null ? br.etaMin : '') + '" data-stops="' + (br.stopsLeft != null ? br.stopsLeft : '') + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '나우바에 고정됨' : '나우바에 고정 · 실시간 보기') + '</button></div>';
     html += '</div>';
 
-    html += '<div class="sec-label">경유 정류소</div>';
+    html += '<div class="sec-label">경유 정류소' + (br.stops && br.stops.length ? ' · ' + br.stops.length + '개' : '') + '</div>';
     if (br.loading) {
       html += '<div class="loading-row"><span class="spinner"></span>노선 정류소를 불러오는 중…</div>';
     } else if (br.stops && br.stops.length) {
-      const curIdx = br.stops.findIndex((s) => br.stop && s.name === br.stop.name);
+      const curName = String((br.stop && br.stop.name) || '').replace(/\s/g, '');
+      const curIdx = br.stops.findIndex((s) => curName && String(s.name || '').replace(/\s/g, '') === curName);
       const busOrd = {};
       (br.buses || []).forEach((b) => { busOrd[b.nodeOrd] = b.vehicleNo || '운행 중'; });
       if (br.buses && br.buses.length) html += '<div class="br-buses">' + br.buses.map((b) => '<span class="de-chip bus-loc">' + I.svg('bus') + U.esc(b.vehicleNo || '버스') + ' · ' + U.esc(b.nodeName || (b.nodeOrd ? b.nodeOrd + '번째 정류소' : '')) + '</span>').join('') + '</div>';
@@ -1966,7 +1969,7 @@
       html += '<div class="hint">' + U.esc(br.notice || (br.routeId ? '경유 정류소 정보를 불러오지 못했어요.' : '노선 ID를 찾지 못해 경유 정류소를 불러올 수 없어요.')) + '</div>';
     }
 
-    html += '<div class="sec-label">실시간 버스 위치</div>';
+    html += '<div class="sec-label">실시간 버스 위치' + (br.buses && br.buses.length ? ' · ' + br.buses.length + '대 운행 중' : '') + '</div>';
     if (br.loading) html += '<div class="loading-row"><span class="spinner"></span>실시간 버스 위치를 확인하는 중…</div>';
     else if (br.buses && br.buses.length) {
       html += '<div class="br-stops">' + br.buses.map((b) => '<div class="br-stop"><span class="br-stop-dot bus"></span><span class="br-stop-main"><b>' + U.esc(b.vehicleNo || '버스') + '</b><small>' + U.esc(b.nodeName || '위치 확인 중') + (b.nodeOrd ? ' · ' + b.nodeOrd + '번째 정류소' : '') + '</small></span></div>').join('') + '</div>';
@@ -1974,7 +1977,7 @@
       html += '<div class="hint">' + U.esc(br.notice || '실시간 버스 위치 정보가 없어요.') + '</div>';
     }
     html += '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="bs-back">정류장으로 돌아가기</button></div>';
-    html += '<p class="tp-note">출처: 국토교통부 TAGO 버스도착·정류소·노선정보(2026). 노선 정류소·실시간 위치는 활용승인 즉시 자동 표시됩니다.</p>';
+    html += '<p class="tp-note">출처: 국토교통부 TAGO 버스도착·정류소·노선·버스위치 정보(2026).</p>';
 
     body.innerHTML = html;
     I.mount(body);
@@ -2789,7 +2792,13 @@
       case 'toggle-roadview': toggleRoadview(); break;
       case 'bus-open': { const s0 = (App.transitStops || []).find((x) => String(x.id) === String(id)); if (s0) openBusStop(s0); break; }
       case 'subway-open': { const s1 = (App.transitStops || []).find((x) => String(x.id) === String(id)); if (s1) openSubway(s1); break; }
-      case 'bus-route-open': openBusRoute({ routeNo: b.dataset.routeNo, routeId: b.dataset.routeId || '', routeType: b.dataset.routeType || '', start: b.dataset.start || '', end: b.dataset.end || '', etaMin: b.dataset.eta, stopsLeft: b.dataset.stops, vehicleType: b.dataset.veh || '' }); break;
+      case 'bus-route-open': {
+        const rStop = (b.dataset.city || b.dataset.node || b.dataset.stop)
+          ? { id: 'route:' + (b.dataset.stop || ''), name: b.dataset.stop || '', lat: Number(b.dataset.lat) || 0, lng: Number(b.dataset.lng) || 0, cityCode: b.dataset.city || '', nodeId: b.dataset.node || '', kind: 'bus' }
+          : null;
+        openBusRoute({ routeNo: b.dataset.routeNo, routeId: b.dataset.routeId || '', routeType: b.dataset.routeType || '', start: b.dataset.start || '', end: b.dataset.end || '', etaMin: b.dataset.eta, stopsLeft: b.dataset.stops, vehicleType: b.dataset.veh || '', stop: rStop });
+        break;
+      }
       case 'bs-routes-refresh': loadStopRoutes(); break;
       case 'subway-refresh': if (App.subway) { App.subway.liveLoading = true; App.subway.exitsLoading = true; renderSubway(true); loadSubwayData(); } break;
       case 'subway-exit': {
