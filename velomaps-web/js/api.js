@@ -49,7 +49,7 @@ window.Api = (function () {
   const transit = (fx, fy, tx, ty, opts) => get('/transit', {
     fx: Number(fx).toFixed(5), fy: Number(fy).toFixed(5), tx: Number(tx).toFixed(5), ty: Number(ty).toFixed(5),
     k: (opts && opts.k) || 3, mk: (opts && opts.mk) || 2,
-  }, (opts && opts.timeout) || 11000);
+  }, (opts && opts.timeout) || 14000);
   const health = () => get('/health', null, 6000);
   function cctvImg(url) {
     const b = base();
