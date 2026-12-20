@@ -97,6 +97,7 @@
       this.measureMarkers = [];
       this._cctv = [];
       this._traffic = [];
+      this._alerts = [];
       this._trafficOn = false;
       this.ready = false;
       this._readyWaiters = [];
@@ -309,6 +310,23 @@
       });
     }
     clearCctv() { this._cctv.forEach((m) => m.remove()); this._cctv = []; }
+    /** 경로 위험 마커: 단속카메라(제한속도 배지)·과속방지턱·톨게이트·돌발상황 */
+    showAlerts(items) {
+      this.clearAlerts();
+      const map = this.map;
+      if (!map || !window.Hazards) return;
+      (items || []).forEach((a) => {
+        if (!isFinite(a.lat) || !isFinite(a.lng)) return;
+        const el = Hazards.markerEl(a);
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (this.opts.onAlertClick) this.opts.onAlertClick(a);
+        });
+        const m = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 4] }).setLngLat([a.lng, a.lat]).addTo(map);
+        this._alerts.push(m);
+      });
+    }
+    clearAlerts() { (this._alerts || []).forEach((m) => m.remove()); this._alerts = []; }
 
     navPose(lat, lng, bearing, pitch, zoom) {
       if (!this.map) return;
@@ -491,7 +509,7 @@
     }
 
     resize() { if (this.map) this.map.resize(); }
-    destroy() { this.clearCctv(); this.clearTraffic(); if (this.map) { this.map.remove(); this.map = null; } }
+    destroy() { this.clearCctv(); this.clearTraffic(); this.clearAlerts(); if (this.map) { this.map.remove(); this.map = null; } }
   }
 
   window.OsmEngine = OsmEngine;
