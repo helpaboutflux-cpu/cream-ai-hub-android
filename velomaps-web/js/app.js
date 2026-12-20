@@ -4,7 +4,7 @@
   const I = window.I;
   const S = window.Store;
 
-  const VERSION = '1.1.1';
+  const VERSION = '1.1.2';
   const $ = U.$;
   const panel = $('#panel');
   const body = $('#panelBody');
@@ -43,6 +43,7 @@
     cctv: { on: false, items: [], loading: false, at: 0 },
     detailExtra: null, placeCache: {},
     roadview: { open: false, panoId: null, instance: null },
+    alerts: { items: [], loading: false, at: 0, seq: 0, sources: null },
   };
   window.App = App;
 
@@ -115,6 +116,7 @@
       onRotate: () => syncCompass(),
       onClick: (p) => onMapClick(p),
       onMarkerClick: (item, saved) => { openPlace(item, { from: saved ? 'saved' : 'results' }); },
+      onAlertClick: (a) => onAlertClick(a),
       onUserPan: () => onUserPan(),
     };
     let engine;
@@ -129,6 +131,7 @@
       if (App.route.from || App.route.to) engine.setEndpoints(App.route.from, App.route.to);
       if (App.traffic.on && engine.setTraffic) { try { engine.setTraffic(true); } catch (e) {} }
       if (App.cctv.on && App.cctv.items && App.cctv.items.length && engine.showCctv) { try { engine.showCctv(App.cctv.items, openCctv); } catch (e) {} }
+      if (App.alerts.items && App.alerts.items.length && engine.showAlerts) { try { engine.showAlerts(App.alerts.items); } catch (e) {} }
       return engine;
     }).catch((e) => {
       if (App.engineName === 'kakao') {
@@ -305,6 +308,13 @@
     if (navSimBtn) navSimBtn.addEventListener('click', () => { if (Nav.sim) stopSim(); else startSim(false); });
     if (navEndBtn) navEndBtn.addEventListener('click', stopNav);
 
+    const nmPrev = $('#nmPrev'), nmToggle = $('#nmToggle'), nmNext = $('#nmNext'), nmLaunch = $('#nmLaunch'), nmMain = $('#nmMain');
+    if (nmPrev) nmPrev.addEventListener('click', () => musicCommand('prev'));
+    if (nmToggle) nmToggle.addEventListener('click', () => musicCommand('toggle'));
+    if (nmNext) nmNext.addEventListener('click', () => musicCommand('next'));
+    if (nmLaunch) nmLaunch.addEventListener('click', () => openVeloMusic('open'));
+    if (nmMain) nmMain.addEventListener('click', () => openVeloMusic('open'));
+
     S.on((what) => {
       if (what === 'places') {
         if (App.engine) App.engine.showSaved(S.places);
@@ -454,6 +464,7 @@
     App.transitStops = [];
     try { if (Nav && Nav.plan) Nav.plan = null; } catch (e) {}
     try { hideSuggest(); } catch (e) {}
+    clearRouteAlerts();
   }
 
   /** '길찾기' 화면을 벗어나는 순간 지도 경로를 자동으로 지운다. */
@@ -1675,6 +1686,7 @@
         duration: data.duration,
       });
       renderRoute();
+      loadRouteAlerts();
     } catch (e) {
       if (seq !== r.seq) return;
       r.loading = false;
@@ -2636,6 +2648,8 @@
     const hud = $('#navHud'); if (hud) hud.hidden = false;
     setNavMute(Nav.muted);
     setSimButton(true);
+    startMusicBridge();
+    renderNavAlert();
     const badge = $('#navBadge'); if (badge) { badge.hidden = false; badge.textContent = '대중교통'; }
     closePanel(true);
     lastNavPush = { at: 0, key: '' };
@@ -3432,6 +3446,7 @@
       progress: Math.round(pct), progressPct: pct, icon: ico,
       arrived: !!Nav.arrived,
     });
+    renderNavAlert();
   }
 
   function voiceCheck() {
@@ -3450,6 +3465,193 @@
       Nav.lastSpoke['B' + key] = 1;
       speak(phrase);
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* route hazard alerts (v1.1.2): cameras · bumps · toll · incidents   */
+  /* ------------------------------------------------------------------ */
+  function upcomingAlerts(limit) {
+    const items = (App.alerts && App.alerts.items) || [];
+    const cur = Nav.progress || 0;
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      if (typeof a.progress !== 'number') continue;
+      const d = a.progress - cur;
+      if (d < -28) continue;
+      out.push({ a: a, dist: d });
+      if (limit && out.length >= limit) break;
+    }
+    return out;
+  }
+
+  function clearRouteAlerts() {
+    App.alerts.seq++;
+    App.alerts.items = [];
+    App.alerts.loading = false;
+    App.alerts.at = 0;
+    App.alerts.sources = null;
+    if (App.engine && App.engine.clearAlerts) { try { App.engine.clearAlerts(); } catch (e) {} }
+    renderNavAlert();
+  }
+
+  async function loadRouteAlerts() {
+    const d = App.route.data;
+    const seq = ++App.alerts.seq;
+    if (!d || !d.coords || d.coords.length < 2 || App.route.mode !== 'car' || !window.Hazards) {
+      App.alerts.items = []; App.alerts.loading = false; App.alerts.at = 0;
+      if (App.engine && App.engine.clearAlerts) { try { App.engine.clearAlerts(); } catch (e) {} }
+      renderNavAlert();
+      return;
+    }
+    App.alerts.loading = true;
+    const poly = Hazards.polyParam(d.coords, 40);
+    let res = null;
+    try { res = await Api.alerts(poly, 120, { timeout: 9000 }); } catch (e) { res = null; }
+    if (seq !== App.alerts.seq) return;
+    const raw = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
+    App.alerts.items = Hazards.annotate(raw, d.coords);
+    App.alerts.loading = false;
+    App.alerts.at = Date.now();
+    App.alerts.sources = (res && res.sources) || null;
+    if (App.engine && App.engine.showAlerts) { try { App.engine.showAlerts(App.alerts.items); } catch (e) {} }
+    renderNavAlert();
+  }
+
+  function onAlertClick(a) {
+    if (!a || !window.Hazards) return;
+    const s = Hazards.sub(a);
+    toast(Hazards.title(a) + (s ? ' · ' + s : ''), 2800);
+  }
+
+  let lastNavAlertKey = '';
+  function renderNavAlert() {
+    const box = $('#navAlert');
+    if (!box) return;
+    if (!Nav.on || Nav.transit) { box.hidden = true; box.classList.remove('is-near'); lastNavAlertKey = ''; return; }
+    const up = upcomingAlerts(1);
+    if (!up.length || up[0].dist > 2000) { box.hidden = true; box.classList.remove('is-near'); lastNavAlertKey = ''; return; }
+    const a = up[0].a, dist = Math.max(0, up[0].dist);
+    const near = dist <= 320;
+    const key = a.id + '|' + (near ? 'n' : 'f') + '|' + Math.round(dist / 5);
+    if (key === lastNavAlertKey && !box.hidden) return;
+    lastNavAlertKey = key;
+    const ico = $('#naIco'), ttl = $('#naTitle'), sub = $('#naSub'), dst = $('#naDist');
+    box.hidden = false;
+    box.classList.toggle('is-near', near);
+    box.dataset.type = a.type + (a.type === 'incident' ? '-' + (a.kind || 'hazard') : '');
+    if (ico) { ico.innerHTML = I.svg(Hazards.icon(a)); ico.setAttribute('data-icon-ready', '1'); }
+    if (ttl) ttl.textContent = Hazards.title(a);
+    if (sub) {
+      const more = upcomingAlerts(80).filter((x) => x.dist <= 3000).length - 1;
+      const bits = [];
+      const s = Hazards.sub(a);
+      if (s) bits.push(s);
+      if (more > 0) bits.push('앞으로 ' + more + '개');
+      sub.textContent = bits.join(' · ');
+    }
+    if (dst) dst.textContent = dist <= 25 ? '지금' : U.fmtDist(dist);
+  }
+
+  function alertVoiceCheck() {
+    if (!Nav.on || Nav.arrived || Nav.transit || !window.Hazards) return;
+    const items = (App.alerts && App.alerts.items) || [];
+    if (!items.length) return;
+    const cur = Nav.progress || 0;
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      if (typeof a.progress !== 'number') continue;
+      const d = a.progress - cur;
+      if (d < -20) continue;
+      if (d > 320) break;
+      for (const th of [300, 150]) {
+        if (d > th) continue;
+        const k = 'H' + a.id + '@' + th;
+        if (Nav.lastSpoke[k]) continue;
+        Nav.lastSpoke[k] = 1;
+        if (th === 300) Nav.lastSpoke['H' + a.id + '@150'] = 1; // late entry: don't repeat right away
+        if (!Nav.arrived) speak(Hazards.voiceText(a, d));
+        return;
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* VeloMusic mini control bar (v1.1.2) — controls + now playing      */
+  /* ------------------------------------------------------------------ */
+  const Music = { st: { title: '', artist: '', playing: false, active: false }, timer: null, gotPush: false };
+
+  function applyMusicState(d) {
+    if (!d) return;
+    const title = String(d.title || '').trim();
+    const artist = String(d.artist || '').trim();
+    const playing = !!d.playing;
+    const active = d.active !== undefined ? !!d.active : (playing || !!title);
+    Music.st = { title: title, artist: artist, playing: playing, active: active };
+    renderMusicBar();
+  }
+  function onMusicState(raw) {
+    Music.gotPush = true;
+    try { applyMusicState(typeof raw === 'string' ? JSON.parse(raw) : raw); } catch (e) {}
+  }
+  function refreshMusicState() {
+    let st = null;
+    try { if (window.VeloMapsNav && VeloMapsNav.musicState) st = VeloMapsNav.musicState(); } catch (e) {}
+    if (st && (st.title || st.playing || st.active || st.available)) applyMusicState(st);
+    else renderMusicBar();
+  }
+  function renderMusicBar() {
+    const bar = $('#navMusic');
+    if (!bar) return;
+    const st = Music.st;
+    const t = $('#nmTitle'), s = $('#nmSub'), tg = $('#nmToggle');
+    const has = !!(st.title || st.artist);
+    if (t) t.textContent = st.title || 'VeloMusic';
+    if (s) {
+      let txt;
+      if (has) txt = (st.artist ? st.artist + ' · ' : '') + (st.playing ? '재생 중' : '일시정지');
+      else if (st.playing) txt = '재생 중';
+      else txt = '노래를 틀어 보세요';
+      s.textContent = txt;
+    }
+    bar.classList.toggle('is-playing', !!st.playing);
+    if (tg) {
+      tg.innerHTML = I.svg(st.playing ? 'pause' : 'play');
+      tg.setAttribute('aria-label', st.playing ? '일시정지' : '재생');
+    }
+  }
+  function musicCommand(cmd) {
+    if (window.VeloMapsNav && VeloMapsNav.isNative && VeloMapsNav.isNative() && VeloMapsNav.musicCommand) {
+      VeloMapsNav.musicCommand(cmd);
+      if (cmd === 'toggle') { Music.st.playing = !Music.st.playing; renderMusicBar(); }
+      setTimeout(refreshMusicState, 450);
+      setTimeout(refreshMusicState, 1300);
+      return;
+    }
+    if (cmd === 'toggle' || cmd === 'play') { openVeloMusic('play'); return; }
+    openVeloMusic('open');
+  }
+  function openVeloMusic(mode) {
+    if (window.VeloMapsNav && VeloMapsNav.isNative && VeloMapsNav.isNative() && VeloMapsNav.openVeloMusic) {
+      VeloMapsNav.openVeloMusic(mode || 'open');
+      return;
+    }
+    if (/android/i.test(navigator.userAgent || '')) {
+      try {
+        location.href = 'intent://' + (mode === 'play' ? 'play' : 'open') + '#Intent;scheme=velomusic;package=com.velomusic.app;end';
+        return;
+      } catch (e) {}
+    }
+    toast('VeloMusic 앱에서 사용할 수 있어요');
+  }
+  function startMusicBridge() {
+    renderMusicBar();
+    refreshMusicState();
+    if (Music.timer) clearInterval(Music.timer);
+    Music.timer = setInterval(refreshMusicState, 1500);
+  }
+  function stopMusicBridge() {
+    if (Music.timer) { clearInterval(Music.timer); Music.timer = null; }
   }
 
   function navStart() {
@@ -3488,6 +3690,8 @@
     $('#navHud').hidden = false;
     setNavMute(Nav.muted);
     setSimButton(false);
+    startMusicBridge();
+    renderNavAlert();
     closePanel(true);
     const start = navPointAt(0);
     navCamera(start.lat, start.lng, navBearingAt(0), true);
@@ -3520,6 +3724,7 @@
     navCamera(fix.lat, fix.lng, heading);
     updateNavHud();
     voiceCheck();
+    alertVoiceCheck();
   }
 
   function startSim(auto) {
@@ -3544,6 +3749,7 @@
       navCamera(p.lat, p.lng, navBearingAt(Nav.progress));
       updateNavHud();
       voiceCheck();
+      alertVoiceCheck();
     }, 120);
   }
 
@@ -3605,6 +3811,8 @@
     document.body.classList.remove('nav-on');
     const hud = $('#navHud');
     if (hud) hud.hidden = true;
+    stopMusicBridge();
+    renderNavAlert();
     try { window.speechSynthesis.cancel(); } catch (e) {}
     if (Nav.speaking) { try { window.VeloMapsNative && VeloMapsNative.stopSpeak && VeloMapsNative.stopSpeak(); } catch (e) {} }
     if (window.VeloMapsNav) { try { VeloMapsNav.stop(); } catch (e) {} }
@@ -3936,6 +4144,8 @@
   }
   window.VeloMapsApp = {
     handleBack: handleBack, performAction: performAction, onNativeStop: onNativeStop, onNotificationResult: onNotificationResult,
+    onMusicState: onMusicState, loadRouteAlerts: loadRouteAlerts, clearRouteAlerts: clearRouteAlerts,
+    musicCommand: musicCommand, openVeloMusic: openVeloMusic,
     clearRouteFromMap: clearRouteFromMap,
     // QA / shell hooks
     openBusStop: openBusStop, pinBusRoute: pinBusRoute, unpinBus: unpinBus, tickBusPin: tickBusPin,
