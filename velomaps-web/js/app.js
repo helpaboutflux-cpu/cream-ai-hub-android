@@ -2174,9 +2174,9 @@
     App.cctv.loading = true;
     let res = await Geo.cctvData(bbox, 'ex');
     if (!res || !res.ok) {
-      // ITS 일시 지연 대비 한 번 더 시도
-      await new Promise((r) => setTimeout(r, 1400));
-      if (App.cctv.on) res = await Geo.cctvData(bbox + '&r=1', 'ex');
+      // ITS 일시 지연 대비 한 번 더 시도 (실패 응답은 Worker가 캐시하지 않으므로 같은 주소로 재요청)
+      await new Promise((r) => setTimeout(r, 1500));
+      if (App.cctv.on) res = await Geo.cctvData(bbox, 'ex');
     }
     App.cctv.loading = false;
     if (!App.cctv.on) return;
