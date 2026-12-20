@@ -1053,7 +1053,7 @@ window.Geo = (function () {
     const o = opts || {};
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     // 엣지 플래너(Worker /transit): 양끝+중간 정류소와 경유 노선을 한 번에 병렬 조회한다.
-    const workerP = o.workerPromise || ((window.Api && window.Api.transit) ? window.Api.transit(from.lat, from.lng, to.lat, to.lng, { timeout: 11000, k: 3, mk: 2 }).catch(() => null) : Promise.resolve(null));
+    const workerP = o.workerPromise || ((window.Api && window.Api.transit) ? window.Api.transit(from.lat, from.lng, to.lat, to.lng, { timeout: 14000, k: 3, mk: 2 }).catch(() => null) : Promise.resolve(null));
     const [worker, nearPair] = await Promise.all([
       Promise.resolve(workerP).catch(() => null),
       (async () => {
