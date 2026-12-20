@@ -1098,7 +1098,7 @@
     if (saved && saved.memo) html += '<div class="detail-row"><dt>메모</dt><dd>' + U.esc(saved.memo) + '</dd></div>';
     if (p.tags && p.tags.opening) html += '<div class="detail-row"><dt>영업</dt><dd>' + U.esc(p.tags.opening) + '</dd></div>';
     const site = p.tags && p.tags.website;
-    if (site) html += '<div class="detail-row"><dt>홈페이지</dt><dd><a href="' + U.esc(site) + '" target="_blank" rel="noopener">' + U.esc(site) + '</a></dd></div>';
+    if (site) html += '<div class="detail-row"><dt>홈페이지</dt><dd>' + U.esc(site) + '</dd></div>';
     if (!road && !p.category && !p.categoryPath) html += '<div class="detail-row"><dt>위치</dt><dd>' + (p.pending ? '지도 위치를 확인하는 중…' : '주소 정보 없음') + '</dd></div>';
     html += '<div id="detailExtra">' + renderDetailExtraHtml(App.detailExtra) + '</div>';
     return html;
