@@ -122,6 +122,26 @@ window.VeloUI = (function () {
       });
     },
     isNative: () => Native.available(),
+    /* ---------------- VeloMusic bridge (v1.1.2) ---------------- */
+    musicState() {
+      if (!Native.available()) return null;
+      try {
+        const raw = Native.call('musicState');
+        return raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+      } catch (e) { return null; }
+    },
+    musicCommand(cmd) {
+      if (!Native.available()) return false;
+      Native.call('musicCommand', String(cmd || 'toggle'));
+      bridge.record('music', String(cmd || 'toggle'));
+      return true;
+    },
+    openVeloMusic(mode) {
+      if (!Native.available()) return false;
+      Native.call('openVeloMusic', String(mode || 'open'));
+      bridge.record('music-open', String(mode || 'open'));
+      return true;
+    },
     bridge: bridge,
   };
 
