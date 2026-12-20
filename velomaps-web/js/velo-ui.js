@@ -68,6 +68,21 @@ window.VeloUI = (function () {
       Native.call('updateWidget', state); return state;
     },
     requestNotification() { Native.call('requestNotificationPermission'); },
+    /* 앱 네이티브 알림/라이브 상태 — 앱이 아니면 null */
+    notificationState() {
+      if (!Native.available()) return null;
+      try {
+        const raw = Native.call('notificationState');
+        if (!raw) return null;
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch (e) { return null; }
+    },
+    openNotificationSettings() { Native.call('openNotificationSettings'); },
+    onNotificationResult(ok) {
+      emit('notif-permission', { granted: !!ok });
+      if (window.VeloMapsApp && window.VeloMapsApp.onNotificationResult) window.VeloMapsApp.onNotificationResult(!!ok);
+      return true;
+    },
     setTheme(mode) { Native.call('setTheme', String(mode || 'light')); },
     /* 알림의 종료/해제 액션이 네이티브에서 돌아올 때 웹 상태를 맞춘다 */
     stopFromNative(kind) {
@@ -78,14 +93,14 @@ window.VeloUI = (function () {
     isNative: () => Native.available(),
     /* TAGO 공공데이터 프록시 — 앱 안에서는 네이티브가 CORS 없이 호출한다.
        웹 단독이면 settings.tagoProxy(있을 때) 또는 null(안내 폴백). */
-    fetchTago(endpoint, params) {
+    fetchTago(endpoint, params, timeout) {
       return new Promise((resolve) => {
         (async () => {
           try {
             // 1) Cloudflare Worker 프록시 (웹·앱 공통, 키는 서버에만)
             if (window.Api && window.Api.tagoRaw) {
               bridge.record('tago', { endpoint: endpoint, params: params || {} });
-              const r = await window.Api.tagoRaw(endpoint, params || {});
+              const r = await window.Api.tagoRaw(endpoint, params || {}, timeout || 9000);
               if (r) return resolve(r);
             }
             // 2) 구버전 APK 네이티브 브리지 (키가 있을 때만)
@@ -100,7 +115,7 @@ window.VeloUI = (function () {
             if (!proxy) { resolve(null); return; }
             try {
               const qs = new URLSearchParams(Object.assign({ endpoint: endpoint }, params || {})).toString();
-              window.U.fetchJSON(proxy + (proxy.indexOf('?') >= 0 ? '&' : '?') + qs, null, 9000).then(resolve).catch(() => resolve(null));
+              window.U.fetchJSON(proxy + (proxy.indexOf('?') >= 0 ? '&' : '?') + qs, null, timeout || 9000).then(resolve).catch(() => resolve(null));
             } catch (e) { resolve(null); }
           } catch (e) { resolve(null); }
         })();
