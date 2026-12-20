@@ -4,7 +4,7 @@
   const I = window.I;
   const S = window.Store;
 
-  const VERSION = '1.1.0';
+  const VERSION = '1.1.1';
   const $ = U.$;
   const panel = $('#panel');
   const body = $('#panelBody');
@@ -97,7 +97,7 @@
     window.Sync.init();
     // native shell callbacks
     window.addEventListener('velomaps:widget-refresh', () => pushWidgetState(true));
-    window.addEventListener('velomaps:resume', () => { if (App.fix) pushWidgetState(); });
+    window.addEventListener('velomaps:resume', () => { if (App.fix) pushWidgetState(); if (window.Sync && Sync.session) Sync.syncNow(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && App.fix) pushWidgetState(); });
   }
 
@@ -412,6 +412,28 @@
     });
     movePill();
   }
+  /** 지도에 그려진 길찾기 경로선·출발/도착 마커·경유 하이라이트를 모두 지운다. */
+  function clearRouteFromMap() {
+    if (App.engine) {
+      try { if (App.engine.clearRoute) App.engine.clearRoute(); } catch (e) {}
+      try { if (App.engine.setEndpoints) App.engine.setEndpoints(null, null); } catch (e) {}
+    }
+    const r = App.route;
+    r.from = null; r.to = null; r.data = null; r.error = null; r.loading = false;
+    r.transit = null; r.transitPlan = null; r.transitError = null; r.transitLoading = false;
+    r.showSteps = false; r.suggestFor = null;
+    r.seq = (r.seq || 0) + 1;
+    App.transitSeq = (App.transitSeq || 0) + 1;
+    App.transitStops = [];
+    try { if (Nav && Nav.plan) Nav.plan = null; } catch (e) {}
+    try { hideSuggest(); } catch (e) {}
+  }
+
+  /** '길찾기' 화면을 벗어나는 순간 지도 경로를 자동으로 지운다. */
+  function ensureLeftRoute(nextView) {
+    if (App.view === 'route' && nextView !== 'route') clearRouteFromMap();
+  }
+
   /** 패널을 완전히 닫고 탐색 화면을 비운다 — 모바일(시트 내림)·데스크톱 모두. */
   function closePanel(keepView) {
     panel.classList.remove('open');
@@ -419,6 +441,7 @@
     hideSuggest();
     App.confirmId = null;
     if (keepView) return;
+    if (App.view === 'route') clearRouteFromMap();
     if (App.view !== 'explore') {
       App.view = 'explore';
       App.activeResultId = null;
@@ -428,6 +451,7 @@
   }
 
   function showView(view, opts) {
+    ensureLeftRoute(view);
     App.view = view;
     App.confirmId = null;
     markDock(view);
@@ -689,6 +713,7 @@
     App.resultSort = 'relevance';
     App.resultFilter = 'all';
     App.activeResultId = null;
+    ensureLeftRoute('results');
     App.view = 'results';
     renderResultsList();
     openPanel();
@@ -830,6 +855,7 @@
   async function runCategory(cat, centerOverride) {
     const label = Geo.CATS[cat] ? Geo.CATS[cat].label : '주변';
     const center = centerOverride || App.categoryCenter || nearPoint() || { lat: 37.5665, lng: 126.978 };
+    ensureLeftRoute('results');
     App.view = 'results';
     setHead(label, '주변을 찾는 중…', { noClose: false });
     body.innerHTML = '<div class="list">' + new Array(3).fill('<div class="skeleton"></div>').join('') + '</div>';
@@ -847,6 +873,7 @@
         App.resultSort = 'distance';
         App.resultFilter = 'all';
         App.activeResultId = null;
+        ensureLeftRoute('results');
         App.view = 'results';
         renderResultsList();
         if (App.engine) App.engine.showResults(list, null);
@@ -884,21 +911,14 @@
     App.activeResultId = place.id || null;
     let p = Object.assign({}, place);
     if (p.lat == null && p.lng == null) return;
-    if (!p.address) {
-      const rev = App.engineName === 'kakao' && App.engine && App.engine.reverse && !o.fromMap
-        ? await App.engine.reverse(p.lat, p.lng)
-        : await Geo.reverse(p.lat, p.lng);
-      p.address = rev.address || p.address;
-      if (!p.name || p.name === '지도 위치') p.name = rev.name || p.name;
-      if (!p.phone && rev.phone) p.phone = rev.phone;
-      if (!p.kind && rev.kind) p.kind = rev.kind;
-    }
     App.detail = p;
     App.detailExtra = null;
     App.detailExtraLoadedFor = null;
     App.roadview = { open: false, panoId: null, instance: null };
     App.detailSaved = S.findNear(p.lat, p.lng, 30);
+    const seq = (App.detailSeq = (App.detailSeq || 0) + 1);
     const flowSrc = o.srcEl ? captureFlowSrc(o.srcEl) : null;
+    // 시트는 기본 정보로 즉시 띄운다 — 주소·역지오코딩은 백그라운드로 채운다.
     renderDetail();
     openPanel();
     if (flowSrc) runPlaceFlow(flowSrc);
@@ -910,7 +930,51 @@
       if (App.results.length) App.engine.showResults(App.results, p.id);
     }
     replaceUrl(p);
+    if (!p.address || !p.name || p.name === '지도 위치' || p.name === '장소' || !p.kind || !p.category) {
+      enrichPlaceBasics(p, o, seq);
+    }
     loadDetailExtra(p);
+  }
+
+  /** 주소·이름·카테고리가 비어 있을 때만 짧은 타임아웃으로 지오코딩해 시트에 점진적으로 채운다. */
+  async function enrichPlaceBasics(p, o, seq) {
+    const revP = App.engineName === 'kakao' && App.engine && App.engine.reverse && !(o && o.fromMap)
+      ? App.engine.reverse(p.lat, p.lng)
+      : Geo.reverse(p.lat, p.lng);
+    const rev = await withTimeout(Promise.resolve(revP).catch(() => null), 2800, null);
+    if (!rev || seq !== App.detailSeq) return;
+    const cur = App.detail;
+    if (!cur || Math.abs(cur.lat - p.lat) > 1e-6 || Math.abs(cur.lng - p.lng) > 1e-6) return;
+    let changed = false;
+    if (cur.pending) { cur.pending = false; changed = true; }
+    if (!cur.address && rev.address) { cur.address = rev.address; changed = true; }
+    if ((!cur.name || cur.name === '장소' || cur.name === '지도 위치') && rev.name) { cur.name = rev.name; changed = true; }
+    if (!cur.phone && rev.phone) { cur.phone = rev.phone; changed = true; }
+    if (!cur.kind && rev.kind) { cur.kind = rev.kind; changed = true; }
+    if (!cur.category && rev.category) { cur.category = rev.category; changed = true; }
+    if (!cur.categoryPath && rev.categoryPath) cur.categoryPath = rev.categoryPath;
+    if (!cur.placeId && rev.placeId) { cur.placeId = String(rev.placeId); changed = true; }
+    if (!cur.roadAddress && rev.roadAddress) cur.roadAddress = rev.roadAddress;
+    if (!cur.jibunAddress && rev.jibunAddress) cur.jibunAddress = rev.jibunAddress;
+    if (changed) patchDetail();
+  }
+
+  /** 사진을 다시 불러오지 않고 시트의 이름·주소·행만 갱신한다. */
+  function patchDetail() {
+    const p = App.detail;
+    if (!p || App.view !== 'detail') return;
+    const saved = App.detailSaved;
+    const kind = saved ? saved.cat : (p.kind || 'point');
+    setHead(p.name || '장소', kindLabel(p) + (saved ? ' · 저장됨' : ''), { back: true, noClose: false });
+    const nameEl = body.querySelector('.detail-name');
+    if (nameEl) nameEl.textContent = p.name || '장소';
+    const catText = p.categoryPath || p.category || kindLabel(p);
+    const catEl = body.querySelector('.detail-cat');
+    if (catEl) { catEl.innerHTML = I.svg('pin') + U.esc(catText) + (saved ? ' · 저장됨' : ''); I.mount(catEl); }
+    const markEl = body.querySelector('.detail-mark');
+    if (markEl) markEl.innerHTML = I.cat(kind);
+    const rows = body.querySelector('dl.detail-rows');
+    if (rows) { rows.innerHTML = detailRowsHtml(p, saved); I.mount(rows); }
   }
 
   function replaceUrl(p) {
@@ -926,9 +990,9 @@
   async function refineUrlPlace(lat, lng) {
     const rev = await Geo.reverse(lat, lng);
     if (App.detail && Math.abs(App.detail.lat - lat) < 1e-6) {
-      App.detail.name = rev.name;
-      App.detail.address = rev.address;
-      renderDetail();
+      if (rev.name && (!App.detail.name || App.detail.name === '지도 위치' || App.detail.name === '장소')) App.detail.name = rev.name;
+      if (rev.address) App.detail.address = rev.address;
+      patchDetail();
     }
   }
 
@@ -951,9 +1015,32 @@
     return /subway|SW8|지하철|전철/.test(blob);
   }
 
+  function detailRowsHtml(p, saved) {
+    const dist = App.fix ? U.fmtDist(U.haversine(App.fix, p)) + ' · 현위치에서' : '';
+    const coords = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
+    let html = '';
+    const road = p.roadAddress || p.address || '';
+    if (road) html += '<div class="detail-row"><dt>도로명</dt><dd>' + U.esc(road) + '</dd></div>';
+    if (p.jibunAddress && p.jibunAddress !== road && p.jibunAddress !== p.address) html += '<div class="detail-row"><dt>지번</dt><dd>' + U.esc(p.jibunAddress) + '</dd></div>';
+    if (p.categoryPath) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.categoryPath) + '</dd></div>';
+    else if (p.category) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.category) + '</dd></div>';
+    const phone = p.phone || (p.tags && p.tags.phone) || '';
+    if (phone) html += '<div class="detail-row"><dt>전화</dt><dd><a href="tel:' + U.esc(String(phone).replace(/[^0-9+]/g, '')) + '">' + U.esc(phone) + '</a></dd></div>';
+    html += '<div class="detail-row"><dt>좌표</dt><dd>' + coords + '</dd></div>';
+    if (dist) html += '<div class="detail-row"><dt>거리</dt><dd>' + U.esc(dist) + '</dd></div>';
+    if (saved && saved.memo) html += '<div class="detail-row"><dt>메모</dt><dd>' + U.esc(saved.memo) + '</dd></div>';
+    if (p.tags && p.tags.opening) html += '<div class="detail-row"><dt>영업</dt><dd>' + U.esc(p.tags.opening) + '</dd></div>';
+    const site = p.tags && p.tags.website;
+    if (site) html += '<div class="detail-row"><dt>홈페이지</dt><dd><a href="' + U.esc(site) + '" target="_blank" rel="noopener">' + U.esc(site) + '</a></dd></div>';
+    if (!road && !p.category && !p.categoryPath) html += '<div class="detail-row"><dt>위치</dt><dd>' + (p.pending ? '지도 위치를 확인하는 중…' : '주소 정보 없음') + '</dd></div>';
+    html += '<div id="detailExtra">' + renderDetailExtraHtml(App.detailExtra) + '</div>';
+    return html;
+  }
+
   function renderDetail() {
     const p = App.detail;
     if (!p) return;
+    ensureLeftRoute('detail');
     App.view = 'detail';
     const saved = App.detailSaved;
     const kind = saved ? saved.cat : (p.kind || 'point');
@@ -969,23 +1056,7 @@
       '<div style="flex:1;min-width:0"><div class="detail-name">' + U.esc(p.name || '장소') + '</div>' +
       '<span class="detail-cat">' + I.svg('pin') + U.esc(catText) + (saved ? ' · 저장됨' : '') + '</span></div></div>';
 
-    html += '<dl class="detail-rows">';
-    const road = p.roadAddress || p.address || '';
-    if (road) html += '<div class="detail-row"><dt>도로명</dt><dd>' + U.esc(road) + '</dd></div>';
-    if (p.jibunAddress && p.jibunAddress !== road && p.jibunAddress !== p.address) html += '<div class="detail-row"><dt>지번</dt><dd>' + U.esc(p.jibunAddress) + '</dd></div>';
-    if (p.categoryPath) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.categoryPath) + '</dd></div>';
-    else if (p.category) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.category) + '</dd></div>';
-    const phone = p.phone || (p.tags && p.tags.phone) || '';
-    if (phone) html += '<div class="detail-row"><dt>전화</dt><dd><a href="tel:' + U.esc(String(phone).replace(/[^0-9+]/g, '')) + '">' + U.esc(phone) + '</a></dd></div>';
-    html += '<div class="detail-row"><dt>좌표</dt><dd>' + coords + '</dd></div>';
-    if (dist) html += '<div class="detail-row"><dt>거리</dt><dd>' + U.esc(dist) + '</dd></div>';
-    if (saved && saved.memo) html += '<div class="detail-row"><dt>메모</dt><dd>' + U.esc(saved.memo) + '</dd></div>';
-    if (p.tags && p.tags.opening) html += '<div class="detail-row"><dt>영업</dt><dd>' + U.esc(p.tags.opening) + '</dd></div>';
-    const site = p.tags && p.tags.website;
-    if (site) html += '<div class="detail-row"><dt>홈페이지</dt><dd><a href="' + U.esc(site) + '" target="_blank" rel="noopener">' + U.esc(site) + '</a></dd></div>';
-
-    html += '<div id="detailExtra">' + renderDetailExtraHtml(App.detailExtra) + '</div>';
-    html += '</dl>';
+    html += '<dl class="detail-rows">' + detailRowsHtml(p, saved) + '</dl>';
 
     html += '<div class="rv-wrap"><button type="button" class="btn ghost wide rv-toggle" data-act="toggle-roadview" aria-expanded="' + (App.roadview.open ? 'true' : 'false') + '">' + I.svg('pano') + (App.roadview.open ? '로드뷰 닫기' : '카카오 로드뷰 보기') + '</button>' +
       '<div id="rvBox" class="rv-box"' + (App.roadview.open ? '' : ' hidden') + '></div></div>';
@@ -1224,6 +1295,7 @@
     if (!p) return;
     const existing = ('existing' in o) ? o.existing : S.findNear(p.lat, p.lng, 25);
     App.detailSaved = existing;
+    ensureLeftRoute('save');
     App.view = 'save';
     setHead(existing ? '장소 수정' : '장소 저장', o.title || p.name || '', { back: true });
     const cats = [['home', '집', 'home'], ['work', '학교·회사', 'work'], ['food', '맛집', 'food'], ['want', '가볼 곳', 'want'], ['other', '기타', 'pin']];
@@ -1632,44 +1704,81 @@
     renderRoute();
   }
 
-  async function transitNearRich(lat, lng) {
-    const base = { stations: [], buses: [] };
+  function withTimeout(promise, ms, fallback) {
+    return new Promise((resolve) => {
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; resolve(fallback); } }, ms);
+      Promise.resolve(promise).then((v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } }).catch(() => { if (!done) { done = true; clearTimeout(t); resolve(fallback); } });
+    });
+  }
+
+  /** 카카오 카테고리(SW8) 지하철역만 빠르게 — 경로 계산 핫패스용 (Overpass 없음) */
+  async function transitStationsQuick(lat, lng) {
     const here = { lat: lat, lng: lng };
-    // 1) 지하철역 — 카카오 카테고리(SW8). 노선은 category_name("… > 수도권2호선")에서 뽑는다.
+    const stations = [];
     if (App.engineName === 'kakao' && App.engine && App.engine.category) {
       try {
-        const st = await App.engine.category('subway', here);
+        const st = await withTimeout(App.engine.category('subway', here), 2800, []);
         (st || []).forEach((it) => {
           const d = U.haversine(here, it);
           if (d > 2200) return;
-          if (base.stations.some((b) => b.name === it.name || U.haversine(b, it) < 25)) return;
+          if (stations.some((b) => b.name === it.name || U.haversine(b, it) < 25)) return;
           const cat = it.category || '';
-          base.stations.push({
+          stations.push({
             id: it.id, placeId: it.placeId || '', name: it.name, lat: it.lat, lng: it.lng, kind: 'train',
             category: cat, lines: Geo.linesFromCategory(cat).join(','), distance: d, source: 'kakao',
           });
         });
       } catch (e) {}
     }
-    // 2) 버스정류장 — TAGO 주변 정류소(수도권 외 지역). 카카오 POI에는 버스정류장이 없다.
-    try {
-      const tg = await Geo.tagoNearby(lat, lng);
-      (tg || []).forEach((s) => {
-        if (s.distance > 1300) return;
-        if (base.buses.some((b) => b.name === s.name || U.haversine(b, s) < 25)) return;
-        base.buses.push(s);
-      });
-    } catch (e) {}
-    // 3) OSM 보강 — 역/정류장이 비었거나 부족할 때
-    if (!base.buses.length || !base.stations.length) {
+    stations.sort((a, b) => a.distance - b.distance);
+    return { stations: stations.slice(0, 8), buses: [] };
+  }
+
+  async function transitNearRich(lat, lng) {
+    const base = { stations: [], buses: [] };
+    const here = { lat: lat, lng: lng };
+    // 1) 지하철역(카카오 SW8) + 2) TAGO 주변 정류소를 동시에 조회한다.
+    await Promise.all([
+      (async () => {
+        if (!(App.engineName === 'kakao' && App.engine && App.engine.category)) return;
+        try {
+          const st = await withTimeout(App.engine.category('subway', here), 2800, []);
+          (st || []).forEach((it) => {
+            const d = U.haversine(here, it);
+            if (d > 2200) return;
+            if (base.stations.some((b) => b.name === it.name || U.haversine(b, it) < 25)) return;
+            const cat = it.category || '';
+            base.stations.push({
+              id: it.id, placeId: it.placeId || '', name: it.name, lat: it.lat, lng: it.lng, kind: 'train',
+              category: cat, lines: Geo.linesFromCategory(cat).join(','), distance: d, source: 'kakao',
+            });
+          });
+        } catch (e) {}
+      })(),
+      (async () => {
+        try {
+          const tg = await withTimeout(Geo.tagoNearby(lat, lng), 3500, []);
+          (tg || []).forEach((s) => {
+            if (s.distance > 1300) return;
+            if (base.buses.some((b) => b.name === s.name || U.haversine(b, s) < 25)) return;
+            base.buses.push(s);
+          });
+        } catch (e) {}
+      })(),
+    ]);
+    // 3) 둘 다 비었을 때만 OSM 보강 (Overpass는 느리므로 2.5초 상한)
+    if (!base.buses.length && !base.stations.length) {
       try {
-        const osm = await Geo.transitNear(lat, lng, { radius: 1400, busRadius: 800 });
-        (osm.stations || []).forEach((s) => {
-          if (base.stations.length < 8 && !base.stations.some((b) => b.name === s.name || U.haversine(b, s) < 25)) base.stations.push(Object.assign({}, s, { source: 'osm' }));
-        });
-        (osm.buses || []).forEach((s) => {
-          if (base.buses.length < 10 && !base.buses.some((b) => b.name === s.name || U.haversine(b, s) < 25)) base.buses.push(Object.assign({}, s, { source: 'osm' }));
-        });
+        const osm = await withTimeout(Geo.transitNear(lat, lng, { radius: 1400, busRadius: 800 }), 2500, null);
+        if (osm) {
+          (osm.stations || []).forEach((s) => {
+            if (base.stations.length < 8 && !base.stations.some((b) => b.name === s.name || U.haversine(b, s) < 25)) base.stations.push(Object.assign({}, s, { source: 'osm' }));
+          });
+          (osm.buses || []).forEach((s) => {
+            if (base.buses.length < 10 && !base.buses.some((b) => b.name === s.name || U.haversine(b, s) < 25)) base.buses.push(Object.assign({}, s, { source: 'osm' }));
+          });
+        }
       } catch (e) {}
     }
     base.buses.sort((a, b) => a.distance - b.distance);
@@ -1683,16 +1792,22 @@
     const r = App.route;
     if (!r.from || !r.to) return;
     const seq = ++App.transitSeq;
+    const t0 = performance.now();
     r.transitLoading = true; r.transitPlan = null; r.transitError = null;
     renderRoute();
+    // 엣지 플래너(Worker /transit)를 즉시 출발 — 양끝+중간 정류소 경유 노선을 엣지에서 병렬 조회한다.
+    const workerPromise = (window.Api && window.Api.transit)
+      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 9500, k: 4, mk: 2 }).catch(() => null)
+      : Promise.resolve(null);
     try {
       const [fromData, toData] = await Promise.all([
-        transitNearRich(r.from.lat, r.from.lng),
-        transitNearRich(r.to.lat, r.to.lng),
+        transitStationsQuick(r.from.lat, r.from.lng),
+        transitStationsQuick(r.to.lat, r.to.lng),
       ]);
       if (seq !== App.transitSeq) return;
-      const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings });
+      const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings, workerPromise: workerPromise });
       if (seq !== App.transitSeq) return;
+      plan.clientMs = Math.round(performance.now() - t0);
       const nf = (plan.near && plan.near.from) || fromData;
       const nt = (plan.near && plan.near.to) || toData;
       r.transit = { from: nf, to: nt };
@@ -1734,6 +1849,7 @@
     App.busStop = stop;
     App.busArrivals = null;
     App.busRoutes = [];
+    ensureLeftRoute('busstop');
     App.view = 'busstop';
     renderBusStop();
     openPanel();
@@ -1889,6 +2005,7 @@
       vehicleType: route.vehicleType || route.veh || '',
       info: null, stops: null, buses: null, loading: true, notice: '', loaded: false,
     };
+    ensureLeftRoute('busroute');
     App.view = 'busroute';
     renderBusRoute();
     openPanel();
@@ -2006,6 +2123,7 @@
       lat: stn.lat, lng: stn.lng, category: stn.category || '', placeId: stn.placeId || stn.id ? String(stn.placeId || '').replace(/^kakao:/, '') : '',
       lines: lines, live: null, liveLoading: true, exits: null, exitsLoading: true, extra: null,
     };
+    ensureLeftRoute('subway');
     App.view = 'subway';
     renderSubway();
     openPanel();
@@ -2015,22 +2133,33 @@
   async function loadSubwayData() {
     const sub = App.subway;
     if (!sub) return;
-    const jobs = [
-      Geo.subwayArrivals ? Geo.subwayArrivals(sub.name.replace(/역$/, '')) : Promise.resolve(null),
-      Geo.stationExits ? Geo.stationExits(sub.lat, sub.lng) : Promise.resolve([]),
-      sub.placeId && Geo.placeDetail ? Geo.placeDetail(sub.placeId) : Promise.resolve(null),
-    ];
-    const [live, exits, extra] = await Promise.all(jobs.map((p) => Promise.resolve(p).catch(() => null)));
-    if (App.subway !== sub) return;
-    sub.live = live; sub.liveLoading = false;
-    sub.exits = exits || []; sub.exitsLoading = false;
-    sub.extra = extra || null;
-    if (live && live.ok && live.items && live.items.length) {
-      const ls = [];
-      live.items.forEach((it) => { if (it.line && ls.indexOf(it.line) < 0) ls.push(it.line); });
-      if (ls.length) sub.lines = ls;
-    }
-    renderSubway(true);
+    // 세 조회를 병렬로 띄우고, 도착하는 대로 부분 갱신한다 (2.8~3초 타임아웃).
+    const safeRender = () => { if (App.subway === sub && App.view === 'subway') renderSubway(true); };
+    const liveP = withTimeout((Geo.subwayArrivals ? Geo.subwayArrivals(sub.name.replace(/역$/, ''), 3500) : Promise.resolve(null)), 3500, null).catch(() => null);
+    const exitsP = withTimeout((Geo.stationExits ? Geo.stationExits(sub.lat, sub.lng) : Promise.resolve([])), 3000, []).catch(() => []);
+    const extraP = sub.placeId && Geo.placeDetail ? withTimeout(Geo.placeDetail(sub.placeId, 3000), 3000, null).catch(() => null) : Promise.resolve(null);
+    await Promise.all([
+      liveP.then((live) => {
+        if (App.subway !== sub) return;
+        sub.live = live; sub.liveLoading = false;
+        if (live && live.ok && live.items && live.items.length) {
+          const ls = [];
+          live.items.forEach((it) => { if (it.line && ls.indexOf(it.line) < 0) ls.push(it.line); });
+          if (ls.length) sub.lines = ls;
+        }
+        safeRender();
+      }),
+      exitsP.then((exits) => {
+        if (App.subway !== sub) return;
+        sub.exits = exits || []; sub.exitsLoading = false;
+        safeRender();
+      }),
+      extraP.then((extra) => {
+        if (App.subway !== sub) return;
+        sub.extra = extra || null;
+        safeRender();
+      }),
+    ]);
   }
 
   function renderSubway(keepScroll) {
@@ -2103,6 +2232,7 @@
     if (App.engine && App.engine.setTraffic) { try { App.engine.setTraffic(App.traffic.on); } catch (e) {} }
     if (!App.traffic.on) { toast('교통정보 레이어를 껐어요'); if (App.view === 'traffic') closePanel(); return; }
     toast('실시간 교통정보를 켰어요');
+    ensureLeftRoute('traffic');
     App.view = 'traffic';
     renderTrafficView();
     openPanel();
@@ -2229,6 +2359,7 @@
   function openCctv(cam) {
     if (!cam) return;
     App.cctv.current = cam;
+    ensureLeftRoute('cctv');
     App.view = 'cctv';
     renderCctvView();
     openPanel();
@@ -2302,7 +2433,7 @@
       lat: stop.lat, lng: stop.lng, updatedAt: Date.now(),
     };
     U.writeLS('velomaps.busPin', App.busPin);
-    if (window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+    requestNativeNotification(true);
     pushBusPin();
     startBusPinTicker();
     renderBusBanner();
@@ -2403,7 +2534,7 @@
   function startTransitNav() {
     const plan = App.route.transitPlan;
     if (!plan) return;
-    if (window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+    requestNativeNotification(true);
     Nav.on = true; Nav.transit = true; Nav.arrived = false; Nav.sim = true; Nav.follow = true;
     let acc = 0;
     Nav.tSteps = (plan.legs || []).map((leg) => {
@@ -2546,7 +2677,8 @@
     const id = d.id;
     if (id === 'navLive' || id === 'busLive' || id === 'widgetAuto') {
       S.setSettings({ [id]: !!d.on }, { immediate: true });
-      if (id === 'navLive' && d.on && window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+      if (id === 'navLive' && d.on) requestNativeNotification(true);
+      if (id === 'navLive' && !d.on) { if (Nav.on) stopNav(); else if (window.VeloMapsNav) { try { VeloMapsNav.stop(); } catch (e) {} } }
       if (id === 'busLive' && !d.on) unpinBus();
       if (id === 'widgetAuto' && d.on) pushWidgetState(true);
       toast(({ navLive: '길안내 나우바', busLive: '버스 나우바 고정', widgetAuto: '위젯 자동 갱신' })[id] + (d.on ? ' 켰어요' : ' 껐어요'));
@@ -2582,7 +2714,10 @@
         VeloUI.switchHtml('busLive', s.busLive !== false, '버스 실시간 나우바 고정', '고정한 정류장·노선의 도착 시간을 계속 갱신합니다') +
         VeloUI.switchHtml('widgetAuto', s.widgetAuto !== false, '홈 화면 위젯 자동 갱신', '집·회사·최근 검색을 위젯에 바로 반영합니다')
       ) : '') +
-      '<p class="set-note">앱에서 처음 켜면 알림 권한을 한 번 요청합니다. 나우바가 안 보이면 설정의 라이브 활동/알림에서 Velo Maps를 허용해 주세요.</p></div>';
+      ((window.VeloMapsNav && VeloMapsNav.isNative && VeloMapsNav.isNative())
+        ? '<div class="sheet-actions" style="margin-top:8px"><button type="button" class="btn ghost wide" data-act="open-notif-settings">' + I.svg('settings') + '알림·나우바 설정 열기</button></div>'
+        : '') +
+      '<p class="set-note">앱에서 처음 켜면 알림 권한을 한 번 요청합니다. 나우바가 안 보이면 설정의 알림·라이브 업데이트(또는 잠금화면 및 AOD > Now bar)에서 Velo Maps를 허용해 주세요.</p></div>';
 
     html += '<div class="set-block" id="lkBlock">' + accountHtml() + '</div>';
 
@@ -2851,6 +2986,7 @@
       case 'bs-pin': pinBusRoute(b.dataset.route, b.dataset.eta, b.dataset.stops, currentBusStopFromButton(b)); break;
       case 'bs-refresh': refreshBusStop(); break;
       case 'bs-back': if (App.busStop) { App.view = 'busstop'; renderBusStop(); openPanel(); } else { App.view = 'route'; renderRoute(); openPanel(); } break;
+      case 'open-notif-settings': if (window.VeloMapsNav) { try { VeloMapsNav.openNotificationSettings(); } catch (e) {} } break;
 
       // LK account
       case 'lk-send': sendLkCode(); break;
@@ -3134,12 +3270,31 @@
   let lastNavPush = { at: 0, key: '' };
   function emitNavState(st) {
     if (!window.VeloMapsNav) return;
+    if (S.settings.navLive === false) return;
     const key = [st.mode, st.action, st.road, st.distanceText, st.remainText, st.etaText, Math.round(st.progress || 0), st.arrived ? 1 : 0].join('|');
     const now = Date.now();
     if (key === lastNavPush.key && now - lastNavPush.at < 1500) return;
     if (key === lastNavPush.key && now - lastNavPush.at < 350) return;
     lastNavPush = { at: now, key: key };
     try { VeloMapsNav.update(st); } catch (e) {}
+  }
+
+  /** 앱 네이티브 알림 권한 요청 + 나우바 라이브 승격 상태 안내 */
+  function requestNativeNotification(hint) {
+    if (!window.VeloMapsNav) return;
+    try { VeloMapsNav.requestNotification(); } catch (e) {}
+    if (!hint || !VeloMapsNav.notificationState) return;
+    try {
+      const st = VeloMapsNav.notificationState();
+      if (st && st.notifications && st.sdk >= 33 && st.sdk < 36) return;
+      if (st && st.sdk >= 36 && st.notifications && st.canPostPromoted === false) {
+        toast('나우바 라이브 표시가 꺼져 있어요. 설정 > 알림 > 라이브 업데이트에서 Velo Maps를 허용해 주세요', 4200);
+      }
+    } catch (e) {}
+  }
+  function onNotificationResult(ok) {
+    if (ok) toast('알림 권한이 허용됐어요');
+    else toast('알림 권한이 거부되어 나우바에 보이지 않아요. 설정 > 앱 > Velo Maps > 알림에서 허용해 주세요', 4200);
   }
 
   function updateNavHud() {
@@ -3217,7 +3372,7 @@
     }
     const d = App.route.data;
     if (!d || !d.coords || d.coords.length < 2) { toast('먼저 경로를 찾아 주세요'); return; }
-    if (window.VeloMapsNav) { try { VeloMapsNav.requestNotification(); } catch (e) {} }
+    requestNativeNotification(true);
     if (d.steps && d.steps.some((s) => /페리|ferry/i.test(s.text || ''))) { /* still fine */ }
     Nav.data = d;
     Nav.coords = d.coords;
@@ -3367,8 +3522,10 @@
     if (window.VeloMapsNav) { try { VeloMapsNav.stop(); } catch (e) {} }
     lastNavPush = { at: 0, key: '' };
     if (App.engine) App.engine.resetBearing();
+    // 길안내를 종료하면 지도 위 경로선·출발/도착 마커도 함께 지우고 탐색 화면으로 돌아간다.
+    clearRouteFromMap();
     if (wasOn) pushWidgetState();
-    showView('route');
+    closePanel();
   }
 
   /** 길안내 중 '현위치' 버튼 상태 */
@@ -3463,52 +3620,70 @@
   /* map interactions                                                    */
   /* ------------------------------------------------------------------ */
   let clickTimer = null;
+  let mapTapSeq = 0;
   function onMapClick(p) {
     if (App.pick.active) return;
     if (App.measure.active) { addMeasurePoint(p); return; }
     clearTimeout(clickTimer);
-    clickTimer = setTimeout(async () => {
-      // 1) 지도 탭 지점 근처(28m, 여유 40m)의 TAGO 정류장을 먼저 찾는다 — 카카오 POI에는 버스정류장이 없다.
-      let busStop = null;
+    clickTimer = setTimeout(() => { resolveMapTap(p); }, 120);
+  }
+  /** 지도 탭: 시트를 즉시 열고, TAGO 정류장·카카오 역지오코딩을 병렬로 확인해 나중에 교체한다. */
+  async function resolveMapTap(p) {
+    const seq = ++mapTapSeq;
+    const t0 = performance.now();
+    // 1) 즉시 기본 시트 — 좌표 기반으로 바로 띄운다 (0ms 지연).
+    openPlace({ id: 'map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6), name: '장소', lat: p.lat, lng: p.lng, address: '', kind: 'point', pending: true }, { from: 'map', fromMap: true });
+    window.__mapTapMs = Math.round(performance.now() - t0);
+    // 2) 백그라운드: TAGO 근처 정류소 + 역지오코딩을 동시에, 짧은 타임아웃으로
+    const tagoP = (async () => {
+      if (!Geo.tagoNearby) return null;
       try {
-        if (Geo.tagoNearby) {
-          let near = await Geo.tagoNearby(p.lat, p.lng);
-          if (!near || !near.length) { await new Promise((r) => setTimeout(r, 450)); near = await Geo.tagoNearby(p.lat, p.lng); }
-          const hit = (near || []).find((s) => s.distance <= 28) || ((near && near[0] && near[0].distance <= 40) ? near[0] : null);
-          if (hit) busStop = hit;
-        }
-      } catch (e) {}
-      if (busStop) { openBusStop(Object.assign({ source: 'map' }, busStop)); return; }
+        let near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 2600, null);
+        if (!near || !near.length) near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 1600, null);
+        const hit = (near || []).find((s) => s.distance <= 28) || ((near && near[0] && near[0].distance <= 40) ? near[0] : null);
+        return hit || null;
+      } catch (e) { return null; }
+    })();
+    const revP = (async () => {
       try {
-        const rev = App.engineName === 'kakao' && App.engine.reverse
-          ? await App.engine.reverse(p.lat, p.lng)
-          : await Geo.reverse(p.lat, p.lng);
-        const blob = String(rev.kind || '') + ' ' + String(rev.category || '') + ' ' + String(rev.name || '');
-        if (/버스\s*정류|\bbus\b/i.test(blob)) {
-          openBusStop({ id: 'map:bus:' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5), name: rev.name || '버스 정류장', lat: rev.lat || p.lat, lng: rev.lng || p.lng, kind: 'bus', lines: rev.lines || '', stopNo: rev.stopNo || '' });
-          return;
-        }
-        if (/subway|SW8|지하철|전철/i.test(blob)) {
-          openSubway({ name: rev.name || '지하철역', lat: rev.lat || p.lat, lng: rev.lng || p.lng, category: rev.category || '', placeId: rev.placeId || '' });
-          return;
-        }
-        openPlace({
-          id: rev.id || ('map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6)),
-          name: rev.name,
-          lat: rev.lat || p.lat,
-          lng: rev.lng || p.lng,
-          address: rev.address,
-          kind: rev.kind || 'point',
-          source: rev.source,
-          phone: rev.phone,
-          url: rev.url,
-          placeId: rev.placeId || '', category: rev.category || '',
-          roadAddress: rev.roadAddress || '', jibunAddress: rev.jibunAddress || '',
-        }, { from: 'map', fromMap: true });
-      } catch (e) {
-        openPlace({ id: 'map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6), name: '지도 위치', lat: p.lat, lng: p.lng, address: p.lat.toFixed(5) + ', ' + p.lng.toFixed(5), kind: 'point' }, { from: 'map', fromMap: true });
+        const rp = App.engineName === 'kakao' && App.engine && App.engine.reverse ? App.engine.reverse(p.lat, p.lng) : Geo.reverse(p.lat, p.lng);
+        return await withTimeout(rp, 2800, null);
+      } catch (e) { return null; }
+    })();
+    const [busStop, rev] = await Promise.all([tagoP, revP]);
+    if (seq !== mapTapSeq) return; // 더 새로운 탭이 있으면 무시
+    if (busStop) { openBusStop(Object.assign({ source: 'map' }, busStop)); return; }
+    if (rev) {
+      const blob = String(rev.kind || '') + ' ' + String(rev.category || '') + ' ' + String(rev.name || '');
+      if (/버스\s*정류|\bbus\b/i.test(blob) && rev.kind === 'bus') {
+        openBusStop({ id: 'map:bus:' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5), name: rev.name || '버스 정류장', lat: rev.lat || p.lat, lng: rev.lng || p.lng, kind: 'bus', lines: rev.lines || '', stopNo: rev.stopNo || '' });
+        return;
       }
-    }, 180);
+      if (rev.kind === 'subway' || /subway|SW8|지하철|전철/i.test(blob)) {
+        openSubway({ name: rev.name || '지하철역', lat: rev.lat || p.lat, lng: rev.lng || p.lng, category: rev.category || '', placeId: rev.placeId || '' });
+        return;
+      }
+      openPlace({
+        id: rev.id || ('map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6)),
+        name: rev.name && rev.name !== '지도 위치' ? rev.name : '장소',
+        lat: rev.lat || p.lat,
+        lng: rev.lng || p.lng,
+        address: rev.address,
+        kind: rev.kind || 'point',
+        source: rev.source,
+        phone: rev.phone,
+        url: rev.url,
+        placeId: rev.placeId || '', category: rev.category || '',
+        roadAddress: rev.roadAddress || '', jibunAddress: rev.jibunAddress || '',
+      }, { from: 'map', fromMap: true });
+      return;
+    }
+    // 역지오코딩도 실패/지연이면 즉시 시트의 '확인 중' 문구만 정리한다.
+    if (App.detail && App.detail.pending && Math.abs(App.detail.lat - p.lat) < 1e-6) {
+      App.detail.pending = false;
+      App.detail.address = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
+      patchDetail();
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -3648,7 +3823,8 @@
     }
   }
   window.VeloMapsApp = {
-    handleBack: handleBack, performAction: performAction, onNativeStop: onNativeStop,
+    handleBack: handleBack, performAction: performAction, onNativeStop: onNativeStop, onNotificationResult: onNotificationResult,
+    clearRouteFromMap: clearRouteFromMap,
     // QA / shell hooks
     openBusStop: openBusStop, pinBusRoute: pinBusRoute, unpinBus: unpinBus, tickBusPin: tickBusPin,
     computeTransitPlan: computeTransitPlan, startTransitNav: startTransitNav, stopNav: stopNav, navStart: navStart,
