@@ -401,26 +401,32 @@
             return best ? placeItem(best) : null;
           };
 
+          // 건물명이 있으면 그것을 먼저 찾고, 없거나 빗나가면 카테고리들을 병렬로 훑는다 (순차 대기 제거).
+          const searchCats = () => {
+            const cats = ['SW8', 'AT4', 'CT1', 'FD6', 'CE7', 'CS2'];
+            let pending = cats.length, done = false;
+            cats.forEach((code) => {
+              try {
+                this.places.categorySearch(code, (data, st) => {
+                  if (!done) {
+                    const h = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
+                    if (h) { done = true; return resolve(h); }
+                  }
+                  pending -= 1;
+                  if (pending <= 0 && !done) { done = true; resolve(fallback); }
+                }, { location: pos, radius: 45, sort: kakao.maps.services.SortBy.DISTANCE, size: 3 });
+              } catch (e) { pending -= 1; if (pending <= 0 && !done) { done = true; resolve(fallback); } }
+            });
+          };
           if (bName) {
             this.places.keywordSearch(bName, (data, st) => {
               const hit = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
               if (hit) return resolve(hit);
-              resolve(fallback);
+              searchCats();
             }, { location: pos, radius: 100, sort: kakao.maps.services.SortBy.DISTANCE, size: 5 });
             return;
           }
-
-          const cats = ['SW8', 'AT4', 'CT1', 'FD6', 'CE7', 'CS2'];
-          let idx = 0;
-          const tryNextCat = () => {
-            if (idx >= cats.length) return resolve(fallback);
-            this.places.categorySearch(cats[idx++], (data, st) => {
-              const hit = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
-              if (hit) return resolve(hit);
-              tryNextCat();
-            }, { location: pos, radius: 45, sort: kakao.maps.services.SortBy.DISTANCE, size: 3 });
-          };
-          tryNextCat();
+          searchCats();
         });
       });
     }
