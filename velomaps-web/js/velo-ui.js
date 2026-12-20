@@ -80,22 +80,30 @@ window.VeloUI = (function () {
        웹 단독이면 settings.tagoProxy(있을 때) 또는 null(안내 폴백). */
     fetchTago(endpoint, params) {
       return new Promise((resolve) => {
-        try {
-          const n = window.VeloMapsNative;
-          if (n && typeof n.fetchTago === 'function') {
-            bridge.record('tago', { endpoint: endpoint, params: params || {} });
-            const raw = n.fetchTago(String(endpoint), JSON.stringify(params || {}));
-            try { resolve(raw ? JSON.parse(String(raw)) : null); } catch (e) { resolve(null); }
-            return;
-          }
-        } catch (e) {}
-        const st = (window.Store && window.Store.settings) || {};
-        const proxy = st.tagoProxy || '';
-        if (!proxy) { resolve(null); return; }
-        try {
-          const qs = new URLSearchParams(Object.assign({ endpoint: endpoint }, params || {})).toString();
-          window.U.fetchJSON(proxy + (proxy.indexOf('?') >= 0 ? '&' : '?') + qs, null, 9000).then(resolve).catch(() => resolve(null));
-        } catch (e) { resolve(null); }
+        (async () => {
+          try {
+            // 1) Cloudflare Worker 프록시 (웹·앱 공통, 키는 서버에만)
+            if (window.Api && window.Api.tagoRaw) {
+              bridge.record('tago', { endpoint: endpoint, params: params || {} });
+              const r = await window.Api.tagoRaw(endpoint, params || {});
+              if (r) return resolve(r);
+            }
+            // 2) 구버전 APK 네이티브 브리지 (키가 있을 때만)
+            const n = window.VeloMapsNative;
+            if (n && typeof n.fetchTago === 'function' && (!n.hasTagoKey || n.hasTagoKey())) {
+              const raw = n.fetchTago(String(endpoint), JSON.stringify(params || {}));
+              try { const parsed = raw ? JSON.parse(String(raw)) : null; if (parsed) return resolve(parsed); } catch (e) {}
+            }
+            // 3) 사용자 지정 프록시
+            const st = (window.Store && window.Store.settings) || {};
+            const proxy = st.tagoProxy || '';
+            if (!proxy) { resolve(null); return; }
+            try {
+              const qs = new URLSearchParams(Object.assign({ endpoint: endpoint }, params || {})).toString();
+              window.U.fetchJSON(proxy + (proxy.indexOf('?') >= 0 ? '&' : '?') + qs, null, 9000).then(resolve).catch(() => resolve(null));
+            } catch (e) { resolve(null); }
+          } catch (e) { resolve(null); }
+        })();
       });
     },
     isNative: () => Native.available(),
