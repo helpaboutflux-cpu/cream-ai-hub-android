@@ -2191,7 +2191,17 @@
     if (res && res.ok) {
       App.cctv.items = res.items || [];
       App.cctv.at = Date.now();
-      if (App.engine.showCctv) App.engine.showCctv(App.cctv.items, openCctv);
+      if (App.engine.showCctv) {
+        App.engine.showCctv(App.cctv.items, openCctv);
+        // 카카오 CustomOverlay가 첫 시도에 DOM에 붙지 않는 경우가 있어 한 번 더 확인해 붙인다.
+        const retryItems = App.cctv.items;
+        setTimeout(() => {
+          if (App.cctv.on && App.engine && App.engine.showCctv && retryItems.length && !document.querySelector('.mk-cctv')) {
+            try { if (App.engine.map && App.engine.map.relayout) App.engine.map.relayout(); } catch (e) {}
+            App.engine.showCctv(retryItems, openCctv);
+          }
+        }, 500);
+      }
       if (showToast) toast(App.cctv.items.length ? 'CCTV ' + App.cctv.items.length + '곳을 표시했어요' : '이 영역에는 CCTV가 없어요');
     } else if (showToast) {
       // 국가교통정보센터 서버가 일시적으로 응답하지 않을 때 — 레이어를 꺼 두고 다시 시도를 안내한다.
