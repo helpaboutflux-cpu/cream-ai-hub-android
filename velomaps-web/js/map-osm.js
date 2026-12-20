@@ -95,6 +95,9 @@
       this.routeMode = 'car';
       this.measurePoints = [];
       this.measureMarkers = [];
+      this._cctv = [];
+      this._traffic = [];
+      this._trafficOn = false;
       this.ready = false;
       this._readyWaiters = [];
       this.onMarkerClick = this.opts.onMarkerClick || function () {};
@@ -117,8 +120,15 @@
       });
       this.map = map;
       if (this.container) this.container.classList.toggle('is-night', this.styleName === 'dark');
-      map.on('dragstart', () => { if (this.opts.onUserPan) this.opts.onUserPan(); });
-      map.on('rotatestart', (e) => { if (e && e.originalEvent && this.opts.onUserPan) this.opts.onUserPan(); });
+      // 사용자가 지도를 직접 드래그·회전·줌할 때만 자동 추적을 해제한다 (프로그램 이동은 originalEvent 없음)
+      const userPan = () => { if (this.opts.onUserPan) this.opts.onUserPan(); };
+      map.on('dragstart', userPan);
+      map.on('rotatestart', (e) => { if (e && e.originalEvent) userPan(); });
+      map.on('zoomstart', (e) => { if (e && e.originalEvent) userPan(); });
+      if (this.container) {
+        this.container.addEventListener('wheel', userPan, { passive: true });
+        this.container.addEventListener('touchstart', (e) => { if (e.touches && e.touches.length >= 2) userPan(); }, { passive: true });
+      }
       map.touchZoomRotate.enableRotation();
       map.dragRotate.enable();
       map.keyboard.enable();
@@ -258,6 +268,47 @@
       if (token !== this._styleToken || !this.map) return;
       this.map.setStyle(style);
     }
+
+    /* ---------- traffic & CCTV overlays ---------- */
+    setTraffic(on) {
+      this._trafficOn = !!on;
+      if (!on) this.clearTraffic();
+      return true;
+    }
+    /** 고속도로 소통 지점(좌표가 있는 경우)을 원활·서행·정체 색 점으로 그린다. */
+    showTraffic(items) {
+      this.clearTraffic();
+      const map = this.map;
+      if (!map) return;
+      (items || []).forEach((it) => {
+        const x = Number(it.x != null ? it.x : it.lng); const y = Number(it.y != null ? it.y : it.lat);
+        if (!isFinite(x) || !isFinite(y)) return;
+        const grade = String(it.grade || '1');
+        const el = document.createElement('div');
+        el.className = 'mk-traffic g' + grade;
+        el.title = (it.conzone || it.name || '') + ' · ' + (it.gradeLabel || '') + (it.speed != null ? ' · ' + it.speed + 'km/h' : '');
+        const m = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([x, y]).addTo(map);
+        this._traffic.push(m);
+      });
+    }
+    clearTraffic() { this._traffic.forEach((m) => m.remove()); this._traffic = []; }
+    showCctv(items, onTap) {
+      this.clearCctv();
+      const map = this.map;
+      if (!map) return;
+      (items || []).forEach((it) => {
+        const x = Number(it.x != null ? it.x : it.lng); const y = Number(it.y != null ? it.y : it.lat);
+        if (!isFinite(x) || !isFinite(y)) return;
+        const el = document.createElement('div');
+        el.className = 'mk-cctv';
+        el.innerHTML = '<i>' + I.svg('camera') + '</i>';
+        el.title = it.name || 'CCTV';
+        el.addEventListener('click', (ev) => { ev.stopPropagation(); onTap(it); });
+        const m = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 4] }).setLngLat([x, y]).addTo(map);
+        this._cctv.push(m);
+      });
+    }
+    clearCctv() { this._cctv.forEach((m) => m.remove()); this._cctv = []; }
 
     navPose(lat, lng, bearing, pitch, zoom) {
       if (!this.map) return;
@@ -440,7 +491,7 @@
     }
 
     resize() { if (this.map) this.map.resize(); }
-    destroy() { if (this.map) { this.map.remove(); this.map = null; } }
+    destroy() { this.clearCctv(); this.clearTraffic(); if (this.map) { this.map.remove(); this.map = null; } }
   }
 
   window.OsmEngine = OsmEngine;
