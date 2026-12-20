@@ -330,7 +330,7 @@
       this.polyline = new window.kakao.maps.Polyline({
         path: path,
         strokeWeight: 5,
-        strokeColor: mode === 'walk' ? '#1f7a4d' : '#7c5cf0',
+        strokeColor: mode === 'walk' ? '#1f7a4d' : '#F43F5E',
         strokeOpacity: 0.95,
         strokeStyle: mode === 'walk' ? 'dashed' : 'solid',
         strokeStyle: mode === 'walk' ? 'shortdash' : 'solid',
@@ -352,7 +352,7 @@
       if (pts.length > 1) {
         this.measureLine = new window.kakao.maps.Polyline({
           path: pts.map((p) => new window.kakao.maps.LatLng(p.lat, p.lng)),
-          strokeWeight: 4, strokeColor: '#7c5cf0', strokeOpacity: 0.95, strokeStyle: 'shortdash',
+          strokeWeight: 4, strokeColor: '#FB923C', strokeOpacity: 0.95, strokeStyle: 'shortdash',
         });
         this.measureLine.setMap(this.map);
       }
