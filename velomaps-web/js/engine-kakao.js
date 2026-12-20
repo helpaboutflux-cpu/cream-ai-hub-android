@@ -167,8 +167,13 @@
     flyTo(lat, lng, zoom) {
       if (!this.map || !window.kakao) return;
       this._progUntil = Date.now() + 900;
-      this.map.panTo(new window.kakao.maps.LatLng(lat, lng));
-      if (zoom != null) this.map.setLevel(Math.max(1, Math.min(14, 20 - Math.round(zoom))), { animate: true });
+      const pos = new window.kakao.maps.LatLng(lat, lng);
+      // 줌 레벨을 먼저 바꾼 뒤 panTo — 카카오맵은 레벨 애니메이션이 진행 중인 panTo를 취소한다
+      if (zoom != null) {
+        const lv = Math.max(1, Math.min(14, 20 - Math.round(zoom)));
+        if (this.map.getLevel() !== lv) this.map.setLevel(lv);
+      }
+      this.map.panTo(pos);
     }
 
     easeTo(lat, lng, zoom) { this.flyTo(lat, lng, zoom); }
@@ -191,6 +196,8 @@
       this._progUntil = Date.now() + 700;
       this.map.setLevel(Math.max(1, Math.min(14, this.map.getLevel() - d)), { animate: true });
     }
+
+    /** 길안내 카메라 — 레벨이 같으면 매 틱마다 panTo로 따라간다. */
     resetBearing() {}
     getBearing() { return 0; }
     resize() { if (this.map && window.kakao) this.map.relayout(); }
