@@ -3569,7 +3569,7 @@
         const k = 'H' + a.id + '@' + th;
         if (Nav.lastSpoke[k]) continue;
         Nav.lastSpoke[k] = 1;
-        if (th === 300) Nav.lastSpoke['H' + a.id + '@150'] = 1; // late entry: don't repeat right away
+        if (th === 300 && d <= 150) Nav.lastSpoke['H' + a.id + '@150'] = 1; // late entry: don't repeat right away
         if (!Nav.arrived) speak(Hazards.voiceText(a, d));
         return;
       }
