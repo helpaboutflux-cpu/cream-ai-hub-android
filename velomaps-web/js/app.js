@@ -1077,8 +1077,7 @@
       html += '<div class="sheet-actions"><button type="button" class="btn solid wide" data-act="detail-bus-pin" data-lat="' + p.lat + '" data-lng="' + p.lng + '" data-name="' + U.esc(p.name || '버스 정류장') + '" data-lines="' + U.esc(p.lines || '') + '">' + I.svg('bus') + '나우바에 고정 · 실시간 보기</button></div>';
     }
 
-    html += '<div class="sheet-actions"><a class="btn ghost wide mb-arrow" href="' + U.externalLinks(p).kakao + '" target="_blank" rel="noopener">' + I.svg('arrow') + '카카오맵에서 열기</a>' +
-      (saved ? '<button type="button" class="btn danger" data-act="delete-saved" data-id="' + U.esc(saved.id) + '">' + I.svg('trash') + '빼기</button>' : '') + '</div>';
+    if (saved) html += '<div class="sheet-actions"><button type="button" class="btn danger wide" data-act="delete-saved" data-id="' + U.esc(saved.id) + '">' + I.svg('trash') + '빼기</button></div>';
 
     if (!saved) html += '<p class="detail-note">저장하면 집·학교/회사·맛집·가볼 곳으로 묶어 두고 LK 계정으로 기기 간에 이어 쓸 수 있어요.</p>';
 
@@ -1177,11 +1176,11 @@
     const seq = (App.roadview.seq = (App.roadview.seq || 0) + 1);
     box.hidden = false;
     box.innerHTML = '<div class="rv-view" id="rvView"><div class="rv-loading"><span class="spinner"></span>로드뷰를 불러오는 중…</div></div>' +
-      '<div class="rv-foot"><span>' + I.svg('pano') + '카카오 로드뷰</span><a target="_blank" rel="noopener" href="https://map.kakao.com/link/roadview/' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6) + '">카카오맵에서 열기' + I.svg('arrow') + '</a></div>';
+      '<div class="rv-foot"><span>' + I.svg('pano') + '카카오 로드뷰</span></div>';
     I.mount(box);
     const noRoad = (msg) => {
       const el = $('#rvView');
-      if (el) el.innerHTML = '<div class="rv-empty">' + I.svg('pano') + '<b>' + U.esc(msg || '이 위치에는 로드뷰가 없어요') + '</b><p>카카오맵에서 주변 로드뷰를 볼 수 있어요.</p></div>';
+      if (el) el.innerHTML = '<div class="rv-empty">' + I.svg('pano') + '<b>' + U.esc(msg || '이 위치에는 로드뷰가 없어요') + '</b><p>다른 장소를 선택해 보세요.</p></div>';
     };
     try {
       if (!(window.kakao && window.kakao.maps && window.kakao.maps.Roadview) && window.KakaoEngine && KakaoEngine.load) {
@@ -1219,13 +1218,52 @@
   }
 
   function detailMiniMapHtml(p, live) {
-    const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(p.name || ('장소 ' + p.lat.toFixed(4)));
     live.innerHTML = '<canvas class="dp-canvas" width="640" height="300"></canvas>' +
       '<span class="dp-pin">' + I.svg('pin') + '</span>' +
-      '<span class="dp-tag">' + I.svg('map') + '지도 미리보기</span>' +
-      '<a class="dp-kakao" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">카카오맵에서 사진 보기' + I.svg('arrow') + '</a>';
+      '<span class="dp-tag">' + I.svg('map') + '지도 미리보기</span>';
     const c = live.querySelector('canvas');
     if (c && window.Photo) Photo.drawMiniMap(c, p.lat, p.lng, 16);
+  }
+
+  /** 사진이 없는 장소: 카카오 로드뷰 파노라마(근처 파노 없으면 지도 미리보기). */
+  async function showDetailRoadviewOrMap(p, live, token) {
+    try {
+      if (!(window.kakao && window.kakao.maps && window.kakao.maps.Roadview && window.kakao.maps.RoadviewClient) && window.KakaoEngine && KakaoEngine.load && S.settings.kakaoJs) {
+        await withTimeout(KakaoEngine.load(S.settings.kakaoJs), 2500, null);
+      }
+      if (token !== App.photoSeq) return;
+      const kakao = window.kakao;
+      if (kakao && kakao.maps && kakao.maps.Roadview && kakao.maps.RoadviewClient) {
+        const pos = new kakao.maps.LatLng(p.lat, p.lng);
+        const pid = await new Promise((resolve) => {
+          let done = false;
+          const timer = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 2500);
+          try {
+            new kakao.maps.RoadviewClient().getNearestPanoId(pos, 80, (id) => { if (!done) { done = true; clearTimeout(timer); resolve(id || null); } });
+          } catch (e) { if (!done) { done = true; clearTimeout(timer); resolve(null); } }
+        });
+        if (token !== App.photoSeq) return;
+        const box = $('#dp');
+        if (box && pid) {
+          box.innerHTML = '<div class="dp-roadview" id="dpRoadview"></div>' +
+            '<span class="dp-tag">' + I.svg('pano') + '카카오 로드뷰</span>';
+          I.mount(box);
+          try {
+            const el = $('#dpRoadview');
+            const rv = new kakao.maps.Roadview(el);
+            kakao.maps.event.addListener(rv, 'init', () => { try { rv.relayout(); } catch (e) {} });
+            rv.setPanoId(pid, pos);
+            App.detailPano = { id: pid, rv: rv };
+          } catch (e) {
+            detailMiniMapHtml(p, box);
+          }
+          return;
+        }
+      }
+    } catch (e) { /* fall through to map preview */ }
+    if (token !== App.photoSeq) return;
+    const box2 = $('#dp');
+    if (box2) detailMiniMapHtml(p, box2);
   }
 
   async function loadDetailPhoto(p) {
@@ -1248,14 +1286,14 @@
     if (token !== App.photoSeq) return;
     const live = $('#dp');
     if (!live) return;
-    if (!list || !list.length) { detailMiniMapHtml(p, live); return; }
+    if (!list || !list.length) { showDetailRoadviewOrMap(p, live, token); return; }
     let html = '<div class="dp-gallery" id="dpGallery">';
     list.forEach((ph, i) => {
       html += '<div class="dp-slide" data-slide="' + i + '">' +
         '<div class="dp-skel"></div>' +
         '<img class="dp-img" alt="' + U.esc((p.name || '장소') + ' 사진 ' + (i + 1)) + '" loading="' + (i === 0 ? 'eager' : 'lazy') + '" decoding="async" src="' + U.esc(ph.url) + '">' +
         '<span class="dp-tag">' + I.svg('satellite') + U.esc(ph.source || '사진') + '</span>' +
-        (ph.link ? '<a class="dp-credit" href="' + U.esc(ph.link) + '" target="_blank" rel="noopener">' + U.esc(ph.title || '사진 보기') + '</a>' : '') +
+        (ph.link || ph.title ? '<span class="dp-credit">' + U.esc(ph.title || ph.source || '사진') + '</span>' : '') +
         '</div>';
     });
     html += '</div>';
@@ -1440,8 +1478,7 @@
     } else if (r.loading) {
       html += '<div class="skeleton" style="margin-top:12px;height:96px"></div>';
     } else if (r.error) {
-      html += '<div class="warn">' + U.esc(r.error) + '</div><div class="sheet-actions"><button class="btn ghost" data-act="retry-route">다시 시도</button>' +
-        (r.to ? '<a class="btn line" target="_blank" rel="noopener" href="' + U.externalLinks(r.to).kakao + '">카카오맵에서 보기</a>' : '') + '</div>';
+      html += '<div class="warn">' + U.esc(r.error) + '</div><div class="sheet-actions"><button class="btn ghost" data-act="retry-route">다시 시도</button></div>';
     } else if (r.data) {
       const d = r.data;
       const eta = new Date(Date.now() + d.duration * 1000);
@@ -1458,8 +1495,7 @@
         html += '</div>';
       }
       html += '<div class="sheet-actions"><button class="btn solid wide" data-act="nav-start">' + I.svg('turnLeft') + '안내 시작</button>' +
-        '<button class="btn ghost" data-act="clear-route">지우기</button></div>' +
-        '<div class="sheet-actions"><a class="btn line wide" target="_blank" rel="noopener" href="' + U.externalLinks(r.to).kakao + '">카카오맵 안내 열기</a></div>';
+        '<button class="btn ghost" data-act="clear-route">지우기</button></div>';
     } else {
       html += '<div class="empty"><div class="empty-ico">' + I.svg('route') + '</div><b>어디로 갈까요?</b>' +
         '<p>도착지를 검색하거나 지도에서 콕 찍어 정해 보세요. 저장해 둔 집·학교로는 한 번에 경로를 만들 수 있어요.</p></div>';
@@ -1676,12 +1712,7 @@
       });
     }
     if (r.from && r.to) {
-      const k = 'https://map.kakao.com/link/from/' + encodeURIComponent(labelFor(r.from)) + ',' + r.from.lat + ',' + r.from.lng +
-        '/to/' + encodeURIComponent(labelFor(r.to)) + ',' + r.to.lat + ',' + r.to.lng;
-      const n = 'https://map.naver.com/p/directions/' + r.from.lng + ',' + r.from.lat + ',' + encodeURIComponent(labelFor(r.from)) +
-        '/-/' + r.to.lng + ',' + r.to.lat + ',' + encodeURIComponent(labelFor(r.to)) + '/-/transit';
-      html += '<div class="sheet-actions"><a class="btn solid wide" href="' + n + '" target="_blank" rel="noopener">네이버지도 대중교통</a>' +
-        '<a class="btn line" href="' + k + '" target="_blank" rel="noopener">카카오맵</a></div>';
+      html += '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="transit-load">' + I.svg('refresh') + '대중교통 경로 다시 계산</button></div>';
     }
     html += '<p class="hint">대중교통 경로는 주변 정류장·역의 실제 노선(TAGO·카카오)을 교차해 계산하고, 실시간 도착은 자동으로 합산돼요.</p>';
     return html;
@@ -1797,7 +1828,7 @@
     renderRoute();
     // 엣지 플래너(Worker /transit)를 즉시 출발 — 양끝+중간 정류소 경유 노선을 엣지에서 병렬 조회한다.
     const workerPromise = (window.Api && window.Api.transit)
-      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 14000, k: 3, mk: 2 }).catch(() => null)
+      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 14000, k: 2, mk: 2 }).catch(() => null)
       : Promise.resolve(null);
     try {
       const [fromData, toData] = await Promise.all([
@@ -2377,17 +2408,14 @@
     const x = Number(cam.x != null ? cam.x : cam.lng); const y = Number(cam.y != null ? cam.y : cam.lat);
     setHead(cam.name || 'CCTV', '국가교통정보센터 CCTV · 실시간 교통 영상', { back: true });
     const prox = window.Api && Api.cctvImg ? Api.cctvImg(cam.url) : '';
-    const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(cam.name || ('CCTV ' + y.toFixed(4) + ',' + x.toFixed(4)));
     let html = '<div class="cctv-card">' +
       '<div class="cctv-view" id="cctvView">' +
       '<div class="cctv-skel" id="cctvSkel"><span class="spinner"></span>영상을 불러오는 중…</div>' +
       (prox ? '<img id="cctvImg" class="cctv-img" alt="' + U.esc(cam.name || 'CCTV') + ' 스냅샷" src="' + U.esc(prox) + '">' : '') +
-      '<div class="cctv-fallback" id="cctvFallback" hidden><b>' + I.svg('camera') + '영상을 표시할 수 없어요</b><p>국가교통정보센터 CCTV 영상은 인증키 승인·국내망에 따라 열람이 제한될 수 있어요. 아래에서 원본 주소를 새 창으로 열어 확인해 보세요.</p></div>' +
+      '<div class="cctv-fallback" id="cctvFallback" hidden><b>' + I.svg('camera') + '영상을 표시할 수 없어요</b><p>국가교통정보센터 CCTV 영상은 인증키 승인·국내망에 따라 열람이 제한될 수 있어요.</p></div>' +
       '</div>' +
       '<div class="cctv-meta"><b>' + U.esc(cam.name || 'CCTV') + '</b><small>고속도로 CCTV' + (cam.format ? ' · ' + U.esc(cam.format) : '') + ' · ' + y.toFixed(5) + ', ' + x.toFixed(5) + '</small></div>' +
-      '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="cctv-refresh">' + I.svg('refresh') + '스냅샷 새로고침</button>' +
-      '<a class="btn ghost" href="' + U.esc(cam.url) + '" target="_blank" rel="noopener">' + I.svg('arrow') + '원본</a></div>' +
-      '<div class="sheet-actions"><a class="btn ghost wide" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">' + I.svg('map') + '카카오맵에서 위치 보기</a></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="cctv-refresh">' + I.svg('refresh') + '스냅샷 새로고침</button></div>' +
       '<p class="tp-note">출처: 국가교통정보센터(ITS) CCTV · 영상은 몇 초마다 갱신되는 스냅샷이며, 형식은 HLS예요.</p></div>';
     body.innerHTML = html;
     I.mount(body);
