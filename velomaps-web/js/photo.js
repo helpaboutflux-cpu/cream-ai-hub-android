@@ -11,13 +11,13 @@ window.Photo = (function () {
     if (name) params.set('query', name);
     const data = await U.fetchJSON('https://api.foursquare.com/v3/places/search?' + params.toString(), {
       headers: { Authorization: token, Accept: 'application/json' },
-    }, 9000);
+    }, 3000);
     const results = (data && data.results) || [];
     if (!results.length) return null;
     const best = results[0];
     const photos = await U.fetchJSON('https://api.foursquare.com/v3/places/' + encodeURIComponent(best.fsq_id) + '/photos?limit=1', {
       headers: { Authorization: token, Accept: 'application/json' },
-    }, 9000);
+    }, 3000);
     const p = Array.isArray(photos) ? photos[0] : null;
     if (!p || !p.prefix) return null;
     return {
@@ -35,7 +35,7 @@ window.Photo = (function () {
       const bbox = [lng - d, lat - d, lng + d, lat + d].join(',');
       const data = await U.fetchJSON(
         'https://graph.mapillary.com/images?access_token=' + encodeURIComponent(token) +
-        '&fields=' + fields + '&bbox=' + bbox + '&limit=50', null, 9000);
+        '&fields=' + fields + '&bbox=' + bbox + '&limit=50', null, 3000);
       return (data && data.data) || [];
     };
     let items = await fetchBox(0.0012);
@@ -75,7 +75,7 @@ window.Photo = (function () {
       const bbox = [lng - d, lat - d, lng + d, lat + d].join(',');
       const data = await U.fetchJSON(
         'https://graph.mapillary.com/images?access_token=' + encodeURIComponent(token) +
-        '&fields=' + fields + '&bbox=' + bbox + '&limit=50', null, 9000);
+        '&fields=' + fields + '&bbox=' + bbox + '&limit=50', null, 3000);
       return (data && data.data) || [];
     };
     let items = await fetchBox(0.0012);
