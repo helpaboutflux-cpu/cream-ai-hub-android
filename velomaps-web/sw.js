@@ -1,21 +1,21 @@
 /* Velo Maps service worker — app shell cache only.
    Map tiles, search and routing always go to the network. */
-const VERSION = 'velomaps-v20';
+const VERSION = 'velomaps-v21';
 const SHELL = [
   './',
   'index.html',
-  'css/app.css?v=20',
-  'js/util.js?v=20',
-  'js/icons.js?v=20',
-  'js/velo-ui.js?v=20',
-  'js/store.js?v=20',
-  'js/api.js?v=20',
-  'js/sync.js?v=20',
-  'js/geo.js?v=20',
-  'js/photo.js?v=20',
-  'js/map-osm.js?v=20',
-  'js/engine-kakao.js?v=20',
-  'js/app.js?v=20',
+  'css/app.css?v=21',
+  'js/util.js?v=21',
+  'js/icons.js?v=21',
+  'js/velo-ui.js?v=21',
+  'js/store.js?v=21',
+  'js/api.js?v=21',
+  'js/sync.js?v=21',
+  'js/geo.js?v=21',
+  'js/photo.js?v=21',
+  'js/map-osm.js?v=21',
+  'js/engine-kakao.js?v=21',
+  'js/app.js?v=21',
   'vendor/maplibre-gl.js',
   'vendor/maplibre-gl.css',
   'fonts/Pretendard-Regular.woff2',
@@ -26,7 +26,7 @@ const SHELL = [
   'assets/app-icon.svg',
   'assets/icon-192.png',
   'assets/icon-512.png',
-  'manifest.webmanifest?v=20'
+  'manifest.webmanifest?v=21'
 ];
 
 self.addEventListener('install', (e) => {
