@@ -3743,6 +3743,8 @@
       } catch (e) { return null; }
     })();
     const applyRev = (rev) => {
+      // 사용자가 시트를 닫았거나 다른 장소로 이동했으면 늦게 도착한 결과로 다시 열지 않는다.
+      if (!(App.detail && App.detail.pending && App.view === 'detail' && Math.abs(App.detail.lat - p.lat) < 1e-6 && Math.abs(App.detail.lng - p.lng) < 1e-6)) return;
       if (!rev) {
         // 역지오코딩도 실패/지연이면 시트의 '확인 중' 문구만 정리한다.
         if (App.detail && App.detail.pending && Math.abs(App.detail.lat - p.lat) < 1e-6) {
@@ -3781,7 +3783,10 @@
     if (early) applyRev(early);
     const busStop = await tagoP;
     if (seq !== mapTapSeq) return; // 더 새로운 탭이 있으면 무시
-    if (busStop) { openBusStop(Object.assign({ source: 'map' }, busStop)); return; }
+    if (busStop) {
+      if (App.detail && App.detail.pending && App.view === 'detail' && Math.abs(App.detail.lat - p.lat) < 1e-6) openBusStop(Object.assign({ source: 'map' }, busStop));
+      return;
+    }
     if (early === undefined) {
       const rev = await revP;
       if (seq !== mapTapSeq) return;
