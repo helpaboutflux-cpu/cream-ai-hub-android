@@ -2191,6 +2191,15 @@
     if (res && res.ok) {
       App.cctv.items = res.items || [];
       App.cctv.at = Date.now();
+      // 반환된 카메라가 현재 화면 밖에만 있으면(예: 외곽 순환선) 카메라 범위로 화면을 맞춰 보여 준다
+      if (App.cctv.items.length) {
+        const visLng = (window.innerWidth / 2) * mpp / (111320 * Math.cos(c.lat * Math.PI / 180));
+        const visLat = (window.innerHeight / 2) * mpp / 110540;
+        const inView = App.cctv.items.some((it) => Math.abs(Number(it.y) - c.lat) <= visLat * 0.92 && Math.abs(Number(it.x) - c.lng) <= visLng * 0.92);
+        if (!inView && App.engine.fitCoords) {
+          try { App.engine.fitCoords(App.cctv.items.map((it) => [Number(it.x), Number(it.y)])); } catch (e) {}
+        }
+      }
       if (App.engine.showCctv) {
         App.engine.showCctv(App.cctv.items, openCctv);
         // 카카오 CustomOverlay가 첫 시도에 DOM에 붙지 않는 경우가 있어 한 번 더 확인해 붙인다.
