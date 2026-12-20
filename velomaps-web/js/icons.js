@@ -70,6 +70,12 @@ window.I = (function () {
     snow: '<path d="M7.2 14.8h9.2a4.2 4.2 0 0 0 .5-8.4A6.2 6.2 0 0 0 5.4 8a3.4 3.4 0 0 0 1.8 6.8z"/><path d="M8.6 18v2.4M7.4 19.2h2.4M15 18v2.4M13.8 19.2h2.4"/>',
     fog: '<path d="M7.2 13h9.2a4.2 4.2 0 0 0 .5-8.4A6.2 6.2 0 0 0 5.4 6.2 3.4 3.4 0 0 0 7.2 13z"/><path d="M5 16.6h14M6.6 20h10.8"/>',
     storm: '<path d="M7.2 14.6h9.2a4.2 4.2 0 0 0 .5-8.4A6.2 6.2 0 0 0 5.4 7.8a3.4 3.4 0 0 0 1.8 6.8z"/><path d="m12.4 16.4-2 3.4h3.2l-1.8 2.6"/>',
+    camera: '<path d="M3.4 8.6h3.2l1.3-2.2h8.2l1.3 2.2h3.2a1.6 1.6 0 0 1 1.6 1.6v7.8a1.6 1.6 0 0 1-1.6 1.6H3.4a1.6 1.6 0 0 1-1.6-1.6v-7.8a1.6 1.6 0 0 1 1.6-1.6z"/><circle cx="12" cy="13.4" r="3.2"/>',
+    pano: '<circle cx="12" cy="12" r="8.8"/><path d="M12 3.2c2.4 2.2 3.6 5.3 3.6 8.8s-1.2 6.6-3.6 8.8c-2.4-2.2-3.6-5.3-3.6-8.8S9.6 5.4 12 3.2z"/><path d="M3.4 12h17.2"/>',
+    phone: '<path d="M6.6 3.4h2.8l1.4 4-2 1.3a10.8 10.8 0 0 0 6.5 6.5l1.3-2 4 1.4v2.8a1.8 1.8 0 0 1-2 1.8C11.2 20.4 3.6 12.8 4.8 5.4a1.8 1.8 0 0 1 1.8-2z"/>',
+    exit: '<path d="M5.4 21V4.8a1.6 1.6 0 0 1 1.6-1.6h6.6a1.6 1.6 0 0 1 1.6 1.6V21"/><path d="M3.2 21h17.6"/><path d="M19 12h-5.4"/><path d="m15.8 9.4-2.6 2.6 2.6 2.6"/>',
+    globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6"/><path d="M12 3.2c2.3 2.4 3.5 5.3 3.5 8.8s-1.2 6.4-3.5 8.8c-2.3-2.4-3.5-5.3-3.5-8.8S9.7 5.6 12 3.2z"/>',
+    traffic: '<rect x="6.4" y="2.8" width="11.2" height="18.4" rx="3.2"/><circle cx="12" cy="7.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="16.6" r="1.5"/>',
     star: '<path d="m12 3.4 2.5 5.4 5.9.7-4.3 4 1.1 5.8L12 16.6l-5.2 2.7 1.1-5.8-4.3-4 5.9-.7z"/>',
     starFill: '<path d="m12 3.4 2.5 5.4 5.9.7-4.3 4 1.1 5.8L12 16.6l-5.2 2.7 1.1-5.8-4.3-4 5.9-.7z" fill="currentColor"/>',
   };
@@ -92,7 +98,7 @@ window.I = (function () {
     volume: 'pulse', volumeOff: 'pulse', play: 'pp', pause: 'pp', turnLeft: 'slideL', turnRight: 'slideR',
     straight: 'drop', arrive: 'swing', roundabout: 'spin', hospital: 'pop', bank: 'pop', fuel: 'pop', park: 'swing',
     ruler: 'shift', cloudSun: 'float', rain: 'drop', snow: 'drop', fog: 'float', storm: 'pop', star: 'spin',
-    starFill: 'spin', x: 'pop',
+    starFill: 'spin', x: 'pop', camera: 'pop', pano: 'spin', phone: 'bounceX', exit: 'slideR', globe: 'spin', traffic: 'pop',
   };
 
   function svg(name, size) {
