@@ -38,6 +38,11 @@
     busPin: null, busTicker: null, busStop: null,
     widgetFixAddr: '', suggestSeq: 0,
     transitSeq: 0,
+    busRoutes: [], busRoute: null, subway: null,
+    traffic: { on: false, data: null, at: 0, loading: false },
+    cctv: { on: false, items: [], loading: false, at: 0 },
+    detailExtra: null, placeCache: {},
+    roadview: { open: false, panoId: null, instance: null },
   };
   window.App = App;
 
@@ -106,11 +111,11 @@
       style: effectiveStyle(),
       center: cam, zoom: cam.zoom || 15,
       key: S.settings.kakaoJs,
-      onMove: (c) => { S.setCamera(c); syncCompass(); scheduleWeather(); },
+      onMove: (c) => { S.setCamera(c); syncCompass(); scheduleWeather(); if (App.cctv.on) scheduleCctvReload(); },
       onRotate: () => syncCompass(),
       onClick: (p) => onMapClick(p),
       onMarkerClick: (item, saved) => { openPlace(item, { from: saved ? 'saved' : 'results' }); },
-      onUserPan: () => { if (Nav.on) { Nav.follow = false; } },
+      onUserPan: () => onUserPan(),
     };
     let engine;
     if (App.engineName === 'kakao') engine = new window.KakaoEngine(mapEl, opts);
@@ -122,6 +127,8 @@
       if (App.fix) engine.setUser(App.fix, false);
       if (App.route.data && App.route.data.coords) engine.drawRoute(App.route.data.coords, App.route.mode);
       if (App.route.from || App.route.to) engine.setEndpoints(App.route.from, App.route.to);
+      if (App.traffic.on && engine.setTraffic) { try { engine.setTraffic(true); } catch (e) {} }
+      if (App.cctv.on && App.cctv.items && App.cctv.items.length && engine.showCctv) { try { engine.showCctv(App.cctv.items, openCctv); } catch (e) {} }
       return engine;
     }).catch((e) => {
       if (App.engineName === 'kakao') {
@@ -249,6 +256,8 @@
     if ($('#measureDone')) $('#measureDone').addEventListener('click', stopMeasure);
     const wb = $('#weatherBadge');
     if (wb) wb.addEventListener('click', () => { updateWeather(true); });
+    const tb = $('#trafficBadge');
+    if (tb) tb.addEventListener('click', () => { if (App.traffic.on) { App.view = 'traffic'; renderTrafficView(); openPanel(); loadTrafficData(); } });
     updateWeather();
 
     // pick bar
@@ -296,8 +305,10 @@
       else if (App.detailFrom === 'route') showView('route');
       else if (App.detailFrom === 'results' && App.results.length) { App.view = 'results'; renderResultsList(); openPanel(); }
       else showView('explore');
-    } else if (App.view === 'results') showView('explore');
+    } else if (App.view === 'results') closePanel();
+    else if (App.view === 'busroute') { App.view = 'busstop'; renderBusStop(); openPanel(); }
     else if (App.view === 'busstop') { App.view = 'route'; renderRoute(); openPanel(); }
+    else if (App.view === 'subway' || App.view === 'cctv') closePanel();
     else closePanel();
   }
 
@@ -395,23 +406,36 @@
   function openPanel() {
     panel.classList.add('open');
   }
-  function closePanel() {
+  function markDock(view) {
+    Array.prototype.forEach.call(dock.querySelectorAll('.dock-btn'), (b) => {
+      b.setAttribute('aria-current', b.dataset.tab === dockTabFor(view) ? 'true' : 'false');
+    });
+    movePill();
+  }
+  /** 패널을 완전히 닫고 탐색 화면을 비운다 — 모바일(시트 내림)·데스크톱 모두. */
+  function closePanel(keepView) {
     panel.classList.remove('open');
-    if (window.innerWidth < 900 && (App.view === 'detail' || App.view === 'save')) showView('explore', { silent: true });
+    panel.classList.remove('is-detail');
+    hideSuggest();
+    App.confirmId = null;
+    if (keepView) return;
+    if (App.view !== 'explore') {
+      App.view = 'explore';
+      App.activeResultId = null;
+      markDock('explore');
+      renderExplore();
+    }
   }
 
   function showView(view, opts) {
     App.view = view;
     App.confirmId = null;
-    Array.prototype.forEach.call(dock.querySelectorAll('.dock-btn'), (b) => {
-      b.setAttribute('aria-current', b.dataset.tab === dockTabFor(view) ? 'true' : 'false');
-    });
-    movePill();
+    markDock(view);
     if (view === 'explore') renderExplore();
     else if (view === 'saved') renderSaved();
     else if (view === 'route') renderRoute();
     else if (view === 'settings') renderSettings();
-    openPanel();
+    if (!(opts && opts.noOpen)) openPanel();
     if (view === 'explore' && (opts && opts.silent)) return;
   }
   function dockTabFor(view) {
@@ -861,22 +885,32 @@
     let p = Object.assign({}, place);
     if (p.lat == null && p.lng == null) return;
     if (!p.address) {
-      const rev = await Geo.reverse(p.lat, p.lng);
-      p.address = rev.address;
-      if (!p.name || p.name === '지도 위치') p.name = rev.name;
+      const rev = App.engineName === 'kakao' && App.engine && App.engine.reverse && !o.fromMap
+        ? await App.engine.reverse(p.lat, p.lng)
+        : await Geo.reverse(p.lat, p.lng);
+      p.address = rev.address || p.address;
+      if (!p.name || p.name === '지도 위치') p.name = rev.name || p.name;
+      if (!p.phone && rev.phone) p.phone = rev.phone;
+      if (!p.kind && rev.kind) p.kind = rev.kind;
     }
     App.detail = p;
+    App.detailExtra = null;
+    App.detailExtraLoadedFor = null;
+    App.roadview = { open: false, panoId: null, instance: null };
     App.detailSaved = S.findNear(p.lat, p.lng, 30);
     const flowSrc = o.srcEl ? captureFlowSrc(o.srcEl) : null;
     renderDetail();
     openPanel();
     if (flowSrc) runPlaceFlow(flowSrc);
     if (App.engine) {
+      // 상세로 이동하면 자동 추적을 잠시 끊어 watchPosition이 카메라를 되끌어오지 않게 한다
+      releaseFollow();
       App.engine.flyTo(p.lat, p.lng, Math.max(App.engine.getCenter().zoom || 14, 16));
       if (App.engine.setActive) App.engine.setActive(p.id);
       if (App.results.length) App.engine.showResults(App.results, p.id);
     }
     replaceUrl(p);
+    loadDetailExtra(p);
   }
 
   function replaceUrl(p) {
@@ -909,31 +943,52 @@
     return '장소';
   }
 
+  function isBusPlace(p) {
+    return /bus/i.test(String(p && (p.kind || p.cat || ''))) || /버스\s*정류/.test(String(p && p.name || '') + ' ' + String(p && p.address || ''));
+  }
+  function isSubwayPlace(p) {
+    const blob = String((p && (p.kind || '')) || '') + ' ' + String((p && (p.category || p.categoryPath || '')) || '') + ' ' + String((p && p.name) || '');
+    return /subway|SW8|지하철|전철/.test(blob);
+  }
+
   function renderDetail() {
     const p = App.detail;
     if (!p) return;
     App.view = 'detail';
     const saved = App.detailSaved;
+    const kind = saved ? saved.cat : (p.kind || 'point');
     setHead(p.name || '장소', kindLabel(p) + (saved ? ' · 저장됨' : ''), { back: true, noClose: false });
     panel.classList.add('is-detail');
     const dist = App.fix ? U.fmtDist(U.haversine(App.fix, p)) + ' · 현위치에서' : '';
     const coords = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
+    const catText = p.categoryPath || p.category || kindLabel(p);
     let html = '<div class="detail-photo" id="dp"><div class="dp-skel"></div></div>';
 
     html += '<div class="detail-hero">' +
-      '<span class="detail-mark">' + I.cat(saved ? saved.cat : (p.kind || 'point')) + '</span>' +
+      '<span class="detail-mark">' + I.cat(kind) + '</span>' +
       '<div style="flex:1;min-width:0"><div class="detail-name">' + U.esc(p.name || '장소') + '</div>' +
-      '<span class="detail-cat">' + I.svg('pin') + kindLabel(p) + (saved ? ' · 저장됨' : '') + '</span></div></div>';
+      '<span class="detail-cat">' + I.svg('pin') + U.esc(catText) + (saved ? ' · 저장됨' : '') + '</span></div></div>';
 
     html += '<dl class="detail-rows">';
-    if (p.address) html += '<div class="detail-row"><dt>주소</dt><dd>' + U.esc(p.address) + '</dd></div>';
+    const road = p.roadAddress || p.address || '';
+    if (road) html += '<div class="detail-row"><dt>도로명</dt><dd>' + U.esc(road) + '</dd></div>';
+    if (p.jibunAddress && p.jibunAddress !== road && p.jibunAddress !== p.address) html += '<div class="detail-row"><dt>지번</dt><dd>' + U.esc(p.jibunAddress) + '</dd></div>';
+    if (p.categoryPath) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.categoryPath) + '</dd></div>';
+    else if (p.category) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.category) + '</dd></div>';
+    const phone = p.phone || (p.tags && p.tags.phone) || '';
+    if (phone) html += '<div class="detail-row"><dt>전화</dt><dd><a href="tel:' + U.esc(String(phone).replace(/[^0-9+]/g, '')) + '">' + U.esc(phone) + '</a></dd></div>';
     html += '<div class="detail-row"><dt>좌표</dt><dd>' + coords + '</dd></div>';
     if (dist) html += '<div class="detail-row"><dt>거리</dt><dd>' + U.esc(dist) + '</dd></div>';
     if (saved && saved.memo) html += '<div class="detail-row"><dt>메모</dt><dd>' + U.esc(saved.memo) + '</dd></div>';
     if (p.tags && p.tags.opening) html += '<div class="detail-row"><dt>영업</dt><dd>' + U.esc(p.tags.opening) + '</dd></div>';
-    if (p.phone) html += '<div class="detail-row"><dt>전화</dt><dd>' + U.esc(p.phone) + '</dd></div>';
-    if (p.tags && p.tags.website) html += '<div class="detail-row"><dt>홈페이지</dt><dd><a href="' + U.esc(p.tags.website) + '" target="_blank" rel="noopener">' + U.esc(p.tags.website) + '</a></dd></div>';
+    const site = p.tags && p.tags.website;
+    if (site) html += '<div class="detail-row"><dt>홈페이지</dt><dd><a href="' + U.esc(site) + '" target="_blank" rel="noopener">' + U.esc(site) + '</a></dd></div>';
+
+    html += '<div id="detailExtra">' + renderDetailExtraHtml(App.detailExtra) + '</div>';
     html += '</dl>';
+
+    html += '<div class="rv-wrap"><button type="button" class="btn ghost wide rv-toggle" data-act="toggle-roadview" aria-expanded="' + (App.roadview.open ? 'true' : 'false') + '">' + I.svg('pano') + (App.roadview.open ? '로드뷰 닫기' : '카카오 로드뷰 보기') + '</button>' +
+      '<div id="rvBox" class="rv-box"' + (App.roadview.open ? '' : ' hidden') + '></div></div>';
 
     html += '<div class="detail-actions six">' +
       '<button type="button" class="act primary" data-act="' + (saved ? 'edit-saved-current' : 'save-current') + '">' + (saved ? I.svg('starFill') : I.svg('bookmark')) + (saved ? '수정' : '저장') + '</button>' +
@@ -944,7 +999,10 @@
       '<button type="button" class="act" data-act="copy-current">' + I.svg('copy') + '좌표·링크</button>' +
       '</div>';
 
-    if (/bus/i.test(String(p.kind || p.cat || '')) || /버스\s*정류/.test(String(p.name || '') + ' ' + String(p.address || ''))) {
+    if (isSubwayPlace(p)) {
+      html += '<div class="sheet-actions"><button type="button" class="btn solid wide" data-act="detail-subway" data-lat="' + p.lat + '" data-lng="' + p.lng + '" data-name="' + U.esc(p.name || '지하철역') + '" data-cat="' + U.esc(p.category || p.categoryPath || '') + '" data-id="' + U.esc(p.placeId || '') + '">' + I.svg('subway') + '실시간 도착 · 출구 보기</button></div>';
+    }
+    if (isBusPlace(p)) {
       html += '<div class="sheet-actions"><button type="button" class="btn solid wide" data-act="detail-bus-pin" data-lat="' + p.lat + '" data-lng="' + p.lng + '" data-name="' + U.esc(p.name || '버스 정류장') + '" data-lines="' + U.esc(p.lines || '') + '">' + I.svg('bus') + '나우바에 고정 · 실시간 보기</button></div>';
     }
 
@@ -957,6 +1015,136 @@
     I.mount(body);
     flowPanel('open');
     loadDetailPhoto(p);
+    if (App.roadview.open) initRoadview();
+  }
+
+  function renderDetailExtraHtml(extra) {
+    if (!extra) return '';
+    let html = '';
+    const oh = extra.open || {};
+    if (oh.status || oh.detail || (oh.hours && oh.hours.length)) {
+      html += '<div class="de-block"><div class="de-h"><b>' + I.svg('clock') + '영업시간</b>' +
+        (oh.status ? '<span class="de-badge ' + (oh.code === 'OPEN' ? 'open' : 'closed') + '">' + U.esc(oh.status) + (oh.detail ? ' · ' + U.esc(oh.detail) : '') + '</span>' : '') + '</div>';
+      if (oh.hours && oh.hours.length) {
+        html += '<div class="de-hours">' + oh.hours.map((h) => '<span class="' + (h.today ? 'today' : '') + '"><b>' + U.esc(h.day) + '</b><i>' + U.esc(h.time || '휴무') + '</i></span>').join('') + '</div>';
+      }
+      html += '</div>';
+    }
+    if (extra.menu && extra.menu.length) {
+      html += '<div class="de-block"><div class="de-h"><b>' + I.svg('food') + '메뉴</b><span>' + extra.menu.length + '개</span></div><div class="de-menu">' +
+        extra.menu.slice(0, 12).map((m) => '<div class="de-menu-row"><span>' + U.esc(m.name) + (m.desc ? '<small>' + U.esc(m.desc) + '</small>' : '') + '</span>' + (m.price ? '<b>' + Number(m.price).toLocaleString('ko-KR') + '원</b>' : '') + '</div>').join('') + '</div></div>';
+    }
+    if (extra.facilities && extra.facilities.length) {
+      html += '<div class="de-block"><div class="de-h"><b>' + I.svg('check') + '편의시설 · 정보</b></div><div class="de-chips">' +
+        extra.facilities.map((f) => '<span class="de-chip">' + U.esc(f) + '</span>').join('') + '</div></div>';
+    }
+    if (extra.payments && extra.payments.length) {
+      html += '<div class="de-block"><div class="de-h"><b>' + I.svg('bank') + '결제</b></div><div class="de-chips">' +
+        extra.payments.map((f) => '<span class="de-chip">' + U.esc(f) + '</span>').join('') + '</div></div>';
+    }
+    if (extra.subway && extra.subway.station) {
+      html += '<div class="de-block"><div class="de-h"><b>' + I.svg('subway') + '가까운 지하철</b></div><div class="de-sub">' +
+        '<b>' + U.esc(extra.subway.station) + '</b>' +
+        (extra.subway.exit ? '<span>' + U.esc(extra.subway.exit) + '번 출구 · ' + (extra.subway.distance ? U.esc(U.fmtDist(extra.subway.distance)) : '') + (extra.subway.minutes ? ' · 도보 ' + extra.subway.minutes + '분' : '') + '</span>' : '') +
+        (extra.subway.lines && extra.subway.lines.length ? '<div class="de-chips">' + extra.subway.lines.map((l) => '<span class="de-chip line">' + U.esc(/^\d+$/.test(l) ? l + '호선' : l) + '</span>').join('') + '</div>' : '') +
+        '</div></div>';
+    }
+    if (extra.rating && extra.rating.reviews > 0) {
+      html += '<div class="de-block"><div class="de-h"><b>' + I.svg('star') + '카카오맵 평가</b></div><div class="de-rating"><b>★ ' + Number(extra.rating.score || 0).toFixed(1) + '</b><span>리뷰 ' + extra.rating.reviews + '개</span>' + (extra.photoCount ? '<span>사진 ' + extra.photoCount + '장</span>' : '') + '</div></div>';
+    }
+    if (html) html += '<p class="de-src">카카오맵 장소 정보 · 매장 상황에 따라 달라질 수 있어요.</p>';
+    return html;
+  }
+
+  function fillDetailExtra() {
+    const box = $('#detailExtra');
+    if (!box) return;
+    box.innerHTML = renderDetailExtraHtml(App.detailExtra) || (App.detailExtra ? '' : '<div class="de-loading">상세 정보가 없어요</div>');
+    I.mount(box);
+  }
+
+  async function loadDetailExtra(p) {
+    if (!p) return;
+    const id = p.placeId ? String(p.placeId) : '';
+    if (!id) { return; }
+    if (App.detailExtraLoadedFor === id) return;
+    App.detailExtraLoadedFor = id;
+    const cached = App.placeCache[id];
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+      App.detailExtra = cached.data;
+      if (App.detail && String(App.detail.placeId) === id) fillDetailExtra();
+      return;
+    }
+    const box = $('#detailExtra');
+    if (box && !App.detailExtra) box.innerHTML = '<div class="de-loading"><span class="spinner"></span>영업시간·메뉴·편의시설을 불러오는 중…</div>';
+    const data = await Geo.placeDetail(id);
+    if (data) App.placeCache[id] = { at: Date.now(), data: data };
+    if (App.detail && String(App.detail.placeId) === id) {
+      App.detailExtra = data || null;
+      fillDetailExtra();
+    }
+  }
+
+  function toggleRoadview() {
+    App.roadview.open = !App.roadview.open;
+    const btn = body.querySelector('[data-act="toggle-roadview"]');
+    const box = $('#rvBox');
+    if (btn) {
+      btn.innerHTML = I.svg('pano') + (App.roadview.open ? '로드뷰 닫기' : '카카오 로드뷰 보기');
+      btn.setAttribute('aria-expanded', App.roadview.open ? 'true' : 'false');
+      I.mount(btn);
+    }
+    if (!App.roadview.open) { if (box) { box.hidden = true; box.innerHTML = ''; } return; }
+    if (box) box.hidden = false;
+    initRoadview();
+  }
+
+  async function initRoadview() {
+    const p = App.detail;
+    const box = $('#rvBox');
+    if (!p || !box) return;
+    const seq = (App.roadview.seq = (App.roadview.seq || 0) + 1);
+    box.hidden = false;
+    box.innerHTML = '<div class="rv-view" id="rvView"><div class="rv-loading"><span class="spinner"></span>로드뷰를 불러오는 중…</div></div>' +
+      '<div class="rv-foot"><span>' + I.svg('pano') + '카카오 로드뷰</span><a target="_blank" rel="noopener" href="https://map.kakao.com/link/roadview/' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6) + '">카카오맵에서 열기' + I.svg('arrow') + '</a></div>';
+    I.mount(box);
+    const noRoad = (msg) => {
+      const el = $('#rvView');
+      if (el) el.innerHTML = '<div class="rv-empty">' + I.svg('pano') + '<b>' + U.esc(msg || '이 위치에는 로드뷰가 없어요') + '</b><p>카카오맵에서 주변 로드뷰를 볼 수 있어요.</p></div>';
+    };
+    try {
+      if (!(window.kakao && window.kakao.maps && window.kakao.maps.Roadview) && window.KakaoEngine && KakaoEngine.load) {
+        await KakaoEngine.load(S.settings.kakaoJs);
+      }
+    } catch (e) {}
+    if (seq !== App.roadview.seq) return;
+    if (!(window.kakao && window.kakao.maps && window.kakao.maps.Roadview && window.kakao.maps.RoadviewClient)) {
+      noRoad('로드뷰를 열지 못했어요');
+      return;
+    }
+    const kakao = window.kakao;
+    const pos = new kakao.maps.LatLng(p.lat, p.lng);
+    const extra = App.detailExtra;
+    const pano = extra && extra.roadview && extra.roadview.panoId ? extra.roadview.panoId : null;
+    const start = (pid) => {
+      if (seq !== App.roadview.seq) return;
+      const el = $('#rvView');
+      if (!el) return;
+      if (!pid) { noRoad('이 위치에는 로드뷰가 없어요'); return; }
+      try {
+        el.innerHTML = '';
+        const rv = new kakao.maps.Roadview(el);
+        kakao.maps.event.addListener(rv, 'init', () => { try { rv.relayout(); } catch (e) {} });
+        rv.setPanoId(pid, pos);
+        App.roadview.instance = rv;
+        App.roadview.panoId = pid;
+      } catch (e) { noRoad('로드뷰를 표시하지 못했어요'); }
+    };
+    if (pano) start(pano);
+    else {
+      try { new kakao.maps.RoadviewClient().getNearestPanoId(pos, 80, (pid) => start(pid)); }
+      catch (e) { noRoad('로드뷰를 찾지 못했어요'); }
+    }
   }
 
   function detailMiniMapHtml(p, live) {
@@ -1341,13 +1529,15 @@
     const eta = new Date(Date.now() + plan.duration * 1000);
     const pad = (n) => String(n).padStart(2, '0');
     const etaText = pad(eta.getHours()) + ':' + pad(eta.getMinutes());
-    const nativeApp = window.VeloMapsNav && window.VeloMapsNav.isNative && window.VeloMapsNav.isNative();
     const rtBadge = plan.realtime
       ? '<span class="tp-badge rt">' + I.svg('clock') + '실시간 도착 반영</span>'
-      : '<span class="tp-badge est">' + I.svg('clock') + (nativeApp ? '실시간 도착 연동 대기' : '공공데이터 연결 시 실시간') + '</span>';
+      : '<span class="tp-badge est">' + I.svg('clock') + '예상 경로</span>';
+    const srcBadge = plan.source === 'tago'
+      ? '<span class="tp-badge">TAGO 노선</span>'
+      : '<span class="tp-badge">OSM 경로</span>';
     let html = '<div class="tp-card" id="transitPlanCard">' +
       '<div class="tp-head"><b class="tp-time">' + U.fmtDur(plan.duration) + '</b><small>환승 ' + (plan.transfers || 0) + '회 · ' + U.fmtDist(plan.distance) + ' · 도착 ' + etaText + '</small></div>' +
-      '<div class="tp-meta">' + rtBadge + '<span class="tp-badge">추정 경로</span>' +
+      '<div class="tp-meta">' + rtBadge + srcBadge +
       (plan.legs.some((l) => l.type === 'ride') ? '<span class="tp-badge">' + plan.legs.filter((l) => l.type === 'ride').map((l) => U.esc(l.lineText)).join(' → ') + '</span>' : '') + '</div>' +
       '<div class="tp-legs">';
     plan.legs.forEach((leg) => {
@@ -1356,12 +1546,15 @@
           '<b>도보 · ' + U.esc(leg.to && leg.to.name || '') + '</b><small>' + U.fmtDist(leg.distance) + ' · 약 ' + U.fmtDur(leg.duration) + '</small></div></div>';
       } else {
         const rt = leg.realtime
-          ? '<div class="tp-wait">실시간 · ' + U.esc(leg.realtime.route || leg.lineText) + ' ' + leg.realtime.etaMin + '분 후 도착 (' + U.esc(leg.realtime.source || 'TAGO') + ')</div>'
+          ? '<div class="tp-wait">실시간 · ' + U.esc(leg.realtime.route || leg.lineText) + ' ' + leg.realtime.etaMin + '분 후 도착' + (leg.realtime.stopsLeft ? ' · ' + leg.realtime.stopsLeft + '정거장 전' : '') + ' (' + U.esc(leg.realtime.source || 'TAGO') + ')' + (leg.realtime.message ? ' · ' + U.esc(leg.realtime.message) : '') + '</div>'
           : '';
+        const routeInfo = leg.route && (leg.route.start || leg.route.end)
+          ? '<small class="tp-routeinfo">' + U.esc(leg.route.routeType || '') + ' · ' + U.esc(leg.route.start || '?') + ' → ' + U.esc(leg.route.end || '?') + '</small>' : '';
         html += '<div class="tp-leg ride"><div class="tp-rail"><span class="tp-dot"></span></div><div class="tp-leg-body">' +
           '<b><span class="' + transitLineClass(leg.kind) + '">' + U.esc(leg.lineText) + '</span>' + U.esc(leg.board.name) + ' → ' + U.esc(leg.alight.name) + '</b>' +
-          '<small>' + leg.stops + '정거장 · 약 ' + U.fmtDur(leg.duration) + ' <span class="tp-stops">· 승차 ' + U.esc(leg.board.name) + ' / 하차 ' + U.esc(leg.alight.name) + '</span></small>' + rt +
-          (leg.kind === 'bus' ? '<div style="margin-top:6px"><button type="button" class="bs-pin' + (isPinnedStop(leg.board.name, leg.lineText) ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(leg.lineText) + '" data-eta="' + (leg.realtime ? leg.realtime.etaMin : '') + '" data-stops="' + (leg.realtime ? leg.realtime.stopsLeft : leg.stops) + '" data-stop="' + U.esc(leg.board.name) + '" data-lat="' + leg.board.lat + '" data-lng="' + leg.board.lng + '">' + I.svg('pin') + '나우바에 고정</button></div>' : '') +
+          '<small>' + leg.stops + '정거장 · 약 ' + U.fmtDur(leg.duration) + ' <span class="tp-stops">· 승차 ' + U.esc(leg.board.name) + ' / 하차 ' + U.esc(leg.alight.name) + '</span></small>' + routeInfo + rt +
+          (leg.kind === 'bus' ? '<div style="margin-top:6px"><button type="button" class="bs-pin' + (isPinnedStop(leg.board.name, leg.lineText) ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(leg.lineText) + '" data-eta="' + (leg.realtime ? leg.realtime.etaMin : '') + '" data-stops="' + (leg.realtime ? leg.realtime.stopsLeft : leg.stops) + '" data-stop="' + U.esc(leg.board.name) + '" data-lat="' + leg.board.lat + '" data-lng="' + leg.board.lng + '" data-city="' + U.esc(leg.board.cityCode || '') + '" data-node="' + U.esc(leg.board.nodeId || '') + '">' + I.svg('pin') + '나우바에 고정</button>' +
+          (leg.board.cityCode && leg.board.nodeId ? '<button type="button" class="bs-pin" data-act="bus-route-open" data-route-no="' + U.esc(leg.line) + '" data-route-id="' + U.esc((leg.route && leg.route.routeId) || '') + '" data-route-type="' + U.esc((leg.route && leg.route.routeType) || '') + '" data-start="' + U.esc((leg.route && leg.route.start) || '') + '" data-end="' + U.esc((leg.route && leg.route.end) || '') + '">' + I.svg('bus') + '노선 상세</button>' : '') + '</div>' : '') +
           '</div></div>';
       }
     });
@@ -1382,9 +1575,9 @@
     } else if (r.transitPlan) {
       html += transitPlanHtml(r.transitPlan);
     } else if (r.from && r.to) {
-      html += '<div class="hint">출발지와 도착지 사이의 역·정류장으로 대중교통 경로를 계산합니다.</div><div class="sheet-actions"><button class="btn solid wide" data-act="transit-load">' + I.svg('transit') + '대중교통 경로 찾기</button></div>';
+      html += '<div class="hint">출발지와 도착지 사이의 정류장·역을 찾아 실제 노선으로 대중교통 경로를 계산합니다.</div><div class="sheet-actions"><button class="btn solid wide" data-act="transit-load">' + I.svg('transit') + '대중교통 경로 찾기</button></div>';
     } else {
-      html += '<div class="hint">대중교통은 주변 역·정류장을 안내하고, 실제 노선 경로는 카카오맵·네이버지도로 이어집니다.</div>';
+      html += '<div class="hint">대중교통은 주변 정류장(TAGO)과 지하철역(카카오)의 노선을 교차해 경로를 만들고 실시간 도착을 합산합니다.</div>';
       if (r.from) html += '<div class="sheet-actions"><button class="btn ghost wide" data-act="transit-load">' + I.svg('refresh') + '주변 역 찾기</button></div>';
     }
     html += '<div class="sec-label">가까운 역·정류장</div>';
@@ -1401,11 +1594,11 @@
         html += '<div class="tr-list">';
         items.slice(0, 6).forEach((st) => {
           const isBus = st.kind === 'bus';
-          html += '<div class="tr-row"' + (isBus ? ' data-act="bus-open" data-id="' + U.esc(st.id) + '" role="button" tabindex="0"' : '') + '>' +
+          html += '<div class="tr-row" data-act="' + (isBus ? 'bus-open' : 'subway-open') + '" data-id="' + U.esc(st.id) + '" role="button" tabindex="0">' +
             '<span class="tr-badge ' + (isBus ? 'bus' : '') + '">' + I.svg(isBus ? 'bus' : 'train') + '</span>' +
-            '<span class="tr-main"><span class="tr-name">' + U.esc(st.name) + '</span><span class="tr-lines">' + U.esc(st.lines || (isBus ? '버스 정류장 · 탭해서 실시간 보기' : '지하철역')) + '</span></span>' +
+            '<span class="tr-main"><span class="tr-name">' + U.esc(st.name) + '</span><span class="tr-lines">' + U.esc(st.lines || (isBus ? '버스 정류장 · 탭해서 실시간 보기' : '지하철역 · 탭해서 실시간 도착·출구 보기')) + '</span></span>' +
             '<span class="tr-walk"><b>' + U.fmtDist(st.distance) + '</b>도보 ' + U.fmtDur(U.walkSec(st.distance)) + '</span>' +
-            (isBus ? '<span class="tr-pin">' + I.svg(isBus ? 'pin' : 'chevron') + '</span>' : '') + '</div>';
+            '<span class="tr-pin">' + I.svg(isBus ? 'pin' : 'chevron') + '</span></div>';
         });
         html += '</div>';
       });
@@ -1418,7 +1611,7 @@
       html += '<div class="sheet-actions"><a class="btn solid wide" href="' + n + '" target="_blank" rel="noopener">네이버지도 대중교통</a>' +
         '<a class="btn line" href="' + k + '" target="_blank" rel="noopener">카카오맵</a></div>';
     }
-    html += '<p class="hint">도보·자동차 경로는 이 화면에서 바로 그리고, 대중교통은 무료 OSM 역·정류장 데이터로 경로를 계산한 뒤 실시간 도착은 TAGO 키를 연결하면 합산돼요.</p>';
+    html += '<p class="hint">대중교통 경로는 주변 정류장·역의 실제 노선(TAGO·카카오)을 교차해 계산하고, 실시간 도착은 자동으로 합산돼요.</p>';
     return html;
   }
 
@@ -1441,44 +1634,48 @@
 
   async function transitNearRich(lat, lng) {
     const base = { stations: [], buses: [] };
-    // 1) 카카오 장소 검색이 가장 정확하고 빠르다 — 먼저 시도해 OSM Overpass 실패·지연을 피한다.
-    if (App.engineName === 'kakao' && App.engine && App.engine.search) {
+    const here = { lat: lat, lng: lng };
+    // 1) 지하철역 — 카카오 카테고리(SW8). 노선은 category_name("… > 수도권2호선")에서 뽑는다.
+    if (App.engineName === 'kakao' && App.engine && App.engine.category) {
       try {
-        const [bs, st] = await Promise.all([
-          App.engine.search('버스정류장', { lat: lat, lng: lng }),
-          App.engine.search('지하철역', { lat: lat, lng: lng }),
-        ]);
-        const here = { lat: lat, lng: lng };
-        const cleanBus = (name) => String(name || '').replace(/\s*(버스정류장|버스 정류장|정류장|Bus Stop|bus stop)$/i, '').trim() || String(name || '버스 정류장');
-        (bs || []).forEach((it) => {
-          if (it.kind === 'SW8') return;
-          if (/지하철|역$/.test(it.name || '') && it.kind !== 'bus') return;
-          const d = U.haversine(here, it);
-          if (d > 900) return;
-          const name = cleanBus(it.name);
-          if (base.buses.some((b) => b.name === name || U.haversine(b, it) < 25)) return;
-          base.buses.push({ id: it.id, name: name, lat: it.lat, lng: it.lng, kind: 'bus', lines: '', distance: d, source: 'kakao' });
-        });
+        const st = await App.engine.category('subway', here);
         (st || []).forEach((it) => {
           const d = U.haversine(here, it);
-          if (d > 1800) return;
+          if (d > 2200) return;
           if (base.stations.some((b) => b.name === it.name || U.haversine(b, it) < 25)) return;
-          base.stations.push({ id: it.id, name: it.name, lat: it.lat, lng: it.lng, kind: 'train', lines: '', distance: d, source: 'kakao' });
+          const cat = it.category || '';
+          base.stations.push({
+            id: it.id, placeId: it.placeId || '', name: it.name, lat: it.lat, lng: it.lng, kind: 'train',
+            category: cat, lines: Geo.linesFromCategory(cat).join(','), distance: d, source: 'kakao',
+          });
         });
-        base.buses.sort((a, b) => a.distance - b.distance);
-        base.stations.sort((a, b) => a.distance - b.distance);
-        base.buses = base.buses.slice(0, 8);
-        base.stations = base.stations.slice(0, 8);
       } catch (e) {}
     }
-    // 2) 카카오가 비었거나 기본 지도 모드면 OSM(Photon→Overpass)으로 보강
-    if (!base.buses.length && !base.stations.length) {
+    // 2) 버스정류장 — TAGO 주변 정류소(수도권 외 지역). 카카오 POI에는 버스정류장이 없다.
+    try {
+      const tg = await Geo.tagoNearby(lat, lng);
+      (tg || []).forEach((s) => {
+        if (s.distance > 1300) return;
+        if (base.buses.some((b) => b.name === s.name || U.haversine(b, s) < 25)) return;
+        base.buses.push(s);
+      });
+    } catch (e) {}
+    // 3) OSM 보강 — 역/정류장이 비었거나 부족할 때
+    if (!base.buses.length || !base.stations.length) {
       try {
-        const osm = await Geo.transitNear(lat, lng, { radius: 1400, busRadius: 700 });
-        base.buses = (osm.buses || []).slice(0, 8);
-        base.stations = (osm.stations || []).slice(0, 8);
+        const osm = await Geo.transitNear(lat, lng, { radius: 1400, busRadius: 800 });
+        (osm.stations || []).forEach((s) => {
+          if (base.stations.length < 8 && !base.stations.some((b) => b.name === s.name || U.haversine(b, s) < 25)) base.stations.push(Object.assign({}, s, { source: 'osm' }));
+        });
+        (osm.buses || []).forEach((s) => {
+          if (base.buses.length < 10 && !base.buses.some((b) => b.name === s.name || U.haversine(b, s) < 25)) base.buses.push(Object.assign({}, s, { source: 'osm' }));
+        });
       } catch (e) {}
     }
+    base.buses.sort((a, b) => a.distance - b.distance);
+    base.stations.sort((a, b) => a.distance - b.distance);
+    base.buses = base.buses.slice(0, 8);
+    base.stations = base.stations.slice(0, 8);
     return base;
   }
 
@@ -1496,10 +1693,12 @@
       if (seq !== App.transitSeq) return;
       const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings });
       if (seq !== App.transitSeq) return;
-      r.transit = { from: (plan.near && plan.near.from) || fromData, to: (plan.near && plan.near.to) || toData };
+      const nf = (plan.near && plan.near.from) || fromData;
+      const nt = (plan.near && plan.near.to) || toData;
+      r.transit = { from: nf, to: nt };
       r.transitPlan = plan;
       r.transitLoading = false;
-      App.transitStops = [].concat(fromData.stations || [], fromData.buses || [], toData.stations || [], toData.buses || []);
+      App.transitStops = [].concat(nf.stations || [], nf.buses || [], nt.stations || [], nt.buses || []);
       if (App.engine && plan.coords) {
         App.engine.setEndpoints(r.from, r.to);
         App.engine.drawRoute(plan.coords, 'car');
@@ -1534,6 +1733,7 @@
     if (!stop) return;
     App.busStop = stop;
     App.busArrivals = null;
+    App.busRoutes = [];
     App.view = 'busstop';
     renderBusStop();
     openPanel();
@@ -1555,29 +1755,77 @@
       '<div class="bs-head"><span class="bs-badge">' + I.svg('bus') + '</span>' +
       '<div style="flex:1;min-width:0"><b>' + U.esc(stop.name || '버스 정류장') + '</b><small>' + (stop.stopNo ? '정류소 ' + U.esc(stop.stopNo) + ' · ' : '') + '실시간 도착 정보</small></div>' +
       '<button type="button" class="res-act" data-act="bs-refresh" aria-label="새로고침">' + I.svg('refresh') + '</button></div>' +
-      '<div id="bsLive" class="bs-routes"><div class="loading-row"><span class="spinner"></span>실시간 도착을 확인하는 중…</div></div>' +
-      '<div class="sheet-actions" style="margin-top:12px"><button type="button" class="btn solid wide" data-act="bs-pin" data-route="' + U.esc((busStopRoutes(stop)[0] || '버스')) + '" data-eta="" data-stops=""><span data-icon="pin"></span>나우바에 고정 · 실시간 보기</button></div>';
+      '<div id="bsLive" class="bs-routes"><div class="loading-row"><span class="spinner"></span>실시간 도착을 확인하는 중…</div></div>';
     if (pinned && pinned.stopName === stop.name) {
       const pct = Math.min(100, Math.max(4, pinned.progress || 10));
       html += '<div class="bs-preview" id="bsPreview"><span class="bp-eta">' + pinned.etaMin + '분</span><span class="bp-main"><b>' + U.esc(pinned.route) + '번 · ' + U.esc(pinned.stopName) + '</b><small>' + (pinned.preview ? '모의 미리보기' : '실시간') + ' · ' + pinned.stopsLeft + '정거장 전 · 나우바 고정 중</small></span>' +
         '<button type="button" class="bs-pin on" data-act="bs-unpin">' + I.svg('x') + '해제</button></div>';
     }
-    html += '<p class="tp-note">실시간 도착은 TAGO 버스도착정보를 앱 안에서 CORS 없이 불러와 표시합니다. 연동 대기 중에는 모의 미리보기로 나우바 표시를 확인할 수 있어요.</p></div>';
+    html += '</div>';
+    html += '<div class="sec-label">이 정류장을 지나는 노선<button type="button" data-act="bs-routes-refresh">노선 불러오기</button></div><div id="bsRoutes" class="bs-routes-all"></div>';
+    html += '<p class="tp-note">도착 시간은 TAGO 실시간 버스도착정보입니다. 도착 정보가 없는 노선도 정류장을 지나는 노선 목록에서 탭해 상세를 볼 수 있어요.</p>';
     body.innerHTML = html;
     I.mount(body);
     flowPanel('tab');
     loadBusArrivals();
+    loadStopRoutes();
+  }
+
+  function routeListHtml(list, stop) {
+    if (!list || !list.length) return '<div class="hint">이 정류장을 지나는 노선 정보가 없어요.</div>';
+    return list.slice(0, 40).map((r) => {
+      const pinned = isPinnedStop(stop && stop.name, r.routeNo);
+      return '<button type="button" class="bs-route-hit" data-act="bus-route-open" data-route-id="' + U.esc(r.routeId || '') + '" data-route-no="' + U.esc(r.routeNo || '') + '" data-route-type="' + U.esc(r.routeType || '') + '" data-start="' + U.esc(r.start || '') + '" data-end="' + U.esc(r.end || '') + '" data-eta="' + U.esc(r.etaMin != null ? r.etaMin : '') + '" data-stops="' + U.esc(r.stopsLeft != null ? r.stopsLeft : '') + '">' +
+        '<span class="br-no">' + U.esc(r.routeNo) + '</span>' +
+        '<span class="br-main"><b>' + U.esc(r.routeType || '버스') + (r.etaMin != null ? ' · ' + r.etaMin + '분 후 도착' : '') + '</b><small>' +
+        (r.start || r.end ? U.esc((r.start || '?') + ' → ' + (r.end || '?')) : (r.etaMin != null ? (r.stopsLeft != null ? r.stopsLeft + '정거장 전 · ' : '') + 'TAGO 실시간' : '경유 노선')) +
+        (r.etaMin != null && r.vehicleType ? ' · ' + U.esc(r.vehicleType) : '') + '</small></span>' +
+        '<span class="row-go">' + I.svg('chevron') + '</span></button>';
+    }).join('');
   }
 
   async function resolveTagoStop(stop) {
     if (!stop) return null;
     if ((stop.cityCode || stop.tagoCityCode) && (stop.nodeId || stop.tagoNodeId)) return stop;
-    if (!window.VeloMapsNav || !Geo.tagoNearby) return null;
+    if (!Geo.tagoNearby) return null;
     const near = await Geo.tagoNearby(stop.lat, stop.lng);
     if (!near || !near.length) return null;
     const best = near[0];
     stop.cityCode = best.cityCode; stop.nodeId = best.nodeId; stop.tagoName = best.name;
+    if (!stop.stopNo) stop.stopNo = best.stopNo || '';
     return best;
+  }
+
+  async function loadStopRoutes() {
+    const stop = App.busStop;
+    const box = $('#bsRoutes');
+    if (!stop || !box) return;
+    box.innerHTML = '<div class="loading-row"><span class="spinner"></span>경유 노선을 불러오는 중…</div>';
+    try {
+      await resolveTagoStop(stop);
+      if (stop.cityCode && stop.nodeId) {
+        const routes = await Geo.tagoStopRoutes(stop.cityCode, stop.nodeId);
+        if (App.busStop !== stop) return;
+        App.busRoutes = routes || [];
+        const live = App.busArrivals || [];
+        const merged = (routes || []).map((r) => {
+          const hit = live.find((x) => String(x.routeNo).replace(/[^0-9가-힣A-Za-z]/g, '') === String(r.routeNo).replace(/[^0-9가-힣A-Za-z]/g, ''));
+          return hit ? Object.assign({}, r, { etaMin: hit.etaMin, stopsLeft: hit.stopsLeft, vehicleType: hit.vehicleType, routeId: hit.routeId || r.routeId }) : r;
+        });
+        // live routes not listed in the stop route list are appended
+        live.forEach((x) => { if (!merged.some((m) => String(m.routeNo) === String(x.routeNo))) merged.unshift(x); });
+        const liveBox = $('#bsRoutes');
+        if (liveBox) { liveBox.innerHTML = routeListHtml(merged, stop); I.mount(liveBox); }
+        return;
+      }
+    } catch (e) {}
+    if (App.busStop !== stop) return;
+    const lines = busStopRoutes(stop);
+    const liveBox = $('#bsRoutes');
+    if (liveBox) {
+      liveBox.innerHTML = routeListHtml(lines.map((n) => ({ routeNo: n, routeType: '버스' })), stop);
+      I.mount(liveBox);
+    }
   }
 
   async function loadBusArrivals(silent) {
@@ -1589,6 +1837,11 @@
     try {
       await resolveTagoStop(stop);
       if (stop.cityCode && stop.nodeId && Geo.tagoArrivals) list = await Geo.tagoArrivals(stop.cityCode, stop.nodeId);
+      if (!list.length && stop.cityCode && stop.nodeId && !silent) {
+        // TAGO 일시 제한(세션 부족) 대비 한 번 더 시도한다.
+        await new Promise((r) => setTimeout(r, 1300));
+        if (App.busStop === stop) list = await Geo.tagoArrivals(stop.cityCode, stop.nodeId);
+      }
     } catch (e) { list = []; }
     if (App.busStop !== stop) return;
     App.busArrivals = list;
@@ -1596,32 +1849,407 @@
     if (!live) return;
     const routes = busStopRoutes(stop);
     if (list.length) {
-      live.innerHTML = list.slice(0, 8).map((r) => {
+      live.innerHTML = list.slice(0, 12).map((r) => {
         const pinned = isPinnedStop(stop.name, r.routeNo);
-        return '<div class="bs-route"><span class="br-no">' + U.esc(r.routeNo) + '</span>' +
+        return '<div class="bs-route">' +
+          '<button type="button" class="bs-route-hit" data-act="bus-route-open" data-route-id="' + U.esc(r.routeId || '') + '" data-route-no="' + U.esc(r.routeNo) + '" data-route-type="' + U.esc(r.routeType || '') + '" data-eta="' + r.etaMin + '" data-stops="' + r.stopsLeft + '" data-veh="' + U.esc(r.vehicleType || '') + '">' +
+          '<span class="br-no">' + U.esc(r.routeNo) + '</span>' +
           '<span class="br-main"><b>' + U.esc(r.routeType || '버스') + ' · ' + r.etaMin + '분 후 도착</b><small>' + r.stopsLeft + '정거장 전' + (r.vehicleType ? ' · ' + U.esc(r.vehicleType) : '') + ' · TAGO 실시간</small></span>' +
+          '<span class="row-go">' + I.svg('chevron') + '</span></button>' +
           '<button type="button" class="bs-pin' + (pinned ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(r.routeNo) + '" data-eta="' + r.etaMin + '" data-stops="' + r.stopsLeft + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '고정됨' : '고정') + '</button></div>';
       }).join('');
       I.mount(live);
       return;
     }
-    // 폴백 — 모의 미리보기 (API 미연결)
-    const fallback = routes.length ? routes : ['버스'];
-    const now = Date.now();
-    live.innerHTML = fallback.map((route, i) => {
-      const eta = 3 + ((now / 60000 + i * 3) % 5 | 0);
-      const stops = 2 + ((now / 60000 + i) % 3 | 0);
-      const pinned = isPinnedStop(stop.name, route);
-      return '<div class="bs-route"><span class="br-no">' + U.esc(route) + '</span>' +
-        '<span class="br-main"><b>약 ' + eta + '분 후 도착</b><small>' + stops + '정거장 전 · 모의 미리보기 (실시간 연동 대기)</small></span>' +
-        '<button type="button" class="bs-pin' + (pinned ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(route) + '" data-eta="' + eta + '" data-stops="' + stops + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '고정됨' : '고정') + '</button></div>';
-    }).join('') + '<div class="tp-note" style="padding:0 4px">실시간 대중교통 연동 대기 · 키가 연결되면 이 목록이 실제 도착 시간으로 바뀝니다.</div>';
+    // TAGO 실시간이 없을 때: 가짜 도착 시간을 만들지 않고, 노선 목록 또는 안내만 보여 준다.
+    if (routes.length) {
+      live.innerHTML = routes.map((route) => {
+        const pinned = isPinnedStop(stop.name, route);
+        return '<div class="bs-route"><button type="button" class="bs-route-hit" data-act="bus-route-open" data-route-no="' + U.esc(route) + '">' +
+          '<span class="br-no">' + U.esc(route) + '</span><span class="br-main"><b>실시간 도착 정보 없음</b><small>탭해서 노선 상세 보기</small></span><span class="row-go">' + I.svg('chevron') + '</span></button>' +
+          '<button type="button" class="bs-pin' + (pinned ? ' on' : '') + '" data-act="bs-pin" data-route="' + U.esc(route) + '" data-eta="" data-stops="">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '고정됨' : '고정') + '</button></div>';
+      }).join('') + '<div class="tp-note" style="padding:0 4px">이 정류장의 실시간 도착 정보를 지금은 받을 수 없어요. TAGO는 수도권 외 지역 버스정류장을 제공합니다.</div>';
+    } else {
+      live.innerHTML = '<div class="hint">' + (stop.cityCode ? '실시간 도착 정보가 없어요.' : '이 위치는 TAGO 정류장 정보가 없는 지역이에요. (서울 버스·해외 지역은 미지원)') + '</div>';
+    }
     I.mount(live);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* bus route detail (경유 정류소 · 실시간 버스 위치)                    */
+  /* ------------------------------------------------------------------ */
+  function openBusRoute(route) {
+    if (!route || !route.routeNo) return;
+    const stop = App.busStop || {};
+    App.busRoute = {
+      stop: stop, routeNo: String(route.routeNo), routeId: route.routeId || '',
+      routeType: route.routeType || '', start: route.start || '', end: route.end || '',
+      etaMin: route.etaMin != null && route.etaMin !== '' ? Number(route.etaMin) : null,
+      stopsLeft: route.stopsLeft != null && route.stopsLeft !== '' ? Number(route.stopsLeft) : null,
+      vehicleType: route.vehicleType || route.veh || '',
+      info: null, stops: null, buses: null, loading: true, notice: '', loaded: false,
+    };
+    App.view = 'busroute';
+    renderBusRoute();
+    openPanel();
+    loadBusRouteDetails();
+  }
+
+  async function loadBusRouteDetails() {
+    const br = App.busRoute;
+    if (!br) return;
+    const stop = br.stop || {};
+    await resolveTagoStop(stop);
+    const cc = stop.cityCode || stop.tagoCityCode || '';
+    const rid = br.routeId || '';
+    const jobs = [];
+    if (cc && rid) {
+      jobs.push(Geo.tagoRouteInfo(cc, rid).catch(() => null));
+      jobs.push(Geo.tagoRouteStops(cc, rid).catch(() => null));
+      jobs.push(Geo.tagoBusLocations(cc, rid).catch(() => null));
+    }
+    const out = jobs.length ? await Promise.all(jobs) : [null, null, null];
+    if (App.busRoute !== br) return;
+    br.info = out[0] || null; br.stops = out[1] || null; br.buses = out[2] || null;
+    br.loading = false; br.loaded = true;
+    if (br.info) {
+      if (!br.routeType) br.routeType = br.info.routeType || '';
+      if (!br.start) br.start = br.info.start || '';
+      if (!br.end) br.end = br.info.end || '';
+    }
+    if (!br.stops && !br.info) {
+      br.notice = '노선 전체 경유 정류소와 실시간 버스 위치는 국토교통부 TAGO 버스노선·버스위치정보 활용승인 후 표시됩니다. 지금은 이 정류장 기준 도착정보·기점·종점으로 안내해요.';
+    }
+    renderBusRoute(true);
+  }
+
+  function renderBusRoute(keepScroll) {
+    const br = App.busRoute;
+    if (!br) return;
+    const scroller = $('#panelBody');
+    const prevScroll = keepScroll && scroller ? scroller.scrollTop : 0;
+    setHead((br.routeNo || '버스') + '번 버스', (br.routeType || '시내버스') + (br.start || br.end ? ' · ' + br.start + ' → ' + br.end : ''), { back: true });
+    const pinned = isPinnedStop(br.stop && br.stop.name, br.routeNo);
+    let html = '<div class="bs-card">' +
+      '<div class="bs-head"><span class="bs-badge">' + I.svg('bus') + '</span>' +
+      '<div style="flex:1;min-width:0"><b>' + U.esc(br.routeNo) + '번 · ' + U.esc((br.stop && br.stop.name) || '정류장') + '</b>' +
+      '<small>' + (br.start || br.end ? U.esc(br.start + ' → ' + br.end) : (br.routeId ? '노선 ' + U.esc(br.routeId) : '노선 정보')) + '</small></div></div>';
+    if (br.etaMin != null) {
+      html += '<div class="br-summary"><span class="br-eta">' + br.etaMin + '분</span><div class="br-main"><b>후 도착' + (br.stopsLeft != null ? ' · ' + br.stopsLeft + '정거장 전' : '') + '</b><small>' + (br.vehicleType ? U.esc(br.vehicleType) + ' · ' : '') + 'TAGO 실시간 도착 정보</small></div></div>';
+    } else {
+      html += '<div class="br-summary"><div class="br-main"><b>이 정류장의 실시간 도착 정보 없음</b><small>노선 정보는 아래에서 확인하세요</small></div></div>';
+    }
+    if (br.info) {
+      html += '<div class="de-chips" style="padding:8px 2px 2px">' +
+        (br.info.firstTime ? '<span class="de-chip">첫차 ' + U.esc(fmtHhmm(br.info.firstTime)) + '</span>' : '') +
+        (br.info.lastTime ? '<span class="de-chip">막차 ' + U.esc(fmtHhmm(br.info.lastTime)) + '</span>' : '') +
+        (br.info.interval ? '<span class="de-chip">배차 ' + U.esc(br.info.interval) + '분</span>' : '') +
+        '</div>';
+    }
+    html += '<div class="sheet-actions" style="margin-top:10px"><button type="button" class="btn solid wide bs-pin" data-act="bs-pin" data-route="' + U.esc(br.routeNo) + '" data-eta="' + (br.etaMin != null ? br.etaMin : '') + '" data-stops="' + (br.stopsLeft != null ? br.stopsLeft : '') + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '나우바에 고정됨' : '나우바에 고정 · 실시간 보기') + '</button></div>';
+    html += '</div>';
+
+    html += '<div class="sec-label">경유 정류소</div>';
+    if (br.loading) {
+      html += '<div class="loading-row"><span class="spinner"></span>노선 정류소를 불러오는 중…</div>';
+    } else if (br.stops && br.stops.length) {
+      const curIdx = br.stops.findIndex((s) => br.stop && s.name === br.stop.name);
+      const busOrd = {};
+      (br.buses || []).forEach((b) => { busOrd[b.nodeOrd] = b.vehicleNo || '운행 중'; });
+      if (br.buses && br.buses.length) html += '<div class="br-buses">' + br.buses.map((b) => '<span class="de-chip bus-loc">' + I.svg('bus') + U.esc(b.vehicleNo || '버스') + ' · ' + U.esc(b.nodeName || (b.nodeOrd ? b.nodeOrd + '번째 정류소' : '')) + '</span>').join('') + '</div>';
+      html += '<div class="br-stops">' + br.stops.map((s, i) => {
+        const cur = curIdx >= 0 && i === curIdx;
+        const bus = s.ord && busOrd[s.ord] ? busOrd[s.ord] : '';
+        return '<div class="br-stop' + (cur ? ' cur' : '') + '"><span class="br-stop-dot"></span><span class="br-stop-main"><b>' + U.esc(s.name) + '</b>' + (cur ? '<small>현재 정류장</small>' : (bus ? '<small>버스 위치 · ' + U.esc(bus) + '</small>' : '')) + '</span><span class="br-stop-ord">' + (i + 1) + '</span></div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="hint">' + U.esc(br.notice || (br.routeId ? '경유 정류소 정보를 불러오지 못했어요.' : '노선 ID를 찾지 못해 경유 정류소를 불러올 수 없어요.')) + '</div>';
+    }
+
+    html += '<div class="sec-label">실시간 버스 위치</div>';
+    if (br.loading) html += '<div class="loading-row"><span class="spinner"></span>실시간 버스 위치를 확인하는 중…</div>';
+    else if (br.buses && br.buses.length) {
+      html += '<div class="br-stops">' + br.buses.map((b) => '<div class="br-stop"><span class="br-stop-dot bus"></span><span class="br-stop-main"><b>' + U.esc(b.vehicleNo || '버스') + '</b><small>' + U.esc(b.nodeName || '위치 확인 중') + (b.nodeOrd ? ' · ' + b.nodeOrd + '번째 정류소' : '') + '</small></span></div>').join('') + '</div>';
+    } else {
+      html += '<div class="hint">' + U.esc(br.notice || '실시간 버스 위치 정보가 없어요.') + '</div>';
+    }
+    html += '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="bs-back">정류장으로 돌아가기</button></div>';
+    html += '<p class="tp-note">출처: 국토교통부 TAGO 버스도착·정류소·노선정보(2026). 노선 정류소·실시간 위치는 활용승인 즉시 자동 표시됩니다.</p>';
+
+    body.innerHTML = html;
+    I.mount(body);
+    if (keepScroll && scroller) scroller.scrollTop = prevScroll;
+    else flowPanel('tab');
+  }
+
+  function fmtHhmm(v) {
+    const s = String(v || '').replace(/[^0-9]/g, '');
+    if (s.length < 3) return String(v || '');
+    return s.slice(0, s.length - 2) + ':' + s.slice(-2);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* subway station: 실시간 도착 · 노선 · 출구 · 환승                      */
+  /* ------------------------------------------------------------------ */
+  function subStationClean(name) {
+    return String(name || '').replace(/\s*\d+호선$/, '').trim() || String(name || '');
+  }
+  function openSubway(stn) {
+    if (!stn || !isFinite(stn.lat)) return;
+    const clean = subStationClean(stn.name || '');
+    const lines = Geo.linesFromCategory ? Geo.linesFromCategory(stn.category || '') : [];
+    App.subway = {
+      name: clean.endsWith('역') ? clean : clean + '역',
+      lat: stn.lat, lng: stn.lng, category: stn.category || '', placeId: stn.placeId || stn.id ? String(stn.placeId || '').replace(/^kakao:/, '') : '',
+      lines: lines, live: null, liveLoading: true, exits: null, exitsLoading: true, extra: null,
+    };
+    App.view = 'subway';
+    renderSubway();
+    openPanel();
+    loadSubwayData();
+  }
+
+  async function loadSubwayData() {
+    const sub = App.subway;
+    if (!sub) return;
+    const jobs = [
+      Geo.subwayArrivals ? Geo.subwayArrivals(sub.name.replace(/역$/, '')) : Promise.resolve(null),
+      Geo.stationExits ? Geo.stationExits(sub.lat, sub.lng) : Promise.resolve([]),
+      sub.placeId && Geo.placeDetail ? Geo.placeDetail(sub.placeId) : Promise.resolve(null),
+    ];
+    const [live, exits, extra] = await Promise.all(jobs.map((p) => Promise.resolve(p).catch(() => null)));
+    if (App.subway !== sub) return;
+    sub.live = live; sub.liveLoading = false;
+    sub.exits = exits || []; sub.exitsLoading = false;
+    sub.extra = extra || null;
+    if (live && live.ok && live.items && live.items.length) {
+      const ls = [];
+      live.items.forEach((it) => { if (it.line && ls.indexOf(it.line) < 0) ls.push(it.line); });
+      if (ls.length) sub.lines = ls;
+    }
+    renderSubway(true);
+  }
+
+  function renderSubway(keepScroll) {
+    const sub = App.subway;
+    if (!sub) return;
+    const scroller = $('#panelBody');
+    const prevScroll = keepScroll && scroller ? scroller.scrollTop : 0;
+    setHead(sub.name, (sub.lines && sub.lines.length ? sub.lines.join(' · ') + ' · ' : '') + '실시간 도착 · 출구', { back: true });
+    let html = '<div class="bs-card">' +
+      '<div class="bs-head"><span class="bs-badge subway">' + I.svg('subway') + '</span>' +
+      '<div style="flex:1;min-width:0"><b>' + U.esc(sub.name) + '</b><small>' + U.esc(sub.lines && sub.lines.length ? sub.lines.join(' · ') + ' 노선' : '지하철역') + '</small></div>' +
+      '<button type="button" class="res-act" data-act="subway-refresh" aria-label="새로고침">' + I.svg('refresh') + '</button></div>';
+
+    html += '<div class="sec-label">실시간 도착</div>';
+    if (sub.liveLoading) html += '<div class="loading-row"><span class="spinner"></span>실시간 도착 정보를 확인하는 중…</div>';
+    else if (sub.live && sub.live.ok && sub.live.items && sub.live.items.length) {
+      html += '<div class="sub-live">' + sub.live.items.map((it) => {
+        const eta = it.etaSec > 0 ? Math.max(1, Math.ceil(it.etaSec / 60)) + '분' : (it.message || '도착');
+        return '<div class="sub-row"><span class="sub-line">' + U.esc(it.line) + '</span>' +
+          '<span class="sub-main"><b>' + U.esc(it.trainLine || it.destination || '') + (it.direction ? ' · ' + U.esc(it.direction) : '') + '</b><small>' + U.esc(it.message || '') + (it.lastTrain ? ' · 막차' : '') + '</small></span>' +
+          '<span class="sub-eta">' + U.esc(eta) + '</span></div>';
+      }).join('') + '</div><p class="tp-note">서울 열린데이터광장 실시간 지하철 도착정보 · ' + (sub.live.count || sub.live.items.length) + '건</p>';
+    } else {
+      const err = sub.live && sub.live.error;
+      const msg = err === 'NO_SUBWAY_KEY'
+        ? '실시간 도착 정보는 서울 열린데이터광장 실시간 지하철 인증키를 Worker에 연결하면 표시됩니다.'
+        : (sub.live && sub.live.message ? sub.live.message : '이 역의 실시간 도착 정보를 지금은 불러올 수 없어요.');
+      html += '<div class="hint">' + U.esc(msg) + '</div>';
+    }
+    html += '</div>';
+
+    html += '<div class="sec-label">노선 · 환승</div>';
+    if (sub.lines && sub.lines.length) {
+      html += '<div class="de-chips sub-lines">' + sub.lines.map((l) => '<span class="de-chip line">' + U.esc(l) + '</span>').join('') + '</div>';
+      html += '<p class="hint">' + (sub.lines.length > 1 ? U.esc(sub.lines.join(' · ')) + ' 환승역이에요.' : U.esc(sub.lines[0]) + ' 노선이 지나요.') + '</p>';
+    } else {
+      html += '<div class="hint">노선 정보를 찾지 못했어요. 대중교통 길찾기에서 역 이름으로 검색해 보세요.</div>';
+    }
+
+    html += '<div class="sec-label">출구 정보</div>';
+    if (sub.exitsLoading) html += '<div class="loading-row"><span class="spinner"></span>출구 정보를 불러오는 중…</div>';
+    else {
+      if (sub.extra && sub.extra.subway && sub.extra.subway.exit) html += '<div class="de-sub" style="margin-bottom:8px"><b>' + U.esc(sub.extra.subway.exit) + '번 출구</b><span>' + (sub.extra.subway.distance ? U.esc(U.fmtDist(sub.extra.subway.distance)) + ' · ' : '') + (sub.extra.subway.minutes ? '도보 ' + sub.extra.subway.minutes + '분' : '카카오맵 기준 가장 가까운 출구') + '</span></div>';
+      if (sub.exits && sub.exits.length) {
+        html += '<div class="exit-grid">' + sub.exits.map((ex) => '<button type="button" class="exit-item" data-act="subway-exit" data-lat="' + ex.lat + '" data-lng="' + ex.lng + '" data-name="' + U.esc(ex.name || (ex.no ? ex.no + '번 출구' : '출구')) + '">' + I.svg('exit') + '<span>' + U.esc(ex.name || ((ex.no || '?') + '번 출구')) + '</span></button>').join('') + '</div>';
+      } else {
+        html += '<div class="hint">출구 정보(OpenStreetMap)를 불러오지 못했어요.</div>';
+      }
+    }
+
+    html += '<div class="sheet-actions" style="margin-top:10px">' +
+      '<button type="button" class="btn solid wide" data-act="subway-route-to">' + I.svg('route') + '여기로 길찾기</button>' +
+      '<button type="button" class="btn ghost" data-act="subway-route-from">' + I.svg('flag') + '여기서 출발</button></div>';
+    html += '<p class="tp-note">노선·출구 정보: 카카오맵·OpenStreetMap · 실시간 도착: 서울 열린데이터광장(연결 시)</p>';
+
+    body.innerHTML = html;
+    I.mount(body);
+    if (keepScroll && scroller) scroller.scrollTop = prevScroll;
+    else flowPanel('open');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* traffic layer & CCTV layer                                          */
+  /* ------------------------------------------------------------------ */
+  async function toggleTraffic() {
+    App.traffic.on = !App.traffic.on;
+    updateLayerMenu();
+    const badge = $('#trafficBadge');
+    if (badge) badge.hidden = !App.traffic.on;
+    if (App.engine && App.engine.setTraffic) { try { App.engine.setTraffic(App.traffic.on); } catch (e) {} }
+    if (!App.traffic.on) { toast('교통정보 레이어를 껐어요'); if (App.view === 'traffic') closePanel(); return; }
+    toast('실시간 교통정보를 켰어요');
+    App.view = 'traffic';
+    renderTrafficView();
+    openPanel();
+    loadTrafficData();
+  }
+
+  async function loadTrafficData(force) {
+    if (App.traffic.loading) return;
+    if (!force && App.traffic.data && Date.now() - App.traffic.at < 60 * 1000) { if (App.view === 'traffic') renderTrafficView(); return; }
+    App.traffic.loading = true;
+    if (App.view === 'traffic') renderTrafficView();
+    const d = await Geo.trafficData();
+    App.traffic.loading = false;
+    if (d) { App.traffic.data = d; App.traffic.at = Date.now(); }
+    if (App.view === 'traffic') renderTrafficView();
+  }
+
+  function renderTrafficView(keepScroll) {
+    const t = App.traffic;
+    setHead('실시간 교통정보', '고속도로 소통 · 원활·서행·정체', { back: true, noClose: false });
+    let html = '';
+    if (App.engineName === 'kakao') {
+      html += '<div class="traf-legend"><span class="de-chip"><i class="lg g1"></i>원활</span><span class="de-chip"><i class="lg g2"></i>서행</span><span class="de-chip"><i class="lg g3"></i>정체</span><span class="hint" style="margin:0 0 0 auto">지도 위 도로 색상</span></div>';
+    }
+    html += '<div class="card tip"><div class="card-ico">' + I.svg('traffic') + '</div><div><b>도로 소통 정보</b><p>' + (App.engineName === 'kakao' ? '지도에 카카오맵 교통정보 오버레이가 켜져 있고, 아래 목록은 한국도로공사 실시간 소통 데이터예요.' : '지금은 기본 지도 엔진이라 목록으로 보여 드려요. 카카오맵 엔진에서는 지도 도로 색상으로도 표시됩니다.') + '</p></div></div>';
+    if (t.loading && !t.data) html += '<div class="loading-row"><span class="spinner"></span>교통정보를 불러오는 중…</div>';
+    else if (!t.data || !t.data.items || !t.data.items.length) html += '<div class="hint">교통정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</div>';
+    else {
+      const gradeOrder = { '3': 0, '2': 1, '1': 2 };
+      const items = t.data.items.slice().sort((a, b) => (gradeOrder[a.grade] - gradeOrder[b.grade]) || String(a.route).localeCompare(String(b.route), 'ko'));
+      const counts = { '1': 0, '2': 0, '3': 0 };
+      items.forEach((x) => { if (counts[x.grade] != null) counts[x.grade]++; });
+      html += '<div class="de-chips"><span class="de-chip"><i class="lg g1"></i>원활 ' + counts['1'] + '</span><span class="de-chip"><i class="lg g2"></i>서행 ' + counts['2'] + '</span><span class="de-chip"><i class="lg g3"></i>정체 ' + counts['3'] + '</span></div>';
+      html += '<div class="traf-list">' + items.slice(0, 80).map((x) =>
+        '<div class="traf-row g' + U.esc(x.grade) + '"><span class="traf-dot"></span><span class="traf-main"><b>' + U.esc(x.route) + ' · ' + U.esc(x.conzone) + '</b><small>' + U.esc(x.dir || '') + (x.speed != null ? ' · ' + x.speed + ' km/h' : '') + (x.timeAvg != null ? ' · 통행 ' + Math.max(1, Math.round(x.timeAvg / 60)) + '분' : '') + '</small></span><span class="traf-grade">' + U.esc(x.gradeLabel) + '</span></div>'
+      ).join('') + '</div>';
+      html += '<p class="tp-note">출처: ' + U.esc(t.data.source || '한국도로공사') + ' · 기준 ' + U.esc((items[0].stdDate || '').replace(/(\d{4})(\d{2})(\d{2})/, '$1.$2.$3')) + ' ' + U.esc((items[0].stdHour || '').replace(/(\d{2})(\d{2})/, '$1:$2')) + ' · 정체·서행 우선 표시</p>';
+      html += '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="traffic-refresh">' + I.svg('refresh') + '새로고침</button><button type="button" class="btn ghost" data-act="traffic-off">레이어 끄기</button></div>';
+    }
+    body.innerHTML = html;
+    I.mount(body);
+    flowPanel('tab');
+  }
+
+  async function toggleCctv() {
+    App.cctv.on = !App.cctv.on;
+    updateLayerMenu();
+    if (!App.cctv.on) {
+      stopCctvTimer();
+      App.cctv.items = [];
+      if (App.engine && App.engine.clearCctv) { try { App.engine.clearCctv(); } catch (e) {} }
+      if (App.view === 'cctv') closePanel();
+      toast('CCTV 위치를 껐어요');
+      return;
+    }
+    toast('CCTV 위치를 불러오는 중…');
+    await loadCctvLayer(true);
+  }
+
+  let cctvMoveTimer = null;
+  function scheduleCctvReload() {
+    if (!App.cctv.on) return;
+    clearTimeout(cctvMoveTimer);
+    cctvMoveTimer = setTimeout(() => { if (App.cctv.on) loadCctvLayer(false); }, 900);
+  }
+
+  async function loadCctvLayer(showToast) {
+    if (!App.cctv.on || !App.engine || App.cctv.loading) return;
+    const c = App.engine.getCenter();
+    const dx = 0.13; const dy = 0.095;
+    const bbox = [c.lng - dx, c.lat - dy, c.lng + dx, c.lat + dy].map((v) => v.toFixed(5)).join(',');
+    App.cctv.loading = true;
+    let res = await Geo.cctvData(bbox, 'ex');
+    if (!res || !res.ok) {
+      // ITS 일시 지연 대비 한 번 더 시도
+      await new Promise((r) => setTimeout(r, 1400));
+      if (App.cctv.on) res = await Geo.cctvData(bbox + '&r=1', 'ex');
+    }
+    App.cctv.loading = false;
+    if (!App.cctv.on) return;
+    if (res && res.ok) {
+      App.cctv.items = res.items || [];
+      App.cctv.at = Date.now();
+      if (App.engine.showCctv) App.engine.showCctv(App.cctv.items, openCctv);
+      if (showToast) toast(App.cctv.items.length ? 'CCTV ' + App.cctv.items.length + '곳을 표시했어요' : '이 영역에는 CCTV가 없어요');
+    } else if (showToast) {
+      toast('CCTV 정보를 불러오지 못했어요');
+    }
+  }
+
+  function stopCctvTimer() {
+    if (App.cctv.timer) { clearInterval(App.cctv.timer); App.cctv.timer = null; }
+    clearTimeout(cctvMoveTimer); cctvMoveTimer = null;
+  }
+
+  function openCctv(cam) {
+    if (!cam) return;
+    App.cctv.current = cam;
+    App.view = 'cctv';
+    renderCctvView();
+    openPanel();
+    stopCctvTimer();
+    App.cctv.timer = setInterval(() => {
+      if (App.view !== 'cctv' || App.cctv.current !== cam) return;
+      const img = $('#cctvImg');
+      if (img) { img.src = Api.cctvImg ? Api.cctvImg(cam.url) + '&t=' + Date.now() : img.src; }
+    }, 15000);
+  }
+
+  function renderCctvView() {
+    const cam = App.cctv.current;
+    if (!cam) return;
+    const x = Number(cam.x != null ? cam.x : cam.lng); const y = Number(cam.y != null ? cam.y : cam.lat);
+    setHead(cam.name || 'CCTV', '국가교통정보센터 CCTV · 실시간 교통 영상', { back: true });
+    const prox = window.Api && Api.cctvImg ? Api.cctvImg(cam.url) : '';
+    const kakao = 'https://map.kakao.com/link/search/' + encodeURIComponent(cam.name || ('CCTV ' + y.toFixed(4) + ',' + x.toFixed(4)));
+    let html = '<div class="cctv-card">' +
+      '<div class="cctv-view" id="cctvView">' +
+      '<div class="cctv-skel" id="cctvSkel"><span class="spinner"></span>영상을 불러오는 중…</div>' +
+      (prox ? '<img id="cctvImg" class="cctv-img" alt="' + U.esc(cam.name || 'CCTV') + ' 스냅샷" src="' + U.esc(prox) + '">' : '') +
+      '<div class="cctv-fallback" id="cctvFallback" hidden><b>' + I.svg('camera') + '영상을 표시할 수 없어요</b><p>국가교통정보센터 CCTV 영상은 인증키 승인·국내망에 따라 열람이 제한될 수 있어요. 아래에서 원본 주소를 새 창으로 열어 확인해 보세요.</p></div>' +
+      '</div>' +
+      '<div class="cctv-meta"><b>' + U.esc(cam.name || 'CCTV') + '</b><small>고속도로 CCTV' + (cam.format ? ' · ' + U.esc(cam.format) : '') + ' · ' + y.toFixed(5) + ', ' + x.toFixed(5) + '</small></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn ghost wide" data-act="cctv-refresh">' + I.svg('refresh') + '스냅샷 새로고침</button>' +
+      '<a class="btn ghost" href="' + U.esc(cam.url) + '" target="_blank" rel="noopener">' + I.svg('arrow') + '원본</a></div>' +
+      '<div class="sheet-actions"><a class="btn ghost wide" href="' + U.esc(kakao) + '" target="_blank" rel="noopener">' + I.svg('map') + '카카오맵에서 위치 보기</a></div>' +
+      '<p class="tp-note">출처: 국가교통정보센터(ITS) CCTV · 영상은 몇 초마다 갱신되는 스냅샷이며, 형식은 HLS예요.</p></div>';
+    body.innerHTML = html;
+    I.mount(body);
+    flowPanel('open');
+    const img = $('#cctvImg');
+    const skel = $('#cctvSkel');
+    const fb = $('#cctvFallback');
+    if (img) {
+      img.addEventListener('load', () => { if (skel) skel.hidden = true; img.classList.add('is-loaded'); if (fb) fb.hidden = true; });
+      img.addEventListener('error', () => { if (skel) skel.hidden = true; img.hidden = true; if (fb) fb.hidden = false; });
+      if (img.complete && img.naturalWidth) { if (skel) skel.hidden = true; img.classList.add('is-loaded'); }
+    } else {
+      if (skel) skel.hidden = true;
+      if (fb) fb.hidden = false;
+    }
   }
 
   function currentBusStopFromButton(b) {
     if (b && b.dataset && b.dataset.stop) {
-      return { id: 'route:' + b.dataset.stop, name: b.dataset.stop, lat: Number(b.dataset.lat) || 0, lng: Number(b.dataset.lng) || 0, lines: b.dataset.route || '', kind: 'bus' };
+      return {
+        id: 'route:' + b.dataset.stop, name: b.dataset.stop, lat: Number(b.dataset.lat) || 0, lng: Number(b.dataset.lng) || 0,
+        lines: b.dataset.route || '', kind: 'bus',
+        cityCode: b.dataset.city || '', nodeId: b.dataset.node || '',
+      };
     }
     return App.busStop;
   }
@@ -1755,12 +2383,13 @@
     });
     Nav.total = Math.max(1, acc);
     Nav.elapsed = 0; Nav.stepIdx = -1; Nav.plan = plan;
+    setNavFollowUI(true);
     document.body.classList.add('nav-on');
     const hud = $('#navHud'); if (hud) hud.hidden = false;
     setNavMute(Nav.muted);
     setSimButton(true);
     const badge = $('#navBadge'); if (badge) { badge.hidden = false; badge.textContent = '대중교통'; }
-    closePanel();
+    closePanel(true);
     lastNavPush = { at: 0, key: '' };
     updateTransitNavHud(true);
     speak('대중교통 안내를 시작합니다. ' + (plan.transfers ? '환승 ' + plan.transfers + '번, ' : '') + U.fmtDur(plan.duration) + ' 걸립니다.');
@@ -1874,6 +2503,10 @@
       setTimeout(() => { App.route.mode = 'transit'; showView('route'); renderRoute(); maybeCompute(); }, 150);
     } else if (action === 'buspin') {
       setTimeout(() => { if (App.busPin) renderBusBanner(); }, 200);
+    } else if (action === 'cctv') {
+      setTimeout(() => { if (!App.cctv.on) toggleCctv(); }, 250);
+    } else if (action === 'traffic') {
+      setTimeout(() => { if (!App.traffic.on) toggleTraffic(); }, 250);
     }
   }
 
@@ -2152,11 +2785,35 @@
       case 'sug-term': { const t = b.dataset.v; qInput.value = t; qClear.hidden = false; hideSuggest(); runSearch(t); break; }
       case 'sug-clear-recent': S.clearRecent(); showSuggestHome(); break;
       case 'detail-bus-pin': openBusStop({ id: 'osm:bus:' + Number(b.dataset.lat).toFixed(5) + ',' + Number(b.dataset.lng).toFixed(5), name: b.dataset.name, lat: Number(b.dataset.lat), lng: Number(b.dataset.lng), lines: b.dataset.lines || '', kind: 'bus' }); break;
+      case 'detail-subway': openSubway({ name: b.dataset.name, lat: Number(b.dataset.lat), lng: Number(b.dataset.lng), category: b.dataset.cat || '', placeId: b.dataset.id || '' }); break;
+      case 'toggle-roadview': toggleRoadview(); break;
       case 'bus-open': { const s0 = (App.transitStops || []).find((x) => String(x.id) === String(id)); if (s0) openBusStop(s0); break; }
+      case 'subway-open': { const s1 = (App.transitStops || []).find((x) => String(x.id) === String(id)); if (s1) openSubway(s1); break; }
+      case 'bus-route-open': openBusRoute({ routeNo: b.dataset.routeNo, routeId: b.dataset.routeId || '', routeType: b.dataset.routeType || '', start: b.dataset.start || '', end: b.dataset.end || '', etaMin: b.dataset.eta, stopsLeft: b.dataset.stops, vehicleType: b.dataset.veh || '' }); break;
+      case 'bs-routes-refresh': loadStopRoutes(); break;
+      case 'subway-refresh': if (App.subway) { App.subway.liveLoading = true; App.subway.exitsLoading = true; renderSubway(true); loadSubwayData(); } break;
+      case 'subway-exit': {
+        const exLat = Number(b.dataset.lat), exLng = Number(b.dataset.lng);
+        if (isFinite(exLat) && isFinite(exLng)) { releaseFollow(); if (App.engine) App.engine.flyTo(exLat, exLng, 17); openPlace({ id: 'exit:' + exLat.toFixed(6) + ',' + exLng.toFixed(6), name: b.dataset.name || '출구', lat: exLat, lng: exLng, kind: 'exit' }, { from: 'subway' }); }
+        break;
+      }
+      case 'subway-route-to': if (App.subway) startRouteTo({ name: App.subway.name, lat: App.subway.lat, lng: App.subway.lng, address: App.subway.category || '' }); break;
+      case 'subway-route-from': {
+        if (!App.subway) break;
+        App.route.from = { lat: App.subway.lat, lng: App.subway.lng, label: App.subway.name, name: App.subway.name };
+        App.route.data = null; App.route.transit = null; App.route.error = null;
+        if (App.engine) App.engine.setEndpoints(App.route.from, App.route.to);
+        toast('출발지를 ' + App.subway.name + '(으)로 정했어요');
+        showView('route'); renderRoute(); maybeCompute();
+        break;
+      }
+      case 'traffic-refresh': loadTrafficData(true); break;
+      case 'traffic-off': if (App.traffic.on) toggleTraffic(); break;
+      case 'cctv-refresh': if (App.cctv.current) { const im = $('#cctvImg'); if (im) { im.hidden = false; im.src = Api.cctvImg ? Api.cctvImg(App.cctv.current.url) + '&t=' + Date.now() : im.src; } else renderCctvView(); } break;
       case 'bus-unpin': case 'bs-unpin': unpinBus(); break;
       case 'bs-pin': pinBusRoute(b.dataset.route, b.dataset.eta, b.dataset.stops, currentBusStopFromButton(b)); break;
       case 'bs-refresh': refreshBusStop(); break;
-      case 'bs-back': App.view = 'route'; renderRoute(); openPanel(); break;
+      case 'bs-back': if (App.busStop) { App.view = 'busstop'; renderBusStop(); openPanel(); } else { App.view = 'route'; renderRoute(); openPanel(); } break;
 
       // LK account
       case 'lk-send': sendLkCode(); break;
@@ -2238,7 +2895,7 @@
     $('#measureBtn').classList.add('on');
     $('#measureBtn').setAttribute('aria-pressed', 'true');
     $('#measureBar').hidden = false;
-    closePanel();
+    closePanel(true);
     syncMeasure();
     toast('지도를 눌러 점을 찍으면 거리가 더해져요');
   }
@@ -2546,11 +3203,12 @@
     Nav.progress = 0; Nav.lastSpoke = {}; Nav.arrived = false; Nav.follow = true;
     Nav.lastFix = null; Nav.lastCamAt = 0; Nav.sim = false;
     Nav.on = true;
+    setNavFollowUI(true);
     document.body.classList.add('nav-on');
     $('#navHud').hidden = false;
     setNavMute(Nav.muted);
     setSimButton(false);
-    closePanel();
+    closePanel(true);
     const start = navPointAt(0);
     navCamera(start.lat, start.lng, navBearingAt(0), true);
     lastNavPush = { at: 0, key: '' };
@@ -2656,6 +3314,7 @@
     Nav.on = false;
     Nav.transit = false;
     Nav.follow = true;
+    setNavFollowUI(true);
     if (Nav.watchId != null) {
       try { navigator.geolocation.clearWatch(Nav.watchId); } catch (e) {}
       Nav.watchId = null;
@@ -2675,22 +3334,65 @@
     showView('route');
   }
 
+  /** 길안내 중 '현위치' 버튼 상태 */
+  function setNavFollowUI(on) {
+    const b = $('#navRecenter');
+    if (b) b.classList.toggle('on', !!on);
+  }
+
+  /** 사용자가 지도를 수동으로 옮기거나 줄일 때: 자동 따라가기 즉시 해제 (GPS는 계속 받음) */
+  function onUserPan() {
+    if (Nav.on && Nav.follow) {
+      Nav.follow = false;
+      setNavFollowUI(false);
+    }
+    if (App.follow) {
+      App.follow = false;
+      syncGpsState();
+    }
+  }
+  function releaseFollow() {
+    if (App.follow) { App.follow = false; syncGpsState(); }
+  }
+
+  /** 현재 안내 지점(자동차·대중교통 공용) — 대중교통은 경로 폴리라인을 따라 계산한다. */
+  function navPointNow() {
+    if (Nav.transit && Nav.plan && Nav.plan.coords && Nav.plan.coords.length >= 2) {
+      const coords = Nav.plan.coords;
+      const frac = Math.max(0, Math.min(1, Nav.elapsed / (Nav.total || 1)));
+      const segIdx = Math.min(coords.length - 2, Math.floor(frac * (coords.length - 1)));
+      const a = coords[segIdx], b = coords[Math.min(segIdx + 1, coords.length - 1)];
+      const t = (frac * (coords.length - 1)) - segIdx;
+      return { lng: a[0] + (b[0] - a[0]) * t, lat: a[1] + (b[1] - a[1]) * t };
+    }
+    if (Nav.lastFix) return Nav.lastFix;
+    if (!Nav.coords || !Nav.coords.length) return null;
+    return navPointAt(Nav.progress || 0);
+  }
+
   function navRecenter() {
     if (!Nav.on) return;
     Nav.follow = true;
     Nav.lastCamAt = 0;
-    const p = Nav.lastFix || navPointAt(Nav.progress);
-    navCamera(p.lat, p.lng, (Nav.lastFix && Nav.lastFix.heading != null) ? Nav.lastFix.heading : navBearingAt(Nav.progress), true);
-    toast('시점을 다시 맞췄어요');
+    setNavFollowUI(true);
+    const p = navPointNow();
+    if (p && isFinite(p.lat) && isFinite(p.lng) && !(p.lat === 0 && p.lng === 0)) {
+      const brg = (Nav.lastFix && Nav.lastFix.heading != null) ? Nav.lastFix.heading : (Nav.transit ? 0 : navBearingAt(Nav.progress || 0));
+      navCamera(p.lat, p.lng, brg, true);
+    }
+    if (Nav.transit) updateTransitNavHud(false);
+    toast('현위치를 다시 따라갑니다');
   }
 
   /* ------------------------------------------------------------------ */
   /* geolocation                                                         */
   /* ------------------------------------------------------------------ */
   async function locateAndFollow() {
+    // 길안내 중에는 길안내 '현위치' 버튼처럼 동작한다 (자유 시점 탐색 후 복귀)
+    if (Nav.on) { navRecenter(); return; }
     if (App.locating) return;
-    if (App.fix && !App.follow) { App.follow = true; App.engine.setUser(App.fix, true); $('#gpsBtn').classList.add('on'); return; }
-    if (App.fix && App.follow) { App.follow = false; $('#gpsBtn').classList.remove('on'); return; }
+    if (App.fix && !App.follow) { App.follow = true; App.engine.setUser(App.fix, true); syncGpsState(); return; }
+    if (App.fix && App.follow) { App.follow = false; syncGpsState(); return; }
     App.locating = true;
     $('#gpsBtn').classList.add('on');
     try {
@@ -2703,7 +3405,8 @@
       if (!App.watchId) {
         App.watchId = Geo.watch((f) => {
           App.fix = f;
-          if (App.engine) App.engine.setUser(f, App.follow);
+          // 따라가기 모드일 때만 카메라를 이동한다. 사용자가 지도를 옮기면 즉시 멈춤.
+          if (App.engine) App.engine.setUser(f, App.follow && !Nav.on);
         });
       }
       if (App.view === 'explore') renderExplore();
@@ -2727,11 +3430,30 @@
     if (App.pick.active) return;
     if (App.measure.active) { addMeasurePoint(p); return; }
     clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => {
-      const revPromise = App.engineName === 'kakao' && App.engine.reverse
-        ? App.engine.reverse(p.lat, p.lng)
-        : Geo.reverse(p.lat, p.lng);
-      revPromise.then((rev) => {
+    clickTimer = setTimeout(async () => {
+      // 1) 지도 탭 지점 근처(28m, 여유 40m)의 TAGO 정류장을 먼저 찾는다 — 카카오 POI에는 버스정류장이 없다.
+      let busStop = null;
+      try {
+        if (Geo.tagoNearby) {
+          const near = await Geo.tagoNearby(p.lat, p.lng);
+          const hit = (near || []).find((s) => s.distance <= 28) || ((near && near[0] && near[0].distance <= 40) ? near[0] : null);
+          if (hit) busStop = hit;
+        }
+      } catch (e) {}
+      if (busStop) { openBusStop(Object.assign({ source: 'map' }, busStop)); return; }
+      try {
+        const rev = App.engineName === 'kakao' && App.engine.reverse
+          ? await App.engine.reverse(p.lat, p.lng)
+          : await Geo.reverse(p.lat, p.lng);
+        const blob = String(rev.kind || '') + ' ' + String(rev.category || '') + ' ' + String(rev.name || '');
+        if (/버스\s*정류|\bbus\b/i.test(blob)) {
+          openBusStop({ id: 'map:bus:' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5), name: rev.name || '버스 정류장', lat: rev.lat || p.lat, lng: rev.lng || p.lng, kind: 'bus', lines: rev.lines || '', stopNo: rev.stopNo || '' });
+          return;
+        }
+        if (/subway|SW8|지하철|전철/i.test(blob)) {
+          openSubway({ name: rev.name || '지하철역', lat: rev.lat || p.lat, lng: rev.lng || p.lng, category: rev.category || '', placeId: rev.placeId || '' });
+          return;
+        }
         openPlace({
           id: rev.id || ('map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6)),
           name: rev.name,
@@ -2742,8 +3464,12 @@
           source: rev.source,
           phone: rev.phone,
           url: rev.url,
-        }, { from: 'map' });
-      });
+          placeId: rev.placeId || '', category: rev.category || '',
+          roadAddress: rev.roadAddress || '', jibunAddress: rev.jibunAddress || '',
+        }, { from: 'map', fromMap: true });
+      } catch (e) {
+        openPlace({ id: 'map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6), name: '지도 위치', lat: p.lat, lng: p.lng, address: p.lat.toFixed(5) + ', ' + p.lng.toFixed(5), kind: 'point' }, { from: 'map', fromMap: true });
+      }
     }, 180);
   }
 
@@ -2757,7 +3483,7 @@
     $('#pickBar').hidden = false;
     $('#pickLabel').textContent = App.pick.label;
     $('#map').classList.add('picking');
-    closePanel();
+    closePanel(true);
   }
   function cancelPick() {
     App.pick.active = false;
@@ -2803,6 +3529,14 @@
       }
     });
     menu.addEventListener('click', (e) => {
+      const ov = e.target.closest('[data-overlay]');
+      if (ov) {
+        closeLayerMenu();
+        if (ov.dataset.overlay === 'traffic') toggleTraffic();
+        else if (ov.dataset.overlay === 'cctv') toggleCctv();
+        updateLayerMenu();
+        return;
+      }
       const b = e.target.closest('[data-style]');
       if (!b) return;
       S.setSettings({ style: b.dataset.style }, { immediate: true });
@@ -2824,7 +3558,19 @@
     const menu = $('#layerMenu');
     if (!menu) return;
     const style = effectiveStyle();
-    Array.prototype.forEach.call(menu.querySelectorAll('.lm'), (b) => b.classList.toggle('on', b.dataset.style === style));
+    Array.prototype.forEach.call(menu.querySelectorAll('.lm[data-style]'), (b) => b.classList.toggle('on', b.dataset.style === style));
+    Array.prototype.forEach.call(menu.querySelectorAll('.lm[data-overlay]'), (b) => {
+      const on = b.dataset.overlay === 'traffic' ? App.traffic.on : b.dataset.overlay === 'cctv' ? App.cctv.on : false;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  async function refreshBusStop() {
+    if (!App.busStop) return;
+    loadBusArrivals(true);
+    loadStopRoutes();
+    toast('정류장 정보를 새로고침했어요');
   }
 
   /* ------------------------------------------------------------------ */
@@ -2869,6 +3615,11 @@
     openBusStop: openBusStop, pinBusRoute: pinBusRoute, unpinBus: unpinBus, tickBusPin: tickBusPin,
     computeTransitPlan: computeTransitPlan, startTransitNav: startTransitNav, stopNav: stopNav, navStart: navStart,
     pushWidgetState: pushWidgetState, renderBusStop: renderBusStop, loadBusArrivals: loadBusArrivals,
+    openBusRoute: openBusRoute, openSubway: openSubway, openCctv: openCctv,
+    toggleTraffic: toggleTraffic, toggleCctv: toggleCctv, toggleRoadview: toggleRoadview,
+    closePanel: closePanel, openPlace: openPlace, onMapClick: onMapClick,
+    loadTrafficData: loadTrafficData, renderTrafficView: renderTrafficView,
+    syncGpsState: syncGpsState, locateAndFollow: locateAndFollow, onUserPan: onUserPan,
     version: VERSION,
   };
 
