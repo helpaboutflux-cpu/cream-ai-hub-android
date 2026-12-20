@@ -131,16 +131,10 @@ window.U = (function () {
     return url.toString();
   }
 
-  function externalLinks(p) {
-    const kakao = 'https://map.kakao.com/link/to/' + encodeURIComponent(p.name || '도착지') + ',' + p.lat + ',' + p.lng;
-    const naver = 'https://map.naver.com/p/search/' + encodeURIComponent(p.name || (p.lat + ',' + p.lng));
-    return { kakao, naver };
-  }
-
   function trail(msg) { try { console.log('[velomaps]', msg); } catch (e) {} }
 
   return {
     $, $$, esc, clamp, fmtDist, fmtDur, walkSec, haversine, debounce, uuid,
-    readLS, writeLS, toast, fetchJSON, copy, share, qs, isDark, mapLink, externalLinks, trail,
+    readLS, writeLS, toast, fetchJSON, copy, share, qs, isDark, mapLink, trail,
   };
 })();
