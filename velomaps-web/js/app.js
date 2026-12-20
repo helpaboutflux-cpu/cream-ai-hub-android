@@ -2172,7 +2172,12 @@
   async function loadCctvLayer(showToast) {
     if (!App.cctv.on || !App.engine || App.cctv.loading) return;
     const c = App.engine.getCenter();
-    const dx = 0.13; const dy = 0.095;
+    // 현재 화면 범위 기준(보이는 곳의 CCTV만) — 너무 좌으면 최소 3~4km 반경
+    const z = Number(c.zoom) || 13;
+    const mpp = 156543.03392 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, z);
+    const halfLng = Math.min(0.35, Math.max(0.04, (window.innerWidth / 2) * mpp / (111320 * Math.cos(c.lat * Math.PI / 180)) * 1.25));
+    const halfLat = Math.min(0.3, Math.max(0.03, (window.innerHeight / 2) * mpp / 110540 * 1.25));
+    const dx = halfLng; const dy = halfLat;
     const bbox = [c.lng - dx, c.lat - dy, c.lng + dx, c.lat + dy].map((v) => v.toFixed(5)).join(',');
     App.cctv.loading = true;
     let res = await Geo.cctvData(bbox, 'ex');
