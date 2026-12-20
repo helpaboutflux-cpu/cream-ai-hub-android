@@ -2189,7 +2189,11 @@
       if (App.engine.showCctv) App.engine.showCctv(App.cctv.items, openCctv);
       if (showToast) toast(App.cctv.items.length ? 'CCTV ' + App.cctv.items.length + '곳을 표시했어요' : '이 영역에는 CCTV가 없어요');
     } else if (showToast) {
-      toast('CCTV 정보를 불러오지 못했어요');
+      // 국가교통정보센터 서버가 일시적으로 응답하지 않을 때 — 레이어를 꺼 두고 다시 시도를 안내한다.
+      App.cctv.on = false;
+      App.cctv.items = [];
+      updateLayerMenu();
+      toast('국가교통정보센터 CCTV 서버가 지금 응답하지 않아요. 잠시 후 다시 시도해 주세요');
     }
   }
 
