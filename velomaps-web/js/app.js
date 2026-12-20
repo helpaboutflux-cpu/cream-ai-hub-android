@@ -1797,7 +1797,7 @@
     renderRoute();
     // 엣지 플래너(Worker /transit)를 즉시 출발 — 양끝+중간 정류소 경유 노선을 엣지에서 병렬 조회한다.
     const workerPromise = (window.Api && window.Api.transit)
-      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 11000, k: 3, mk: 2 }).catch(() => null)
+      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 14000, k: 3, mk: 2 }).catch(() => null)
       : Promise.resolve(null);
     try {
       const [fromData, toData] = await Promise.all([
