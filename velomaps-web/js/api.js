@@ -51,11 +51,13 @@ window.Api = (function () {
     k: (opts && opts.k) || 2, mk: (opts && opts.mk) || 2,
   }, (opts && opts.timeout) || 14000);
   const health = () => get('/health', null, 6000);
+  /** Route hazards: speed cameras · bumps · toll booths · expressway incidents. */
+  const alerts = (poly, r, opts) => get('/alerts', { poly: poly, r: r || 120 }, (opts && opts.timeout) || 9000);
   function cctvImg(url) {
     const b = base();
     if (!b || !url) return '';
     return b + '/cctv/img?u=' + encodeURIComponent(url);
   }
 
-  return { base, get, tagoRaw, place, traffic, cctv, cctvImg, subway, exits, transit, health };
+  return { base, get, tagoRaw, place, traffic, cctv, cctvImg, subway, exits, transit, alerts, health };
 })();
