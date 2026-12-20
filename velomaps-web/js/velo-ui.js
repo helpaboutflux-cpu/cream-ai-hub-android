@@ -37,6 +37,9 @@ window.VeloUI = (function () {
       } catch (e) { return undefined; }
     },
   };
+  // v1.1.2: speak() calls bridge.available() — it was never attached in v1.1.1, so native TTS
+  // silently fell through to the WebView speechSynthesis fallback.
+  bridge.available = () => Native.available();
 
   window.VeloMapsNav = {
     update(state) {
