@@ -998,7 +998,7 @@
     const nameEl = body.querySelector('.dh-name');
     if (nameEl) nameEl.textContent = p.name || '장소';
     const catEl = body.querySelector('.dh-cat');
-    if (catEl) { catEl.innerHTML = I.svg('pin') + U.esc(catText); I.mount(catEl); }
+    if (catEl) { catEl.textContent = catText; }
     const bento = body.querySelector('#detailBento');
     if (bento) { bento.innerHTML = detailBentoHtml(p); I.mount(bento); }
     const circles = body.querySelector('#detailCircles');
@@ -1125,7 +1125,7 @@
       '<div class="dh-info">' +
         '<div class="dh-chips"><span class="dh-chip">' + I.svg('pin') + 'Velo Maps</span>' + (saved ? '<span class="dh-chip">' + I.svg('bookmark') + '저장됨</span>' : '') + (isSubwayPlace(p) ? '<span class="dh-chip">' + I.svg('subway') + '지하철역</span>' : isBusPlace(p) ? '<span class="dh-chip">' + I.svg('bus') + '버스 정류장</span>' : '') + '</div>' +
         '<h2 class="dh-name">' + U.esc(p.name || '장소') + '</h2>' +
-        '<div class="dh-badges"><span class="dh-badge dh-cat">' + I.svg('pin') + U.esc(catText) + '</span></div>' +
+        '<div class="dh-badges"><span class="dh-badge dh-cat">' + U.esc(catText) + '</span></div>' +
       '</div>' +
       '</div>';
 
