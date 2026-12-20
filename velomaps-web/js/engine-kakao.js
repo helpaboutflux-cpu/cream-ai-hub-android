@@ -76,6 +76,7 @@
       this.caps = { rotate: false, dark: false, pick: true };
       this._traffic = false;
       this._cctv = [];
+      this._alerts = [];
       this._progUntil = 0;
       this.onMarkerClick = this.opts.onMarkerClick || function () {};
     }
@@ -203,6 +204,30 @@
       this._cctv = [];
     }
 
+    /** 경로 위험 마커(단속카메라·과속방지턱·톨게이트·돌발상황). */
+    showAlerts(items) {
+      if (!this.map || !window.kakao || !window.Hazards) return;
+      this.clearAlerts();
+      (items || []).forEach((a) => {
+        if (!isFinite(a.lat) || !isFinite(a.lng)) return;
+        const el = Hazards.markerEl(a);
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (this.opts.onAlertClick) this.opts.onAlertClick(a);
+        });
+        const ov = new window.kakao.maps.CustomOverlay({
+          position: new window.kakao.maps.LatLng(a.lat, a.lng), content: el, yAnchor: 1, zIndex: 4,
+        });
+        ov.setMap(this.map);
+        this._alerts.push(ov);
+      });
+    }
+
+    clearAlerts() {
+      (this._alerts || []).forEach((o) => { try { o.setMap(null); } catch (e) {} });
+      this._alerts = [];
+    }
+
     getCenter() {
       if (!this.map) return { lat: 37.5665, lng: 126.978, zoom: 14 };
       const c = this.map.getCenter();
@@ -246,7 +271,7 @@
     resetBearing() {}
     getBearing() { return 0; }
     resize() { if (this.map && window.kakao) this.map.relayout(); }
-    destroy() { this.clearCctv(); if (this.map) { this.map = null; } }
+    destroy() { this.clearCctv(); this.clearAlerts(); if (this.map) { this.map = null; } }
 
     // ---------- markers ----------
     _overlay(item, cls, html, anchorY) {
