@@ -76,6 +76,13 @@ window.I = (function () {
     exit: '<path d="M5.4 21V4.8a1.6 1.6 0 0 1 1.6-1.6h6.6a1.6 1.6 0 0 1 1.6 1.6V21"/><path d="M3.2 21h17.6"/><path d="M19 12h-5.4"/><path d="m15.8 9.4-2.6 2.6 2.6 2.6"/>',
     globe: '<circle cx="12" cy="12" r="8.8"/><path d="M3.2 12h17.6"/><path d="M12 3.2c2.3 2.4 3.5 5.3 3.5 8.8s-1.2 6.4-3.5 8.8c-2.3-2.4-3.5-5.3-3.5-8.8S9.7 5.6 12 3.2z"/>',
     traffic: '<rect x="6.4" y="2.8" width="11.2" height="18.4" rx="3.2"/><circle cx="12" cy="7.4" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="16.6" r="1.5"/>',
+    bump: '<path d="M2.8 17.8h18.4"/><path d="M6.2 17.8c0-4.2 2.4-6.8 5.8-6.8s5.8 2.6 5.8 6.8"/><path d="M4.4 20.6h15.2"/>',
+    toll: '<path d="M3 20.6h18"/><path d="M6 20.6V9.4h12v11.2"/><path d="M6 13.2h12"/><path d="M9.4 16.8h5.2"/><path d="M6 9.4 12 5.6l6 3.8"/>',
+    warn: '<path d="M12 4.2 21 19.4H3z"/><path d="M12 10v4.4M12 17v.1"/>',
+    music: '<path d="M9.4 17.6V6.2l8-1.8v11.4"/><circle cx="7.4" cy="17.8" r="2.2"/><circle cx="15.4" cy="15.8" r="2.2"/>',
+    skipPrev: '<path d="M18.4 5.4v13.2L8.2 12z" fill="currentColor" stroke="none"/><path d="M6 5.6v12.8"/>',
+    skipNext: '<path d="M5.6 5.4v13.2L15.8 12z" fill="currentColor" stroke="none"/><path d="M18 5.6v12.8"/>',
+    external: '<path d="M13.6 4.4h6v6"/><path d="M19.6 4.4 11 13"/><path d="M9 6.4H5.8a1.8 1.8 0 0 0-1.8 1.8v10a1.8 1.8 0 0 0 1.8 1.8h10a1.8 1.8 0 0 0 1.8-1.8V15"/>',
     star: '<path d="m12 3.4 2.5 5.4 5.9.7-4.3 4 1.1 5.8L12 16.6l-5.2 2.7 1.1-5.8-4.3-4 5.9-.7z"/>',
     starFill: '<path d="m12 3.4 2.5 5.4 5.9.7-4.3 4 1.1 5.8L12 16.6l-5.2 2.7 1.1-5.8-4.3-4 5.9-.7z" fill="currentColor"/>',
   };
@@ -99,6 +106,7 @@ window.I = (function () {
     straight: 'drop', arrive: 'swing', roundabout: 'spin', hospital: 'pop', bank: 'pop', fuel: 'pop', park: 'swing',
     ruler: 'shift', cloudSun: 'float', rain: 'drop', snow: 'drop', fog: 'float', storm: 'pop', star: 'spin',
     starFill: 'spin', x: 'pop', camera: 'pop', pano: 'spin', phone: 'bounceX', exit: 'slideR', globe: 'spin', traffic: 'pop',
+    bump: 'bounceY', toll: 'pop', warn: 'pop', music: 'float', skipPrev: 'slideL', skipNext: 'slideR', external: 'fly',
   };
 
   function svg(name, size) {
