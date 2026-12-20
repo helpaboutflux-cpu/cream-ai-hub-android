@@ -96,19 +96,64 @@
         if (this.opts.onMove) this.opts.onMove(this.getCenter());
       });
       kakao.maps.event.addListener(this.map, 'click', (e) => {
+        // 드래그·핀치줌·멀티터치 직후에는 지도 탭을 장소 열기로 처리하지 않는다.
+        const now = Date.now();
+        if (this._dragging || this._zoomActive) return;
+        if (this._progUntil && now < this._progUntil) return;
+        if (now < (this._multiUntil || 0)) return;
+        if (this._lastDragEnd && now - this._lastDragEnd < 300) return;
+        if (this._lastZoomEnd && now - this._lastZoomEnd < 350) return;
+        if (window.App && now < (App.suppressMapClickUntil || 0)) return;
         if (this.opts.onClick) this.opts.onClick({ lat: e.latLng.getLat(), lng: e.latLng.getLng() });
       });
       // 사용자가 지도를 직접 드래그·휠 줌할 때만 자동 추적을 해제한다 (프로그램 이동 제외)
+      this._lastDragEnd = 0; this._lastZoomEnd = 0; this._dragging = false; this._zoomActive = false; this._multiUntil = 0;
+      const suppressTap = (ms) => { try { if (window.App) App.suppressMapClickUntil = Math.max(App.suppressMapClickUntil || 0, Date.now() + ms); } catch (e) {} };
       kakao.maps.event.addListener(this.map, 'dragstart', () => {
         if (this._progUntil && Date.now() < this._progUntil) return;
+        this._dragging = true; suppressTap(900);
         if (this.opts.onUserPan) this.opts.onUserPan();
+      });
+      kakao.maps.event.addListener(this.map, 'dragend', () => {
+        this._dragging = false; this._lastDragEnd = Date.now(); suppressTap(350);
       });
       kakao.maps.event.addListener(this.map, 'zoomstart', () => {
         if (this._progUntil && Date.now() < this._progUntil) return;
+        this._zoomActive = true; suppressTap(900);
         if (this.opts.onUserPan) this.opts.onUserPan();
       });
+      kakao.maps.event.addListener(this.map, 'zoomend', () => {
+        this._zoomActive = false; this._lastZoomEnd = Date.now(); suppressTap(400);
+      });
       if (this.container) {
-        this.container.addEventListener('wheel', () => { if (this.opts.onUserPan) this.opts.onUserPan(); }, { passive: true });
+        const el = this.container;
+        let downX = 0, downY = 0, downT = 0, moved = 0, pointers = 0, multi = false;
+        el.addEventListener('pointerdown', (e) => {
+          pointers += 1;
+          if (pointers > 1 || e.isPrimary === false) { multi = true; this._multiUntil = Date.now() + 500; suppressTap(500); }
+          downX = e.clientX; downY = e.clientY; downT = Date.now(); moved = 0;
+        }, true);
+        el.addEventListener('pointermove', (e) => {
+          if (pointers === 0) return;
+          const d = Math.hypot(e.clientX - downX, e.clientY - downY);
+          if (d > moved) moved = d;
+          if (moved > 8) suppressTap(450);
+        }, true);
+        const endPtr = (e) => {
+          pointers = Math.max(0, pointers - 1);
+          const longPress = downT && (Date.now() - downT > 700);
+          if (moved > 8 || multi || longPress || (e && e.type === 'pointercancel')) {
+            this._lastDragEnd = Date.now(); suppressTap(350);
+          }
+          if (pointers === 0) multi = false;
+        };
+        el.addEventListener('pointerup', endPtr, true);
+        el.addEventListener('pointercancel', endPtr, true);
+        el.addEventListener('touchstart', (e) => {
+          if (e.touches && e.touches.length > 1) { this._multiUntil = Date.now() + 550; suppressTap(550); }
+        }, { passive: true, capture: true });
+        el.addEventListener('touchmove', () => { suppressTap(300); }, { passive: true, capture: true });
+        el.addEventListener('wheel', () => { this._lastZoomEnd = Date.now(); suppressTap(450); }, { passive: true, capture: true });
       }
       this.ready = true;
       return this;
@@ -375,59 +420,79 @@
     reverse(lat, lng) {
       return new Promise((resolve) => {
         if (!this.geocoder) return resolve(Geo.reverse(lat, lng));
+        const kakao = window.kakao;
+        const pos = new kakao.maps.LatLng(lat, lng);
+        // 확대(카카오 레벨 작음)일수록 좁게: 30~60m 안에서 가장 가까운 실제 POI를 찾는다.
+        const level = this.map && this.map.getLevel ? Number(this.map.getLevel()) : 4;
+        const radius = Math.max(30, Math.min(60, Math.round(22 + (isFinite(level) ? level : 4) * 7)));
+        const hits = [];
+        let pending = 0, finished = false, fallback = null, fallbackReady = false, settle = null;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          if (settle) { clearTimeout(settle); settle = null; }
+          if (hits.length) {
+            hits.sort((a, b) => a.d - b.d);
+            return resolve(hits[0].item);
+          }
+          if (fallbackReady) return resolve(fallback);
+          resolve({ name: '지도 위치', address: lat.toFixed(5) + ', ' + lng.toFixed(5), kind: 'point', lat: lat, lng: lng });
+        };
+        const tryFinish = () => {
+          if (finished) return;
+          if (pending <= 0) return finish();
+          // 첫 POI가 오면 나머지 병렬 조회를 짧게만(650ms) 더 기다리고 가장 가까운 것으로 확정한다.
+          if (hits.length && !settle) settle = setTimeout(finish, 650);
+        };
+        const addHit = (p) => {
+          if (!p) return;
+          const plat = Number(p.y), plng = Number(p.x);
+          if (!isFinite(plat) || !isFinite(plng)) return;
+          const d = U.haversine({ lat: lat, lng: lng }, { lat: plat, lng: plng });
+          if (d > radius) return;
+          const id = String(p.id || '');
+          if (hits.some((h) => (id && h.item.placeId === id) || (h.item.name === p.place_name && h.d < 3))) return;
+          hits.push({ d: d, item: Object.assign(placeItem(p), { distance: Math.round(d) }) });
+        };
+        const keyword = (q, r) => {
+          if (!this.places || !q) return;
+          pending += 1;
+          try {
+            this.places.keywordSearch(q, (data, st) => {
+              pending -= 1;
+              if (st === kakao.maps.services.Status.OK && data) data.slice(0, 6).forEach(addHit);
+              tryFinish();
+            }, { location: pos, radius: r, sort: kakao.maps.services.SortBy.DISTANCE, size: 5 });
+          } catch (e) { pending -= 1; tryFinish(); }
+        };
+        // 1) 좌표 → 주소(폴백용) — 병렬 POI 조회와 함께 즉시 출발
         this.geocoder.coord2Address(lng, lat, (result, status) => {
-          const kakao = window.kakao;
-          const road = status === kakao.maps.services.Status.OK && result && result[0] ? result[0].road_address : null;
-          const addr = status === kakao.maps.services.Status.OK && result && result[0] ? result[0].address : null;
+          const ok = status === kakao.maps.services.Status.OK && result && result[0];
+          const road = ok ? result[0].road_address : null;
+          const addr = ok ? result[0].address : null;
           const bName = road && road.building_name ? road.building_name.trim() : '';
           const fullAddr = (road && road.address_name) || (addr && addr.address_name) || '';
-          const fallback = {
-            name: bName || fullAddr || '지도 위치',
-            address: fullAddr || (lat.toFixed(5) + ', ' + lng.toFixed(5)),
-            kind: 'point',
-            lat: lat,
-            lng: lng,
-          };
-          if (!this.places) return resolve(fallback);
-
-          const pos = new kakao.maps.LatLng(lat, lng);
-          const pickBest = (list) => {
-            if (!list || !list.length) return null;
-            let best = null, bestD = 55;
-            list.forEach((p) => {
-              const d = U.haversine({ lat: lat, lng: lng }, { lat: Number(p.y), lng: Number(p.x) });
-              if (d < bestD) { bestD = d; best = p; }
-            });
-            return best ? placeItem(best) : null;
-          };
-
-          // 건물명이 있으면 그것을 먼저 찾고, 없거나 빗나가면 카테고리들을 병렬로 훑는다 (순차 대기 제거).
-          const searchCats = () => {
-            const cats = ['SW8', 'AT4', 'CT1', 'FD6', 'CE7', 'CS2'];
-            let pending = cats.length, done = false;
-            cats.forEach((code) => {
-              try {
-                this.places.categorySearch(code, (data, st) => {
-                  if (!done) {
-                    const h = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
-                    if (h) { done = true; return resolve(h); }
-                  }
-                  pending -= 1;
-                  if (pending <= 0 && !done) { done = true; resolve(fallback); }
-                }, { location: pos, radius: 45, sort: kakao.maps.services.SortBy.DISTANCE, size: 3 });
-              } catch (e) { pending -= 1; if (pending <= 0 && !done) { done = true; resolve(fallback); } }
-            });
-          };
-          if (bName) {
-            this.places.keywordSearch(bName, (data, st) => {
-              const hit = st === kakao.maps.services.Status.OK ? pickBest(data) : null;
-              if (hit) return resolve(hit);
-              searchCats();
-            }, { location: pos, radius: 100, sort: kakao.maps.services.SortBy.DISTANCE, size: 5 });
-            return;
-          }
-          searchCats();
+          fallback = { name: bName || fullAddr || '지도 위치', address: fullAddr || (lat.toFixed(5) + ', ' + lng.toFixed(5)), kind: 'point', lat: lat, lng: lng };
+          fallbackReady = true;
+          if (bName) keyword(bName, 100);
+          tryFinish();
         });
+        // 2) 주변 POI 카테고리 전부를 동시에 조회 (가까운 순으로 골라짐)
+        if (this.places) {
+          const cats = ['FD6', 'CE7', 'CS2', 'MT1', 'AT4', 'CT1', 'PK6', 'HP8', 'PM9', 'BK9', 'SW8', 'AD5', 'PO3', 'SC4', 'AC5'];
+          cats.forEach((code) => {
+            pending += 1;
+            try {
+              this.places.categorySearch(code, (data, st) => {
+                pending -= 1;
+                if (st === kakao.maps.services.Status.OK && data) data.slice(0, 6).forEach(addHit);
+                tryFinish();
+              }, { location: pos, radius: radius, sort: kakao.maps.services.SortBy.DISTANCE, size: 6 });
+            } catch (e) { pending -= 1; tryFinish(); }
+          });
+        }
+        // 전체 안전 상한: 2.3초 뒤엔 가진 것 중 최선으로 확정
+        setTimeout(finish, 2300);
       });
     }
   }
