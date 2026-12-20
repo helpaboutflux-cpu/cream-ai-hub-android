@@ -180,6 +180,25 @@
   /* chrome: dock, head, panel                                           */
   /* ------------------------------------------------------------------ */
   function wireChrome() {
+    const mini = document.getElementById('miniSheet');
+    if (mini) mini.addEventListener('click', () => showView('explore'));
+    // 소프트 키보드가 올라오면(visualViewport 축소) 하단 독·미니시트가 따라 올라오지 않게 숨긴다.
+    const root = document.documentElement;
+    const checkKb = () => {
+      const vv = window.visualViewport;
+      const hDiff = vv ? (window.innerHeight - vv.height) : 0;
+      const ae = document.activeElement;
+      const typing = !!(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable));
+      const kb = (hDiff > 140) || (typing && hDiff > 60);
+      root.classList.toggle('kb-open', kb);
+    };
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', checkKb);
+      window.visualViewport.addEventListener('scroll', checkKb);
+    }
+    window.addEventListener('resize', checkKb);
+    document.addEventListener('focusin', (e) => { if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) setTimeout(checkKb, 120); });
+    document.addEventListener('focusout', () => setTimeout(checkKb, 160));
     Array.prototype.forEach.call(dock.querySelectorAll('.dock-btn'), (btn) => {
       btn.addEventListener('click', () => showView(btn.dataset.tab));
     });
@@ -405,6 +424,14 @@
 
   function openPanel() {
     panel.classList.add('open');
+    document.body.classList.add('panel-open');
+  }
+  function syncMiniSheet() {
+    const el = document.getElementById('miniSheet');
+    if (!el) return;
+    const t = document.getElementById('msTitle'), sub = document.getElementById('msSub');
+    if (t) t.textContent = App.view && App.view !== 'explore' ? (panel.querySelector('.panel-title') ? panel.querySelector('.panel-title').textContent : '탐색') : '탐색';
+    if (sub) sub.textContent = (App.view && App.view !== 'explore') ? '탭해서 내용 다시 열기' : (App.fix ? '현위치 주변을 찾아보세요' : '지도에서 장소를 누르거나 검색해 보세요');
   }
   function markDock(view) {
     Array.prototype.forEach.call(dock.querySelectorAll('.dock-btn'), (b) => {
@@ -438,6 +465,8 @@
   function closePanel(keepView) {
     panel.classList.remove('open');
     panel.classList.remove('is-detail');
+    document.body.classList.remove('panel-open');
+    try { syncMiniSheet(); } catch (e) {}
     hideSuggest();
     App.confirmId = null;
     if (keepView) return;
@@ -460,6 +489,7 @@
     else if (view === 'route') renderRoute();
     else if (view === 'settings') renderSettings();
     if (!(opts && opts.noOpen)) openPanel();
+    try { syncMiniSheet(); } catch (e) {}
     if (view === 'explore' && (opts && opts.silent)) return;
   }
   function dockTabFor(view) {
@@ -964,15 +994,15 @@
     const p = App.detail;
     if (!p || App.view !== 'detail') return;
     const saved = App.detailSaved;
-    const kind = saved ? saved.cat : (p.kind || 'point');
-    setHead(p.name || '장소', kindLabel(p) + (saved ? ' · 저장됨' : ''), { back: true, noClose: false });
-    const nameEl = body.querySelector('.detail-name');
-    if (nameEl) nameEl.textContent = p.name || '장소';
     const catText = p.categoryPath || p.category || kindLabel(p);
-    const catEl = body.querySelector('.detail-cat');
-    if (catEl) { catEl.innerHTML = I.svg('pin') + U.esc(catText) + (saved ? ' · 저장됨' : ''); I.mount(catEl); }
-    const markEl = body.querySelector('.detail-mark');
-    if (markEl) markEl.innerHTML = I.cat(kind);
+    const nameEl = body.querySelector('.dh-name');
+    if (nameEl) nameEl.textContent = p.name || '장소';
+    const catEl = body.querySelector('.dh-cat');
+    if (catEl) { catEl.innerHTML = I.svg('pin') + U.esc(catText); I.mount(catEl); }
+    const bento = body.querySelector('#detailBento');
+    if (bento) { bento.innerHTML = detailBentoHtml(p); I.mount(bento); }
+    const circles = body.querySelector('#detailCircles');
+    if (circles) { circles.innerHTML = detailCirclesHtml(p, saved); I.mount(circles); }
     const rows = body.querySelector('dl.detail-rows');
     if (rows) { rows.innerHTML = detailRowsHtml(p, saved); I.mount(rows); }
   }
@@ -1015,6 +1045,45 @@
     return /subway|SW8|지하철|전철/.test(blob);
   }
 
+  /** 히어로 바로 아래 2열 요약 벤토 카드: 좌 = 거리/분류, 우 = 영업 상태/영업시간 */
+  function detailBentoHtml(p) {
+    const catText = p.categoryPath || p.category || kindLabel(p);
+    let left;
+    if (p.lat != null && p.lng != null && App.fix) {
+      const d = U.haversine(App.fix, p);
+      const walkMin = U.walkSec ? Math.max(1, Math.round(U.walkSec(d) / 60)) : Math.max(1, Math.round(d / 1.25 / 60));
+      left = '<div class="bento"><small>' + I.svg('locate') + '거리</small><b>' + U.esc(U.fmtDist(d)) + '</b><span>현위치에서 · 도보 ' + walkMin + '분</span></div>';
+    } else if (p.lat != null && p.lng != null) {
+      left = '<div class="bento"><small>' + I.svg('pin') + '분류</small><b>' + U.esc(kindLabel(p)) + '</b><span>' + U.esc(catText) + '</span></div>';
+    } else {
+      left = '<div class="bento"><small>' + I.svg('pin') + '분류</small><b>장소</b><span>좌표 확인 중</span></div>';
+    }
+    const oh = (App.detailExtra && App.detailExtra.open) || {};
+    let right;
+    if (oh.status) {
+      const open = oh.code === 'OPEN';
+      const span = oh.detail || ((oh.hours || []).find((h) => h.today) || {}).time || '';
+      right = '<div class="bento ' + (open ? 'open' : 'closed') + '"><small>' + I.svg('clock') + '영업 상태</small><b>' + U.esc(oh.status) + '</b><span>' + U.esc(span || '영업시간 확인됨') + '</span></div>';
+    } else if (p.tags && p.tags.opening) {
+      right = '<div class="bento"><small>' + I.svg('clock') + '영업시간</small><b>' + U.esc(String(p.tags.opening).split(';')[0]) + '</b><span>매장 상황에 따라 다를 수 있어요</span></div>';
+    } else {
+      right = '<div class="bento"><small>' + I.svg('clock') + '영업 상태</small><b>' + (App.detailLoadingExtra ? '확인 중…' : '정보 없음') + '</b><span>전화나 방문으로 확인해 보세요</span></div>';
+    }
+    return left + right;
+  }
+
+  /** 4개 원형 아이콘 버튼: 도착(길찾기) · 출발 · 저장 · 전화(없으면 공유) */
+  function detailCirclesHtml(p, saved) {
+    const phone = p.phone || (p.tags && p.tags.phone) || '';
+    let h = '';
+    h += '<button type="button" class="circ primary" data-act="route-current"><i>' + I.svg('route') + '</i><b>도착</b></button>';
+    h += '<button type="button" class="circ" data-act="origin-current"><i>' + I.svg('flag') + '</i><b>출발</b></button>';
+    h += '<button type="button" class="circ" data-act="' + (saved ? 'edit-saved-current' : 'save-current') + '"><i>' + (saved ? I.svg('starFill') : I.svg('bookmark')) + '</i><b>' + (saved ? '수정' : '저장') + '</b></button>';
+    if (phone) h += '<a class="circ" href="tel:' + U.esc(String(phone).replace(/[^0-9+]/g, '')) + '" aria-label="전화 걸기 ' + U.esc(phone) + '"><i>' + I.svg('phone') + '</i><b>전화</b></a>';
+    else h += '<button type="button" class="circ" data-act="share-current"><i>' + I.svg('share') + '</i><b>공유</b></button>';
+    return h;
+  }
+
   function detailRowsHtml(p, saved) {
     const dist = App.fix ? U.fmtDist(U.haversine(App.fix, p)) + ' · 현위치에서' : '';
     const coords = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
@@ -1024,8 +1093,6 @@
     if (p.jibunAddress && p.jibunAddress !== road && p.jibunAddress !== p.address) html += '<div class="detail-row"><dt>지번</dt><dd>' + U.esc(p.jibunAddress) + '</dd></div>';
     if (p.categoryPath) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.categoryPath) + '</dd></div>';
     else if (p.category) html += '<div class="detail-row"><dt>카테고리</dt><dd>' + U.esc(p.category) + '</dd></div>';
-    const phone = p.phone || (p.tags && p.tags.phone) || '';
-    if (phone) html += '<div class="detail-row"><dt>전화</dt><dd><a href="tel:' + U.esc(String(phone).replace(/[^0-9+]/g, '')) + '">' + U.esc(phone) + '</a></dd></div>';
     html += '<div class="detail-row"><dt>좌표</dt><dd>' + coords + '</dd></div>';
     if (dist) html += '<div class="detail-row"><dt>거리</dt><dd>' + U.esc(dist) + '</dd></div>';
     if (saved && saved.memo) html += '<div class="detail-row"><dt>메모</dt><dd>' + U.esc(saved.memo) + '</dd></div>';
@@ -1044,31 +1111,32 @@
     App.view = 'detail';
     const saved = App.detailSaved;
     const kind = saved ? saved.cat : (p.kind || 'point');
-    setHead(p.name || '장소', kindLabel(p) + (saved ? ' · 저장됨' : ''), { back: true, noClose: false });
+    // 상세에서는 헤더 대신 히어로(사진/로드뷰 + 플로팅 버튼 + 이름·카테고리 1회)를 쓴다.
+    setHead('', '', { back: false, noClose: true });
     panel.classList.add('is-detail');
-    const dist = App.fix ? U.fmtDist(U.haversine(App.fix, p)) + ' · 현위치에서' : '';
-    const coords = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
     const catText = p.categoryPath || p.category || kindLabel(p);
-    let html = '<div class="detail-photo" id="dp"><div class="dp-skel"></div></div>';
+    let html = '<div class="detail-hero" id="detailHero">' +
+      '<div class="dh-media" id="dp"><div class="dp-skel"></div></div>' +
+      '<div class="dh-scrim"></div>' +
+      '<div class="dh-top">' +
+        '<button type="button" class="dh-btn" data-act="dh-back" aria-label="뒤로">' + I.svg('back') + '</button>' +
+        '<button type="button" class="dh-btn" data-act="dh-close" aria-label="닫기">' + I.svg('x') + '</button>' +
+      '</div>' +
+      '<div class="dh-info">' +
+        '<div class="dh-chips"><span class="dh-chip">' + I.svg('pin') + 'Velo Maps</span>' + (saved ? '<span class="dh-chip">' + I.svg('bookmark') + '저장됨</span>' : '') + (isSubwayPlace(p) ? '<span class="dh-chip">' + I.svg('subway') + '지하철역</span>' : isBusPlace(p) ? '<span class="dh-chip">' + I.svg('bus') + '버스 정류장</span>' : '') + '</div>' +
+        '<h2 class="dh-name">' + U.esc(p.name || '장소') + '</h2>' +
+        '<div class="dh-badges"><span class="dh-badge dh-cat">' + I.svg('pin') + U.esc(catText) + '</span></div>' +
+      '</div>' +
+      '</div>';
 
-    html += '<div class="detail-hero">' +
-      '<span class="detail-mark">' + I.cat(kind) + '</span>' +
-      '<div style="flex:1;min-width:0"><div class="detail-name">' + U.esc(p.name || '장소') + '</div>' +
-      '<span class="detail-cat">' + I.svg('pin') + U.esc(catText) + (saved ? ' · 저장됨' : '') + '</span></div></div>';
-
+    html += '<div class="detail-body">';
+    html += '<div class="detail-bento" id="detailBento">' + detailBentoHtml(p) + '</div>';
+    html += '<div class="detail-circles" id="detailCircles">' + detailCirclesHtml(p, saved) + '</div>';
+    html += '<div class="detail-grid" id="detailGrid" hidden></div>';
     html += '<dl class="detail-rows">' + detailRowsHtml(p, saved) + '</dl>';
 
     html += '<div class="rv-wrap"><button type="button" class="btn ghost wide rv-toggle" data-act="toggle-roadview" aria-expanded="' + (App.roadview.open ? 'true' : 'false') + '">' + I.svg('pano') + (App.roadview.open ? '로드뷰 닫기' : '카카오 로드뷰 보기') + '</button>' +
       '<div id="rvBox" class="rv-box"' + (App.roadview.open ? '' : ' hidden') + '></div></div>';
-
-    html += '<div class="detail-actions six">' +
-      '<button type="button" class="act primary" data-act="' + (saved ? 'edit-saved-current' : 'save-current') + '">' + (saved ? I.svg('starFill') : I.svg('bookmark')) + (saved ? '수정' : '저장') + '</button>' +
-      '<button type="button" class="act" data-act="route-current">' + I.svg('route') + '도착지로</button>' +
-      '<button type="button" class="act" data-act="origin-current">' + I.svg('flag') + '출발지로</button>' +
-      '<button type="button" class="act" data-act="nearby-current">' + I.svg('explore') + '주변 탐색</button>' +
-      '<button type="button" class="act" data-act="share-current">' + I.svg('share') + '공유</button>' +
-      '<button type="button" class="act" data-act="copy-current">' + I.svg('copy') + '좌표·링크</button>' +
-      '</div>';
 
     if (isSubwayPlace(p)) {
       html += '<div class="sheet-actions"><button type="button" class="btn solid wide" data-act="detail-subway" data-lat="' + p.lat + '" data-lng="' + p.lng + '" data-name="' + U.esc(p.name || '지하철역') + '" data-cat="' + U.esc(p.category || p.categoryPath || '') + '" data-id="' + U.esc(p.placeId || '') + '">' + I.svg('subway') + '실시간 도착 · 출구 보기</button></div>';
@@ -1079,10 +1147,14 @@
 
     if (saved) html += '<div class="sheet-actions"><button type="button" class="btn danger wide" data-act="delete-saved" data-id="' + U.esc(saved.id) + '">' + I.svg('trash') + '빼기</button></div>';
 
+    html += '<div class="sheet-actions detail-extra-acts"><button type="button" class="btn ghost wide" data-act="nearby-current">' + I.svg('explore') + '주변 탐색</button><button type="button" class="btn ghost wide" data-act="share-current">' + I.svg('share') + '공유</button><button type="button" class="btn ghost wide" data-act="copy-current">' + I.svg('copy') + '좌표·링크</button></div>';
+
     if (!saved) html += '<p class="detail-note">저장하면 집·학교/회사·맛집·가볼 곳으로 묶어 두고 LK 계정으로 기기 간에 이어 쓸 수 있어요.</p>';
+    html += '</div>';
 
     body.innerHTML = html;
     I.mount(body);
+    body.scrollTop = 0;
     flowPanel('open');
     loadDetailPhoto(p);
     if (App.roadview.open) initRoadview();
@@ -1286,44 +1358,30 @@
     if (token !== App.photoSeq) return;
     const live = $('#dp');
     if (!live) return;
-    if (!list || !list.length) { showDetailRoadviewOrMap(p, live, token); return; }
-    let html = '<div class="dp-gallery" id="dpGallery">';
-    list.forEach((ph, i) => {
-      html += '<div class="dp-slide" data-slide="' + i + '">' +
-        '<div class="dp-skel"></div>' +
-        '<img class="dp-img" alt="' + U.esc((p.name || '장소') + ' 사진 ' + (i + 1)) + '" loading="' + (i === 0 ? 'eager' : 'lazy') + '" decoding="async" src="' + U.esc(ph.url) + '">' +
-        '<span class="dp-tag">' + I.svg('satellite') + U.esc(ph.source || '사진') + '</span>' +
-        (ph.link || ph.title ? '<span class="dp-credit">' + U.esc(ph.title || ph.source || '사진') + '</span>' : '') +
-        '</div>';
-    });
-    html += '</div>';
-    if (list.length > 1) {
-      html += '<span class="dp-count" id="dpCount">1 / ' + list.length + '</span><div class="dp-dots" id="dpDots">' +
-        list.map((_, i) => '<i class="dp-dot' + (i === 0 ? ' on' : '') + '" data-dot="' + i + '"></i>').join('') + '</div>';
+    if (!list || !list.length) {
+      showDetailRoadviewOrMap(p, live, token);
+      const g0 = $('#detailGrid');
+      if (g0) { g0.hidden = true; g0.innerHTML = ''; }
+      return;
     }
-    live.innerHTML = html;
-    const imgs = live.querySelectorAll('img.dp-img');
-    Array.prototype.forEach.call(imgs, (img) => {
-      const done = () => { img.classList.add('is-loaded'); const sk = img.parentNode && img.parentNode.querySelector('.dp-skel'); if (sk) sk.remove(); };
-      if (img.complete && img.naturalWidth) done();
-      else { img.addEventListener('load', done, { once: true }); img.addEventListener('error', () => { const sl = img.closest('.dp-slide'); const sk = sl && sl.querySelector('.dp-skel'); if (sk) sk.remove(); img.style.display = 'none'; }, { once: true }); }
-    });
-    const gal = $('#dpGallery');
-    if (gal && list.length > 1) {
-      let raf = 0;
-      gal.addEventListener('scroll', () => {
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => {
-          const idx = Math.max(0, Math.min(list.length - 1, Math.round(gal.scrollLeft / Math.max(1, gal.clientWidth))));
-          const cnt = $('#dpCount'); if (cnt) cnt.textContent = (idx + 1) + ' / ' + list.length;
-          Array.prototype.forEach.call(live.querySelectorAll('.dp-dot'), (d) => d.classList.toggle('on', Number(d.dataset.dot) === idx));
-        });
-      }, { passive: true });
-      const dots = $('#dpDots');
-      if (dots) dots.addEventListener('click', (e) => {
-        const d = e.target.closest && e.target.closest('.dp-dot');
-        if (d) gal.scrollTo({ left: gal.clientWidth * Number(d.dataset.dot), behavior: 'smooth' });
-      });
+    // 히어로 = 첫 사진 풀블리드, 나머지 사진은 아래 모자이크 그리드로 (레퍼런스 레이아웃).
+    const first = list[0];
+    live.innerHTML = '<img class="dp-hero-img" alt="' + U.esc((p.name || '장소') + ' 사진') + '" decoding="async" src="' + U.esc(first.url) + '">' +
+      '<span class="dp-tag">' + I.svg('satellite') + U.esc(first.source || '사진') + '</span>';
+    const heroImg = live.querySelector('img');
+    if (heroImg) {
+      heroImg.addEventListener('error', () => { if (token === App.photoSeq) showDetailRoadviewOrMap(p, live, token); }, { once: true });
+    }
+    const grid = $('#detailGrid');
+    if (grid) {
+      const rest = list.slice(1, 4);
+      if (rest.length) {
+        grid.hidden = false;
+        grid.className = 'detail-grid' + (rest.length === 1 ? ' single' : '');
+        grid.innerHTML = rest.map((ph, i) =>
+          '<div class="g-item' + (i === 0 ? ' big' : '') + '"><img alt="' + U.esc((p.name || '장소') + ' 사진 ' + (i + 2)) + '" loading="lazy" decoding="async" src="' + U.esc(ph.url) + '">' +
+          (i === 1 && list.length > 4 ? '<span class="g-more">+' + (list.length - 4) + '</span>' : '') + '</div>').join('');
+      } else { grid.hidden = true; grid.innerHTML = ''; }
     }
   }
 
@@ -2873,6 +2931,8 @@
       case 'save-current': openSaveForm(App.detail); break;
       case 'edit-saved-current': openSaveForm(App.detail); break;
       case 'detail-back': App.view = 'detail'; renderDetail(); break;
+      case 'dh-back': goBack(); break;
+      case 'dh-close': closePanel(); break;
       case 'route-current': startRouteTo(App.detail); break;
       case 'share-current':
       case 'copy-current': {
@@ -3651,9 +3711,14 @@
   let mapTapSeq = 0;
   function onMapClick(p) {
     if (App.pick.active) return;
+    // 드래그·핀치줌·멀티터치 직후의 지도 click은 장소 선택이 아니다.
+    if (Date.now() < (App.suppressMapClickUntil || 0)) return;
     if (App.measure.active) { addMeasurePoint(p); return; }
     clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => { resolveMapTap(p); }, 120);
+    clickTimer = setTimeout(() => {
+      if (Date.now() < (App.suppressMapClickUntil || 0)) return;
+      resolveMapTap(p);
+    }, 120);
   }
   /** 지도 탭: 시트를 즉시 열고, TAGO 정류장·카카오 역지오코딩을 병렬로 확인해 나중에 교체한다. */
   async function resolveMapTap(p) {
@@ -3662,12 +3727,11 @@
     // 1) 즉시 기본 시트 — 좌표 기반으로 바로 띄운다 (0ms 지연).
     openPlace({ id: 'map:' + p.lat.toFixed(6) + ',' + p.lng.toFixed(6), name: '장소', lat: p.lat, lng: p.lng, address: '', kind: 'point', pending: true }, { from: 'map', fromMap: true });
     window.__mapTapMs = Math.round(performance.now() - t0);
-    // 2) 백그라운드: TAGO 근처 정류소 + 역지오코딩을 동시에, 짧은 타임아웃으로
+    // 2) TAGO 근처 정류소 + 카카오 POI 역지오코딩을 병렬로, 짧은 타임아웃으로
     const tagoP = (async () => {
       if (!Geo.tagoNearby) return null;
       try {
-        let near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 2600, null);
-        if (!near || !near.length) near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 1600, null);
+        const near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 2200, null);
         const hit = (near || []).find((s) => s.distance <= 28) || ((near && near[0] && near[0].distance <= 40) ? near[0] : null);
         return hit || null;
       } catch (e) { return null; }
@@ -3675,15 +3739,21 @@
     const revP = (async () => {
       try {
         const rp = App.engineName === 'kakao' && App.engine && App.engine.reverse ? App.engine.reverse(p.lat, p.lng) : Geo.reverse(p.lat, p.lng);
-        return await withTimeout(rp, 2800, null);
+        return await withTimeout(rp, 2300, null);
       } catch (e) { return null; }
     })();
-    const [busStop, rev] = await Promise.all([tagoP, revP]);
-    if (seq !== mapTapSeq) return; // 더 새로운 탭이 있으면 무시
-    if (busStop) { openBusStop(Object.assign({ source: 'map' }, busStop)); return; }
-    if (rev) {
+    const applyRev = (rev) => {
+      if (!rev) {
+        // 역지오코딩도 실패/지연이면 시트의 '확인 중' 문구만 정리한다.
+        if (App.detail && App.detail.pending && Math.abs(App.detail.lat - p.lat) < 1e-6) {
+          App.detail.pending = false;
+          App.detail.address = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
+          patchDetail();
+        }
+        return;
+      }
       const blob = String(rev.kind || '') + ' ' + String(rev.category || '') + ' ' + String(rev.name || '');
-      if (/버스\s*정류|\bbus\b/i.test(blob) && rev.kind === 'bus') {
+      if (rev.kind === 'bus') {
         openBusStop({ id: 'map:bus:' + p.lat.toFixed(5) + ',' + p.lng.toFixed(5), name: rev.name || '버스 정류장', lat: rev.lat || p.lat, lng: rev.lng || p.lng, kind: 'bus', lines: rev.lines || '', stopNo: rev.stopNo || '' });
         return;
       }
@@ -3704,13 +3774,20 @@
         placeId: rev.placeId || '', category: rev.category || '',
         roadAddress: rev.roadAddress || '', jibunAddress: rev.jibunAddress || '',
       }, { from: 'map', fromMap: true });
-      return;
-    }
-    // 역지오코딩도 실패/지연이면 즉시 시트의 '확인 중' 문구만 정리한다.
-    if (App.detail && App.detail.pending && Math.abs(App.detail.lat - p.lat) < 1e-6) {
-      App.detail.pending = false;
-      App.detail.address = p.lat.toFixed(5) + ', ' + p.lng.toFixed(5);
-      patchDetail();
+    };
+    // 카카오 POI 조회가 먼저 오면(보통 0.3~0.9초) 곧바로 실제 장소로 시트를 바꾼다.
+    const early = await Promise.race([revP, new Promise((r) => setTimeout(() => r(undefined), 1500))]);
+    if (seq !== mapTapSeq) return;
+    if (early) applyRev(early);
+    const busStop = await tagoP;
+    if (seq !== mapTapSeq) return; // 더 새로운 탭이 있으면 무시
+    if (busStop) { openBusStop(Object.assign({ source: 'map' }, busStop)); return; }
+    if (early === undefined) {
+      const rev = await revP;
+      if (seq !== mapTapSeq) return;
+      if (rev) applyRev(rev); else applyRev(null);
+    } else if (early === null) {
+      applyRev(null);
     }
   }
 
@@ -3724,6 +3801,7 @@
     $('#pickBar').hidden = false;
     $('#pickLabel').textContent = App.pick.label;
     $('#map').classList.add('picking');
+    document.body.classList.add('picking');
     closePanel(true);
   }
   function cancelPick() {
@@ -3731,6 +3809,7 @@
     App.pick.target = null;
     $('#pickBar').hidden = true;
     $('#map').classList.remove('picking');
+    document.body.classList.remove('picking');
     if (App.view === 'route' || App.view === 'save' || App.view === 'detail') openPanel();
   }
   async function confirmPick() {
