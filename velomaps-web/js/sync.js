@@ -130,21 +130,35 @@
     emit();
   };
 
+  let refreshing = null;
   Sync.token = async () => {
     const s = Sync.session;
     if (!s) return null;
     if (fresh(s)) return s.access_token;
     if (!s.refresh_token) { saveSession(null); return null; }
-    const r = await fetch(PROJECT + '/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: s.refresh_token }),
-    });
-    if (!r.ok) { saveSession(null); return null; }
-    const j = await r.json();
-    const u = { id: j.user && j.user.id, email: j.user && j.user.email, user_metadata: j.user && j.user.user_metadata };
-    const next = adopt({ access_token: j.access_token, refresh_token: j.refresh_token, expires_in: j.expires_in, user: u });
-    next.lastSync = Sync.lastAt; saveSession(next);
-    return next.access_token;
+    // 동시에 여러 번 갱신 요청이 와도 refresh_token은 한 번만 쓴다 (Supabase는 회전식 refresh token)
+    if (refreshing) { try { return await refreshing; } catch (e) { return null; } }
+    refreshing = (async () => {
+      try {
+        const r = await fetch(PROJECT + '/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: s.refresh_token }),
+        });
+        if (!r.ok) {
+          // 400/401/403 = refresh token 자체가 만료·무효일 때만 로그아웃.
+          // 5xx·429·네트워크 오류는 일시적이므로 저장된 세션을 지우지 않는다 (앱 업데이트·잠시 오프라인에서도 로그인 유지).
+          if (r.status === 400 || r.status === 401 || r.status === 403) saveSession(null);
+          return null;
+        }
+        const j = await r.json();
+        if (!j || !j.access_token) return null;
+        const u = { id: j.user && j.user.id, email: j.user && j.user.email, user_metadata: j.user && j.user.user_metadata };
+        const next = adopt({ access_token: j.access_token, refresh_token: j.refresh_token || s.refresh_token, expires_in: j.expires_in, user: u });
+        next.lastSync = Sync.lastAt; saveSession(next);
+        return next.access_token;
+      } catch (e) { return null; }
+    })();
+    try { return await refreshing; } finally { refreshing = null; }
   };
 
   Sync.fetchState = async () => {
