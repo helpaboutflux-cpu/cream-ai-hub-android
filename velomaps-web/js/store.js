@@ -4,6 +4,8 @@ window.Store = (function () {
   const U = window.U;
 
   // 빌트인 기본값 — API 키는 설정 화면에 노출하지 않고 여기서만 관리한다.
+  // 공공데이터(TAGO·교통·CCTV·지하철) 키는 Cloudflare Worker(velomaps-api)에만 있고,
+  // 웹과 APK는 이 프록시 주소로만 호출한다.
   const DEFAULT_SETTINGS = {
     engine: 'kakao',
     style: 'light',
@@ -12,6 +14,8 @@ window.Store = (function () {
     kakaoRest: '',
     foursquareKey: '',
     mapillaryToken: 'MLY|29468160749460899|24706a0d57b6be4b044dbef30a57993b',
+    apiBase: 'https://velomaps-api.helpaboutflux.workers.dev',
+    tagoProxy: '',
   };
 
   const state = {
@@ -54,6 +58,7 @@ window.Store = (function () {
       state.settings.engine = 'kakao';
     }
     if (!state.settings.mapillaryToken) state.settings.mapillaryToken = DEFAULT_SETTINGS.mapillaryToken;
+    if (!state.settings.apiBase) state.settings.apiBase = DEFAULT_SETTINGS.apiBase;
     state.camera = raw.camera && isFinite(raw.camera.lat) ? raw.camera : null;
     state.updatedAt = Number(raw.updatedAt) || 0;
   }
