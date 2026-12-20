@@ -3731,7 +3731,7 @@
     const tagoP = (async () => {
       if (!Geo.tagoNearby) return null;
       try {
-        const near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 2200, null);
+        const near = await withTimeout(Geo.tagoNearby(p.lat, p.lng), 3000, null);
         const hit = (near || []).find((s) => s.distance <= 28) || ((near && near[0] && near[0].distance <= 40) ? near[0] : null);
         return hit || null;
       } catch (e) { return null; }
