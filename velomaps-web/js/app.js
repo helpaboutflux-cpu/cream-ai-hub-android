@@ -1552,7 +1552,7 @@
         if (!r.showSteps && d.steps.length > 3) html += '<div class="step ghost-step">… ' + (d.steps.length - 3) + '단계 더 있어요</div>';
         html += '</div>';
       }
-      html += '<div class="sheet-actions"><button class="btn solid wide" data-act="nav-start">' + I.svg('turnLeft') + '안내 시작</button>' +
+      html += '<div class="sheet-actions rt-cta"><button class="btn solid wide" data-act="nav-start">' + I.svg('turnLeft') + '안내 시작</button>' +
         '<button class="btn ghost" data-act="clear-route">지우기</button></div>';
     } else {
       html += '<div class="empty"><div class="empty-ico">' + I.svg('route') + '</div><b>어디로 갈까요?</b>' +
@@ -1725,7 +1725,7 @@
       }
     });
     html += '</div>' +
-      '<div class="sheet-actions" style="margin-top:6px"><button type="button" class="btn solid wide" data-act="nav-start">' + I.svg('transit') + '대중교통 안내 시작</button>' +
+      '<div class="sheet-actions rt-cta" style="margin-top:6px"><button type="button" class="btn solid wide" data-act="nav-start">' + I.svg('transit') + '대중교통 안내 시작</button>' +
       '<button type="button" class="btn ghost" data-act="transit-load">' + I.svg('refresh') + '다시 계산</button></div>' +
       '<p class="tp-note">' + U.esc(plan.note || '') + '</p></div>';
     return html;
