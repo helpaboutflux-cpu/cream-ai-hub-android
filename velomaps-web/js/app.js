@@ -4,7 +4,7 @@
   const I = window.I;
   const S = window.Store;
 
-  const VERSION = '1.1.2';
+  const VERSION = '1.1.3';
   const $ = U.$;
   const panel = $('#panel');
   const body = $('#panelBody');
@@ -1969,27 +1969,37 @@
         } catch (e) {}
       }
       // 2) 백그라운드 보강: Worker /transit(TAGO 버스 노선)이 도착하는 대로 직행/환승 버스 경로로 교체.
-      workerPromise.then(async (worker) => {
-        if (seq !== App.transitSeq || !r.transitPlan) return;
+      const enrich = (async () => {
         try {
-          const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings, workerPromise: Promise.resolve(worker) });
-          if (seq !== App.transitSeq || !r.transitPlan) return;
-          plan.clientMs = Math.round(performance.now() - t0);
-          plan.pendingBus = false;
-          r.transitBusy = false;
-          if (transitPlanSignature(plan) !== quickSig) {
-            applyTransitPlan(plan, { pushHistory: false, fit: false });
-          } else {
-            // 같은 노선이면 지도·히스토리 재렌더 없이 상세 정보만 조용히 갱신한다.
-            r.transitPlan = plan;
-            r.transit = { from: (plan.near && plan.near.from) || fromData, to: (plan.near && plan.near.to) || toData };
-          }
-          renderRoute();
-        } catch (e) {
-          if (seq !== App.transitSeq) return;
-          r.transitBusy = false;
-          if (r.transitPlan) { r.transitPlan.pendingBus = false; renderRoute(); }
+          const worker = await workerPromise;
+          if (seq !== App.transitSeq) return null;
+          return await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings, workerPromise: Promise.resolve(worker) });
+        } catch (e) { return null; }
+      })();
+      // 8초 안에 보강이 끝나지 않으면 '버스 노선 확인 중' 배지만 내린다 (빠른 경로는 이미 떠 있음).
+      const badgeTimer = setTimeout(() => {
+        if (seq !== App.transitSeq) return;
+        r.transitBusy = false;
+        if (r.transitPlan && r.transitPlan.pendingBus) { r.transitPlan.pendingBus = false; renderRoute(); }
+      }, 8000);
+      enrich.then((plan) => {
+        clearTimeout(badgeTimer);
+        if (seq !== App.transitSeq || !r.transitPlan) return;
+        r.transitBusy = false;
+        if (!plan) {
+          if (r.transitPlan.pendingBus) { r.transitPlan.pendingBus = false; renderRoute(); }
+          return;
         }
+        plan.clientMs = Math.round(performance.now() - t0);
+        plan.pendingBus = false;
+        if (transitPlanSignature(plan) !== quickSig) {
+          applyTransitPlan(plan, { pushHistory: false, fit: false });
+        } else {
+          // 같은 노선이면 지도·히스토리 재렌더 없이 상세 정보만 조용히 갱신한다.
+          r.transitPlan = plan;
+          r.transit = { from: (plan.near && plan.near.from) || fromData, to: (plan.near && plan.near.to) || toData };
+        }
+        renderRoute();
       });
       return;
     }
