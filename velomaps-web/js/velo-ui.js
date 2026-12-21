@@ -3,7 +3,8 @@
    - window.VeloMapsNav → Android WebView bridge (Now Bar / Live Updates, bus pin, TTS, widget)
    Bridge contract (Android @JavascriptInterface object `VeloMapsNative`):
      updateNav(json) stopNav() pinBus(json) stopBusPin() speak(text)
-     updateWidget(json) requestNotificationPermission()
+     updateWidget(json) requestNotificationPermission() notificationState()
+     openNotificationSettings() openPromotionSettings()   (v1.1.3: 나우바 승격 설정)
    Every call is silently ignored on the plain web (no native object). */
 window.VeloUI = (function () {
   const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
@@ -81,6 +82,8 @@ window.VeloUI = (function () {
       } catch (e) { return null; }
     },
     openNotificationSettings() { Native.call('openNotificationSettings'); },
+    /* Android 16+ 앱별 라이브 업데이트(나우바) 승격 설정 화면 (v1.1.3) */
+    openPromotionSettings() { Native.call('openPromotionSettings'); },
     onNotificationResult(ok) {
       emit('notif-permission', { granted: !!ok });
       if (window.VeloMapsApp && window.VeloMapsApp.onNotificationResult) window.VeloMapsApp.onNotificationResult(!!ok);
