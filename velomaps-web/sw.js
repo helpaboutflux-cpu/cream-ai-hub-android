@@ -1,22 +1,22 @@
 /* Velo Maps service worker — app shell cache only.
    Map tiles, search and routing always go to the network. */
-const VERSION = 'velomaps-v31';
+const VERSION = 'velomaps-v32';
 const SHELL = [
   './',
   'index.html',
-  'css/app.css?v=31',
-  'js/util.js?v=31',
-  'js/icons.js?v=31',
-  'js/alerts.js?v=31',
-  'js/velo-ui.js?v=31',
-  'js/store.js?v=31',
-  'js/api.js?v=31',
-  'js/sync.js?v=31',
-  'js/geo.js?v=31',
-  'js/photo.js?v=31',
-  'js/map-osm.js?v=31',
-  'js/engine-kakao.js?v=31',
-  'js/app.js?v=31',
+  'css/app.css?v=32',
+  'js/util.js?v=32',
+  'js/icons.js?v=32',
+  'js/alerts.js?v=32',
+  'js/velo-ui.js?v=32',
+  'js/store.js?v=32',
+  'js/api.js?v=32',
+  'js/sync.js?v=32',
+  'js/geo.js?v=32',
+  'js/photo.js?v=32',
+  'js/map-osm.js?v=32',
+  'js/engine-kakao.js?v=32',
+  'js/app.js?v=32',
   'vendor/maplibre-gl.js',
   'vendor/maplibre-gl.css',
   'fonts/Pretendard-Regular.woff2',
@@ -27,7 +27,7 @@ const SHELL = [
   'assets/app-icon.svg',
   'assets/icon-192.png',
   'assets/icon-512.png',
-  'manifest.webmanifest?v=31'
+  'manifest.webmanifest?v=32'
 ];
 
 self.addEventListener('install', (e) => {
