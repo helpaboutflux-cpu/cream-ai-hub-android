@@ -31,10 +31,9 @@ window.VeloUI = (function () {
       try {
         const n = window.VeloMapsNative;
         if (!n) return undefined;
-        const fn = n[name];
-        if (typeof fn !== 'function') return undefined;
-        if (arg === undefined) return fn();
-        return fn(typeof arg === 'string' ? arg : JSON.stringify(arg));
+        if (typeof n[name] !== 'function') return undefined;
+        if (arg === undefined) return n[name]();
+        return n[name](typeof arg === 'string' ? arg : JSON.stringify(arg));
       } catch (e) { return undefined; }
     },
   };
