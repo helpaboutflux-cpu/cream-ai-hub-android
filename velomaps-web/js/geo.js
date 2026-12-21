@@ -1074,6 +1074,7 @@ window.Geo = (function () {
     const plan = buildTransitPlan(from, to, best.a, best.b, best.kind, best.line, {});
     plan.source = 'subway';
     plan.stationsOnly = true;
+    plan.rough = !!best.rough;
     if (best.rough) plan.note = '가까운 역 기준 임시 경로예요. 버스·환승 노선을 확인하는 중…';
     plan.near = { from: { stations: F.stations, buses: [] }, to: { stations: T.stations, buses: [] } };
     plan.meta = { quick: true, stationsOnly: true };
