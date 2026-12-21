@@ -2238,6 +2238,16 @@
     const prevScroll = keepScroll && scroller ? scroller.scrollTop : 0;
     setHead((br.routeNo || '버스') + '번 버스', (br.routeType || '시내버스') + (br.start || br.end ? ' · ' + br.start + ' → ' + br.end : ''), { back: true });
     const pinned = isPinnedStop(br.stop && br.stop.name, br.routeNo);
+    // 노선 상세에서도 나우바 고정이 바로 되도록 정류장 정보를 버튼에 실어 둔다 (br.stop → br.stops[0] 폴백).
+    const brStopRaw = br.stop && (br.stop.name || br.stop.lat != null || br.stop.nodeId || br.stop.tagoNodeId || br.stop.cityCode || br.stop.tagoCityCode) ? br.stop : null;
+    const pinBase = brStopRaw || (br.stops && br.stops[0]) || br.stop || {};
+    const pinStop = {
+      name: pinBase.name || (br.stop && br.stop.name) || '',
+      lat: pinBase.lat != null ? pinBase.lat : ((br.stop && br.stop.lat != null) ? br.stop.lat : ''),
+      lng: pinBase.lng != null ? pinBase.lng : ((br.stop && br.stop.lng != null) ? br.stop.lng : ''),
+      city: pinBase.cityCode || pinBase.tagoCityCode || (br.stop && (br.stop.cityCode || br.stop.tagoCityCode)) || '',
+      node: pinBase.nodeId || pinBase.tagoNodeId || (br.stop && (br.stop.nodeId || br.stop.tagoNodeId)) || '',
+    };
     let html = '<div class="bs-card">' +
       '<div class="bs-head"><span class="bs-badge">' + I.svg('bus') + '</span>' +
       '<div style="flex:1;min-width:0"><b>' + U.esc(br.routeNo) + '번 · ' + U.esc((br.stop && br.stop.name) || '정류장') + '</b>' +
@@ -2256,7 +2266,7 @@
         (br.info.intervalSun ? '<span class="de-chip">일 ' + U.esc(br.info.intervalSun) + '분</span>' : '') +
         '</div>';
     }
-    html += '<div class="sheet-actions" style="margin-top:10px"><button type="button" class="btn solid wide bs-pin" data-act="bs-pin" data-route="' + U.esc(br.routeNo) + '" data-eta="' + (br.etaMin != null ? br.etaMin : '') + '" data-stops="' + (br.stopsLeft != null ? br.stopsLeft : '') + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '나우바에 고정됨' : '나우바에 고정 · 실시간 보기') + '</button></div>';
+    html += '<div class="sheet-actions" style="margin-top:10px"><button type="button" class="btn solid wide bs-pin" data-act="bs-pin" data-route="' + U.esc(br.routeNo) + '" data-eta="' + (br.etaMin != null ? br.etaMin : '') + '" data-stops="' + (br.stopsLeft != null ? br.stopsLeft : '') + '" data-stop="' + U.esc(pinStop.name) + '" data-lat="' + U.esc(pinStop.lat) + '" data-lng="' + U.esc(pinStop.lng) + '" data-city="' + U.esc(pinStop.city) + '" data-node="' + U.esc(pinStop.node) + '">' + I.svg(pinned ? 'check' : 'pin') + (pinned ? '나우바에 고정됨' : '나우바에 고정 · 실시간 보기') + '</button></div>';
     html += '</div>';
 
     html += '<div class="sec-label">경유 정류소' + (br.stops && br.stops.length ? ' · ' + br.stops.length + '개' : '') + '</div>';
@@ -2593,6 +2603,15 @@
     }
   }
 
+  function hasBusStopInfo(s) {
+    return !!(s && (s.name || s.nodeId || s.tagoNodeId || s.cityCode || s.tagoCityCode || (typeof s.lat === 'number' && isFinite(s.lat))));
+  }
+
+  function fallbackBusStop() {
+    const cands = [App.busStop, App.busRoute && App.busRoute.stop, App.busRoute && App.busRoute.stops && App.busRoute.stops[0]];
+    return cands.find((s) => hasBusStopInfo(s)) || null;
+  }
+
   function currentBusStopFromButton(b) {
     if (b && b.dataset && b.dataset.stop) {
       return {
@@ -2601,12 +2620,12 @@
         cityCode: b.dataset.city || '', nodeId: b.dataset.node || '',
       };
     }
-    return App.busStop;
+    return fallbackBusStop();
   }
 
   function pinBusRoute(route, eta, stops, explicitStop) {
     if (S.settings.busLive === false) { toast('설정에서 버스 나우바 고정이 꺼져 있어요'); return; }
-    const stop = explicitStop || App.busStop;
+    const stop = hasBusStopInfo(explicitStop) ? explicitStop : fallbackBusStop();
     if (!stop) { toast('정류장 정보를 찾지 못했어요'); return; }
     const live = (App.busArrivals || []).find((r) => String(r.routeNo).replace(/[^0-9가-힣A-Za-z]/g, '') === String(route).replace(/[^0-9가-힣A-Za-z]/g, '') || String(r.routeNo).includes(String(route).replace(/[^0-9가-힣A-Za-z]/g, '')));
     const etaMin = live ? live.etaMin : (Number(eta) || 4);
@@ -2626,6 +2645,7 @@
     startBusPinTicker();
     renderBusBanner();
     if (App.view === 'busstop') renderBusStop();
+    else if (App.view === 'busroute' && App.busRoute) renderBusRoute(true);
     toast('나우바에 ' + App.busPin.route + ' · ' + App.busPin.stopName + ' 고정');
     pushWidgetState();
   }
@@ -2689,6 +2709,7 @@
     if (window.VeloMapsNav) { try { VeloMapsNav.stopBusPin(); } catch (e) {} }
     renderBusBanner();
     if (App.view === 'busstop') renderBusStop();
+    else if (App.view === 'busroute' && App.busRoute) renderBusRoute(true);
     toast('나우바 고정을 해제했어요');
     pushWidgetState();
   }
