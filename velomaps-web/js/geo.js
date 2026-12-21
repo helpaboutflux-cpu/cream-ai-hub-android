@@ -1049,6 +1049,37 @@ window.Geo = (function () {
     return out.slice(0, 6);
   }
 
+  /**
+   * v1.1.3 — 즉시 1차 대중교통 경로. 카카오에서 막 받은 지하철역(transitStationsQuick)만으로
+   * 지하철 직행 후보를 만든다. TAGO Worker 응답을 기다리지 않고 화면·지도에 바로 띄우는 용도이며,
+   * 노선이 맞는 역 쌍이 없으면 가장 가까운 역 쌍으로 임시 경로(rough)를 만든다. 역이 한쪽에라도
+   * 없으면 null을 돌려주고 호출부가 전체 계산으로 넘어간다.
+   */
+  function transitPlanQuick(from, to, opts) {
+    const o = opts || {};
+    const F = { stations: prepTransitStops({ stations: (o.nearFrom && o.nearFrom.stations) || [], buses: [] }, from).stations, buses: [] };
+    const T = { stations: prepTransitStops({ stations: (o.nearTo && o.nearTo.stations) || [], buses: [] }, to).stations, buses: [] };
+    if (!F.stations.length || !T.stations.length) return null;
+    let best = subwayDirectCandidate(F, T, from, to);
+    if (!best) {
+      let pair = null, sc = Infinity;
+      F.stations.forEach((a) => T.stations.forEach((b) => {
+        if (a === b) return;
+        const s = U.walkSec(U.haversine(from, a)) + rideSeconds(a, b, 'subway') + U.walkSec(U.haversine(b, to));
+        if (s < sc) { sc = s; pair = { a: a, b: b }; }
+      }));
+      if (!pair) return null;
+      best = { score: sc, a: pair.a, b: pair.b, kind: 'subway', line: '', rough: true };
+    }
+    const plan = buildTransitPlan(from, to, best.a, best.b, best.kind, best.line, {});
+    plan.source = 'subway';
+    plan.stationsOnly = true;
+    if (best.rough) plan.note = '가까운 역 기준 임시 경로예요. 버스·환승 노선을 확인하는 중…';
+    plan.near = { from: { stations: F.stations, buses: [] }, to: { stations: T.stations, buses: [] } };
+    plan.meta = { quick: true, stationsOnly: true };
+    return plan;
+  }
+
   async function transitPlan(from, to, opts) {
     const o = opts || {};
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -1137,7 +1168,7 @@ window.Geo = (function () {
   }
 
   return {
-    CATS, suggest, search, reverse, category, route, transitNear, transitPlan, transitRealtime,
+    CATS, suggest, search, reverse, category, route, transitNear, transitPlan, transitPlanQuick, enrichTransitRealtime: enrichPlanRealtime, transitRealtime,
     tagoNearby, tagoArrivals, tagoRouteArrival, tagoStopRoutes, tagoRouteInfo, tagoRouteStops, tagoBusLocations,
     placeDetail, trafficData, cctvData, subwayArrivals, stationExits,
     linesOf, linesFromCategory, stationBaseName, locate, watch, stepText, weather, weatherText,
