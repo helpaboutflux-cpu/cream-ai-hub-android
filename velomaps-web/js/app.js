@@ -178,6 +178,26 @@
     }
     updateLayerMenu();
   }
+  function applyStyle() {
+    if (App.engine && App.engine.setStyle) { try { App.engine.setStyle(effectiveStyle()); } catch (e) {} }
+    updateLayerMenu();
+  }
+  /* 지도 스타일 슬라이딩 탭의 활성 표시를 현재 적용 중인 스타일(effectiveStyle)에 맞춘다 */
+  function syncStyleTabs() {
+    const box = document.querySelector('[data-vu-tabs="style"]');
+    if (!box || !window.VeloUI) return;
+    const cur = effectiveStyle();
+    const btn = box.querySelector('.vu-tab[data-vu-tab="' + cur + '"]');
+    if (!btn) return;
+    let moved = false;
+    Array.prototype.forEach.call(box.querySelectorAll('.vu-tab'), (x) => {
+      const on = x === btn;
+      if (x.classList.contains('is-active') !== on) moved = true;
+      x.classList.toggle('is-active', on);
+      x.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (moved) VeloUI.moveTabInd(box, btn);
+  }
 
   /* ------------------------------------------------------------------ */
   /* chrome: dock, head, panel                                           */
@@ -252,7 +272,15 @@
       VeloUI.on('tab', (d) => {
         if (!d) return;
         if (d.group === 'resSort') { App.resultSort = d.value; renderResultsList(); }
-        else if (d.group === 'theme') { S.setSettings({ theme: d.value }, { immediate: true }); applyTheme(); toast(d.value === 'dark' ? '다크모드로 바꿨어요' : d.value === 'light' ? '라이트모드로 바꿨어요' : '시스템 테마를 따릅니다'); }
+        else if (d.group === 'theme') { S.setSettings({ theme: d.value }, { immediate: true }); applyTheme(); syncStyleTabs(); toast(d.value === 'dark' ? '다크모드로 바꿨어요' : d.value === 'light' ? '라이트모드로 바꿨어요' : '시스템 테마를 따릅니다'); }
+        else if (d.group === 'style') {
+          S.setSettings({ style: d.value }, { immediate: true });
+          applyStyle();
+          syncStyleTabs();
+          const applied = effectiveStyle() === d.value;
+          if (applied) toast(({ light: '라이트', dark: '다크', satellite: '위성', terrain: '지형' })[d.value] + ' 지도로 바꿨어요');
+          else toast('다크 지도는 화면 테마를 다크로 바꾸면 적용돼요');
+        }
       });
     }
 
@@ -2908,13 +2936,10 @@
     const themes = [['auto', '시스템'], ['light', '라이트'], ['dark', '다크']];
     let html = '';
 
-    html += '<div class="set-block"><div class="set-h"><b>지도 엔진</b><span>engine</span></div>' +
-      '<div class="seg"><button type="button" data-act="engine" data-v="osm" class="' + (s.engine !== 'kakao' ? 'on' : '') + '">' + I.svg('map') + '기본 지도</button>' +
-      '<button type="button" data-act="engine" data-v="kakao" class="' + (s.engine === 'kakao' ? 'on' : '') + '">' + I.svg('pin') + '카카오맵</button></div>' +
-      '<p class="set-note">카카오맵으로 바로 쓸 수 있게 설정돼 있어요. 지도나 검색이 안 뜨면 기본 지도로 바꿔 보세요.</p></div>';
-
-    html += '<div class="set-block"><div class="set-h"><b>지도 스타일</b><span>style</span></div><div class="seg four">' +
-      styles.map((x) => '<button type="button" data-act="style" data-v="' + x[0] + '" class="' + (curStyle === x[0] ? 'on' : '') + '">' + I.svg(x[2]) + x[1] + '</button>').join('') + '</div>' +
+    html += '<div class="set-block"><div class="set-h"><b>지도 스타일</b><span>style</span></div>' +
+      (window.VeloUI
+        ? VeloUI.tabsHtml('style', styles.map((x) => ({ key: x[0], label: x[1], icon: x[2] })), curStyle)
+        : '<div class="seg four">' + styles.map((x) => '<button type="button" data-act="style" data-v="' + x[0] + '" class="' + (curStyle === x[0] ? 'on' : '') + '">' + I.svg(x[2]) + x[1] + '</button>').join('') + '</div>') +
       '<div class="set-row" style="margin-top:8px"><span>화면 테마<small>시스템을 따르거나 직접 고릅니다</small></span></div>' +
       (window.VeloUI ? VeloUI.tabsHtml('theme', themes.map((t) => ({ key: t[0], label: t[1], icon: t[0] === 'auto' ? 'settings' : (t[0] === 'dark' ? 'moon' : 'sun') })), s.theme || 'auto') : '<div class="seg">' + themes.map((t) => '<button type="button" data-act="theme" data-v="' + t[0] + '" class="' + ((s.theme || 'auto') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div>') +
       '<p class="set-note">다크모드에서는 지도 타일과 상태바·나우바·위젯까지 다크 톤으로 맞춰집니다.</p></div>';
@@ -3150,17 +3175,10 @@
         break;
       case 'transit-load': loadTransit(); break;
 
-      // settings
-      case 'engine': {
-        if (v === S.settings.engine) break;
-        S.setSettings({ engine: v }, { immediate: true });
-        startEngine(v).then(() => { toast(v === 'kakao' ? '카카오맵으로 전환했어요' : '기본 지도로 전환했어요'); renderSettings(); });
-        break;
-      }
+      // settings (지도 엔진 설정 UI는 제거 — 내부 S.settings.engine 기본값·폴백 동작은 유지)
       case 'style': {
         S.setSettings({ style: v }, { immediate: true });
-        if (App.engine) App.engine.setStyle(effectiveStyle());
-        updateLayerMenu();
+        applyStyle();
         if (App.view === 'settings') renderSettings();
         break;
       }
