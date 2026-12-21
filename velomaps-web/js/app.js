@@ -98,7 +98,7 @@
     window.Sync.init();
     // native shell callbacks
     window.addEventListener('velomaps:widget-refresh', () => pushWidgetState(true));
-    window.addEventListener('velomaps:resume', () => { if (App.fix) pushWidgetState(); if (window.Sync && Sync.session) Sync.syncNow(); });
+    window.addEventListener('velomaps:resume', () => { if (App.fix) pushWidgetState(); if (window.Sync && Sync.session) Sync.syncNow(); if (App.view === 'settings') renderSettings(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && App.fix) pushWidgetState(); });
   }
 
@@ -1712,10 +1712,13 @@
       : '<span class="tp-badge est">' + I.svg('clock') + '예상 경로</span>';
     const srcBadge = plan.source === 'tago'
       ? '<span class="tp-badge">TAGO 노선</span>'
-      : '<span class="tp-badge">OSM 경로</span>';
+      : plan.source === 'subway'
+        ? '<span class="tp-badge">지하철 노선</span>'
+        : '<span class="tp-badge">OSM 경로</span>';
     let html = '<div class="tp-card" id="transitPlanCard">' +
       '<div class="tp-head"><b class="tp-time">' + U.fmtDur(plan.duration) + '</b><small>환승 ' + (plan.transfers || 0) + '회 · ' + U.fmtDist(plan.distance) + ' · 도착 ' + etaText + '</small></div>' +
       '<div class="tp-meta">' + rtBadge + srcBadge +
+      (plan.pendingBus ? '<span class="tp-badge est">' + I.svg('bus') + '버스 노선 확인 중</span>' : '') +
       (plan.legs.some((l) => l.type === 'ride') ? '<span class="tp-badge">' + plan.legs.filter((l) => l.type === 'ride').map((l) => U.esc(l.lineText)).join(' → ') + '</span>' : '') + '</div>' +
       '<div class="tp-legs">';
     plan.legs.forEach((leg) => {
@@ -1889,46 +1892,123 @@
     return base;
   }
 
-  async function computeTransitPlan() {
+  /** 대중교통 경로의 '같은 노선인지' 비교용 서명 — 같은 서명이면 불필요한 재렌더를 건넌다. */
+  function transitPlanSignature(plan) {
+    if (!plan || !plan.legs) return '';
+    return plan.legs.filter((l) => l.type === 'ride').map((l) => [l.kind, l.lineText, (l.board && l.board.name) || '', (l.alight && l.alight.name) || ''].join(':')).join(' > ');
+  }
+
+  /** 대중교통 경로를 화면·지도에 반영한다. */
+  function applyTransitPlan(plan, opts) {
     const r = App.route;
-    if (!r.from || !r.to) return;
-    const seq = ++App.transitSeq;
-    const t0 = performance.now();
-    r.transitLoading = true; r.transitPlan = null; r.transitError = null;
-    renderRoute();
-    // 엣지 플래너(Worker /transit)를 즉시 출발 — 양끝+중간 정류소 경유 노선을 엣지에서 병렬 조회한다.
-    const workerPromise = (window.Api && window.Api.transit)
-      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 14000, k: 2, mk: 2 }).catch(() => null)
-      : Promise.resolve(null);
-    try {
-      const [fromData, toData] = await Promise.all([
-        transitStationsQuick(r.from.lat, r.from.lng),
-        transitStationsQuick(r.to.lat, r.to.lng),
-      ]);
-      if (seq !== App.transitSeq) return;
-      const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings, workerPromise: workerPromise });
-      if (seq !== App.transitSeq) return;
-      plan.clientMs = Math.round(performance.now() - t0);
-      const nf = (plan.near && plan.near.from) || fromData;
-      const nt = (plan.near && plan.near.to) || toData;
-      r.transit = { from: nf, to: nt };
-      r.transitPlan = plan;
-      r.transitLoading = false;
-      App.transitStops = [].concat(nf.stations || [], nf.buses || [], nt.stations || [], nt.buses || []);
-      if (App.engine && plan.coords) {
-        App.engine.setEndpoints(r.from, r.to);
-        App.engine.drawRoute(plan.coords, 'car');
-        App.engine.fitCoords(plan.coords, fitPadding());
-      }
+    const o = opts || {};
+    const nf = (plan.near && plan.near.from) || o.nf || { stations: [], buses: [] };
+    const nt = (plan.near && plan.near.to) || o.nt || { stations: [], buses: [] };
+    r.transit = { from: nf, to: nt };
+    r.transitPlan = plan;
+    r.transitLoading = false;
+    r.transitError = null;
+    App.transitStops = [].concat(nf.stations || [], nf.buses || [], nt.stations || [], nt.buses || []);
+    if (App.engine && plan.coords) {
+      App.engine.setEndpoints(r.from, r.to);
+      App.engine.drawRoute(plan.coords, 'car');
+      if (o.fit !== false) App.engine.fitCoords(plan.coords, fitPadding());
+    }
+    if (o.pushHistory) {
       S.pushRoute({
         from: { lat: r.from.lat, lng: r.from.lng, label: labelFor(r.from) },
         to: { lat: r.to.lat, lng: r.to.lng, label: labelFor(r.to) },
         mode: 'transit', distance: plan.distance, duration: plan.duration,
       });
+    }
+  }
+
+  async function computeTransitPlan() {
+    const r = App.route;
+    if (!r.from || !r.to) return;
+    const seq = ++App.transitSeq;
+    const t0 = performance.now();
+    r.transitLoading = true; r.transitPlan = null; r.transitError = null; r.transitBusy = false;
+    renderRoute();
+    // 엣지 플래너(Worker /transit)를 즉시 백그라운드로 출발 — 응답이 늦어도 화면은 먼저 그린다.
+    // 타임아웃 5.5초: 도착하면 직행/환승 버스 노선 상세만 조용히 교체한다.
+    const workerPromise = (window.Api && window.Api.transit)
+      ? window.Api.transit(r.from.lat, r.from.lng, r.to.lat, r.to.lng, { timeout: 5500, k: 2, mk: 2 }).catch(() => null)
+      : Promise.resolve(null);
+
+    // 1) 빠른 1차 경로: 카카오 지하철역(150~300ms)만으로 즉시 계산해 자동차 경로처럼 바로 보여준다.
+    let fromData = { stations: [], buses: [] }, toData = { stations: [], buses: [] };
+    try {
+      const pair = await Promise.all([
+        transitStationsQuick(r.from.lat, r.from.lng),
+        transitStationsQuick(r.to.lat, r.to.lng),
+      ]);
+      fromData = pair[0] || fromData; toData = pair[1] || toData;
+    } catch (e) {}
+    if (seq !== App.transitSeq) return;
+
+    let quickPlan = null;
+    try { quickPlan = Geo.transitPlanQuick(r.from, r.to, { nearFrom: fromData, nearTo: toData }); } catch (e) { quickPlan = null; }
+    if (seq !== App.transitSeq) return;
+
+    if (quickPlan) {
+      quickPlan.clientMs = Math.round(performance.now() - t0);
+      quickPlan.pendingBus = true;
+      applyTransitPlan(quickPlan, { nf: fromData, nt: toData, pushHistory: true });
+      r.transitBusy = true;
+      renderRoute();
+      const quickSig = transitPlanSignature(quickPlan);
+      // 역 이름만으로 만든 경로에는 실시간 도착을 비동기로 붙인다 (화면은 이미 떠 있음).
+      if (!quickPlan.rough) {
+        const planRef = quickPlan;
+        try {
+          Geo.enrichTransitRealtime(planRef).then(() => {
+            if (seq !== App.transitSeq || r.transitPlan !== planRef) return;
+            renderRoute();
+          }).catch(() => {});
+        } catch (e) {}
+      }
+      // 2) 백그라운드 보강: Worker /transit(TAGO 버스 노선)이 도착하는 대로 직행/환승 버스 경로로 교체.
+      workerPromise.then(async (worker) => {
+        if (seq !== App.transitSeq || !r.transitPlan) return;
+        try {
+          const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings, workerPromise: Promise.resolve(worker) });
+          if (seq !== App.transitSeq || !r.transitPlan) return;
+          plan.clientMs = Math.round(performance.now() - t0);
+          plan.pendingBus = false;
+          r.transitBusy = false;
+          if (transitPlanSignature(plan) !== quickSig) {
+            applyTransitPlan(plan, { pushHistory: false, fit: false });
+          } else {
+            // 같은 노선이면 지도·히스토리 재렌더 없이 상세 정보만 조용히 갱신한다.
+            r.transitPlan = plan;
+            r.transit = { from: (plan.near && plan.near.from) || fromData, to: (plan.near && plan.near.to) || toData };
+          }
+          renderRoute();
+        } catch (e) {
+          if (seq !== App.transitSeq) return;
+          r.transitBusy = false;
+          if (r.transitPlan) { r.transitPlan.pendingBus = false; renderRoute(); }
+        }
+      });
+      return;
+    }
+
+    // 1차 경로를 못 만들었으면(역이 한쪽에 없음 등) Worker/TAGO 응답을 기다려 전체 계산한다.
+    try {
+      const worker = await workerPromise;
+      if (seq !== App.transitSeq) return;
+      const plan = await Geo.transitPlan(r.from, r.to, { nearFrom: fromData, nearTo: toData, settings: S.settings, workerPromise: Promise.resolve(worker) });
+      if (seq !== App.transitSeq) return;
+      plan.clientMs = Math.round(performance.now() - t0);
+      plan.pendingBus = false;
+      r.transitBusy = false;
+      applyTransitPlan(plan, { pushHistory: true });
       renderRoute();
     } catch (e) {
       if (seq !== App.transitSeq) return;
       r.transitLoading = false;
+      r.transitBusy = false;
       r.transitError = (e && e.message) || '대중교통 경로를 찾지 못했습니다';
       renderRoute();
     }
@@ -2808,16 +2888,34 @@
       (window.VeloUI ? VeloUI.tabsHtml('theme', themes.map((t) => ({ key: t[0], label: t[1], icon: t[0] === 'auto' ? 'settings' : (t[0] === 'dark' ? 'moon' : 'sun') })), s.theme || 'auto') : '<div class="seg">' + themes.map((t) => '<button type="button" data-act="theme" data-v="' + t[0] + '" class="' + ((s.theme || 'auto') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div>') +
       '<p class="set-note">다크모드에서는 지도 타일과 상태바·나우바·위젯까지 다크 톤으로 맞춰집니다.</p></div>';
 
+    const nativeOn = !!(window.VeloMapsNav && VeloMapsNav.isNative && VeloMapsNav.isNative());
+    const navSt = (nativeOn && VeloMapsNav.notificationState) ? VeloMapsNav.notificationState() : null;
+    let liveStatus = '', liveMsg = '';
+    if (navSt) {
+      const yn = (v) => (v ? '예' : '아니요');
+      liveStatus =
+        '<div class="kv"><span>라이브 업데이트 권한 <small>canPostPromoted</small></span><b>' + yn(navSt.canPostPromoted) + '</b></div>' +
+        '<div class="kv"><span>알림 승격 형식 <small>hasPromotable</small></span><b>' + yn(navSt.hasPromotable) + '</b></div>' +
+        '<div class="kv"><span>나우바 승격 상태 <small>promotedActive</small></span><b>' + (navSt.promotedActive ? '표시 중' : ((navSt.navActive || navSt.busActive) ? '승격 대기' : '대기')) + '</b></div>';
+      if (navSt.sdk < 36) liveMsg = '이 기기는 Android 16 미만이라 나우바 라이브 승격(API 36)을 지원하지 않아요.';
+      else if (!navSt.notifications) liveMsg = '알림 권한이 꺼져 있어요 — 알림을 허용해야 나우바에 표시돼요.';
+      else if (navSt.canPostPromoted === false) liveMsg = '라이브 업데이트 승격이 꺼져 있어요 — 아래 설정에서 Velo Maps를 허용해 주세요.';
+      else if (navSt.hasPromotable === false) liveMsg = '알림 형식이 승격 조건(hasPromotable)을 충족하지 못했어요.';
+      else if (navSt.promotedActive) liveMsg = '지금 라이브 활동이 나우바에 승격되어 표시되고 있어요.';
+      else liveMsg = '승격 준비 완료 — 길안내나 버스 고정을 시작하면 나우바에 표시돼요.';
+    }
+
     html += '<div class="set-block"><div class="set-h"><b>나우바 · 라이브 활동</b><span>live updates</span></div>' +
       (window.VeloUI ? (
         VeloUI.switchHtml('navLive', s.navLive !== false, '길안내 나우바 표시', '삼성 나우바·상태바에 다음 안내와 진행률을 띄웁니다') +
         VeloUI.switchHtml('busLive', s.busLive !== false, '버스 실시간 나우바 고정', '고정한 정류장·노선의 도착 시간을 계속 갱신합니다') +
         VeloUI.switchHtml('widgetAuto', s.widgetAuto !== false, '홈 화면 위젯 자동 갱신', '집·회사·최근 검색을 위젯에 바로 반영합니다')
       ) : '') +
-      ((window.VeloMapsNav && VeloMapsNav.isNative && VeloMapsNav.isNative())
-        ? '<div class="sheet-actions" style="margin-top:8px"><button type="button" class="btn ghost wide" data-act="open-notif-settings">' + I.svg('settings') + '알림·나우바 설정 열기</button></div>'
+      liveStatus + (liveMsg ? '<p class="set-note">' + U.esc(liveMsg) + '</p>' : '') +
+      (nativeOn
+        ? '<div class="sheet-actions" style="margin-top:8px"><button type="button" class="btn ghost wide" data-act="open-promotion-settings">' + I.svg('settings') + '나우바 · 라이브 업데이트 설정</button><button type="button" class="btn ghost" data-act="open-notif-settings">알림 설정</button></div>'
         : '') +
-      '<p class="set-note">앱에서 처음 켜면 알림 권한을 한 번 요청합니다. 나우바가 안 보이면 설정의 알림·라이브 업데이트(또는 잠금화면 및 AOD > Now bar)에서 Velo Maps를 허용해 주세요.</p></div>';
+      '<p class="set-note">앱에서 처음 켜면 알림 권한을 한 번 요청합니다. One UI 베타는 개발자 옵션의 ‘모든 앱에 실시간 알림’이 켜져 있어야 하고, 나우바는 앱 밖(홈·잠금화면)에서 표시돼요.</p></div>';
 
     html += '<div class="set-block" id="lkBlock">' + accountHtml() + '</div>';
 
@@ -3089,6 +3187,14 @@
       case 'bs-refresh': refreshBusStop(); break;
       case 'bs-back': if (App.busStop) { App.view = 'busstop'; renderBusStop(); openPanel(); } else { App.view = 'route'; renderRoute(); openPanel(); } break;
       case 'open-notif-settings': if (window.VeloMapsNav) { try { VeloMapsNav.openNotificationSettings(); } catch (e) {} } break;
+      case 'open-promotion-settings':
+        if (window.VeloMapsNav) {
+          try {
+            if (VeloMapsNav.openPromotionSettings) VeloMapsNav.openPromotionSettings();
+            else VeloMapsNav.openNotificationSettings();
+          } catch (e) {}
+        }
+        break;
 
       // LK account
       case 'lk-send': sendLkCode(); break;
@@ -3390,7 +3496,9 @@
       const st = VeloMapsNav.notificationState();
       if (st && st.notifications && st.sdk >= 33 && st.sdk < 36) return;
       if (st && st.sdk >= 36 && st.notifications && st.canPostPromoted === false) {
-        toast('나우바 라이브 표시가 꺼져 있어요. 설정 > 알림 > 라이브 업데이트에서 Velo Maps를 허용해 주세요', 4200);
+        toast('나우바 라이브 표시가 꺼져 있어요. 나우바·라이브 업데이트 설정에서 Velo Maps를 허용해 주세요', 4200);
+      } else if (st && st.sdk >= 36 && st.notifications && st.hasPromotable === false) {
+        toast('알림 형식이 나우바 승격 조건을 충족하지 못했어요', 4200);
       }
     } catch (e) {}
   }
