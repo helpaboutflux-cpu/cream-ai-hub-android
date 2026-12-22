@@ -179,7 +179,9 @@
     theme: 'light',
     nativeDark: null,
     focusSearch: false,
-    lastTab: ''
+    lastTab: '',
+    booted: false,
+    pendingUpdateTap: null
   };
 
   if (params.has('store')) {
@@ -1666,6 +1668,12 @@
 
   function savePrefs() { writeStore(K_PREFS, state.prefs); }
 
+  function notifySubText() {
+    if (!state.prefs.notify) return '알림이 꺼져 있어요';
+    if (state.native && state.device && state.device.notifyPermission === false) return '알림 권한을 허용해 주세요';
+    return '새 버전과 설치 요청 알림을 받아요';
+  }
+
   function togglePref(el) {
     var key = el.getAttribute('data-switch');
     if (key !== 'notify') return;
@@ -1673,11 +1681,15 @@
     el.setAttribute('aria-checked', on ? 'true' : 'false');
     state.prefs.notify = on;
     savePrefs();
-    if (on && state.native && window.VeloStore && window.VeloStore.requestNotifications) {
-      try { window.VeloStore.requestNotifications(); } catch (e) { /* ignore */ }
+    if (state.native && window.VeloStore) {
+      try { if (window.VeloStore.setUpdateNotifications) window.VeloStore.setUpdateNotifications(on); } catch (e) { /* ignore */ }
+      if (on) {
+        try { if (window.VeloStore.requestNotifications) window.VeloStore.requestNotifications(); } catch (e) { /* ignore */ }
+        try { if (window.VeloStore.checkUpdatesNow) window.VeloStore.checkUpdatesNow(); } catch (e) { /* ignore */ }
+      }
     }
     var sub = document.getElementById('prefSub-notify');
-    if (sub) sub.textContent = on ? '새 버전과 설치 요청 알림을 받아요' : '알림이 꺼져 있어요';
+    if (sub) sub.textContent = notifySubText();
     showToast(on ? '업데이트 알림을 켰어요' : '업데이트 알림을 껐어요');
   }
 
@@ -2304,7 +2316,7 @@
         settingRow('shield', '앱 설치 권한', permValue, permClass, permAction) +
         settingRow('refresh', '업데이트 확인', esc(lastCheckedText), checkedClass,
           '<button class="pill plain sm wf-btn" data-action="checkUpdate">' + ic('refresh') + '<span class="pill-label">확인</span></button>') +
-        settingSwitchRow('bell', '업데이트 알림', state.prefs.notify ? '새 버전과 설치 요청 알림을 받아요' : '알림이 꺼져 있어요', 'notify', !!state.prefs.notify) +
+        settingSwitchRow('bell', '업데이트 알림', notifySubText(), 'notify', !!state.prefs.notify) +
         settingRow('phone', '이 기기', deviceLabel, '') +
       '</div>', null, null, 'settings');
 
@@ -2571,9 +2583,9 @@
     setTimeout(done, 175);
   }
 
-  function switchTab(tab) {
+  function switchTab(tab, opts) {
     if (state.detailOpen) closeAllDetail();
-    if (tab === 'search') state.focusSearch = true;
+    if (tab === 'search') state.focusSearch = !(opts && opts.noFocus);
     var order = { home: 0, search: 1, me: 2, dev: 3 };
     var prev = order[state.tab] || 0;
     var next = order[tab] || 0;
@@ -3283,6 +3295,7 @@
   };
 
   window.__veloStoreResume = function () {
+    if (state.native) loadDevice();
     refreshInstalledUi();
     if (signedIn()) pullSync();
   };
@@ -3304,6 +3317,41 @@
 
   window.__veloAuthError = function (message) {
     showToast(message || '로그인을 마치지 못했어요');
+  };
+
+  /** Opens the search tab filtered to the apps that have a pending update. */
+  function showUpdatesTab() {
+    state.category = 'updates';
+    state.query = '';
+    if (state.tab !== 'search' || state.detailOpen) switchTab('search', { noFocus: true });
+    else renderTab(false);
+  }
+
+  /** A new-version notification was tapped: one app → its detail, several → the updates list. */
+  function applyUpdateTap(data) {
+    if (!data) return;
+    if (data.target === 'app') {
+      var app = data.appId ? state.byId.get(data.appId) : null;
+      if (!app && data.packageName) {
+        state.apps.some(function (a) {
+          if (a.packageName === data.packageName) { app = a; return true; }
+          return false;
+        });
+      }
+      if (app) { openDetail(app.id); return; }
+      if (data.appId === 'velo-store' || data.packageName === 'com.lkgroup.velostore') { switchTab('me'); return; }
+    }
+    showUpdatesTab();
+  }
+
+  window.__veloUpdateTap = function (payload) {
+    var data = payload;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { data = null; }
+    }
+    if (!data) return;
+    if (!state.booted) { state.pendingUpdateTap = data; return; }
+    applyUpdateTap(data);
   };
 
   /** A notification for a request this device received was tapped. */
@@ -3512,6 +3560,10 @@
     state.native = typeof window.VeloStore !== 'undefined' && !!window.VeloStore;
     if (state.native) document.documentElement.classList.add('native-shell');
     loadPrefs();
+    /* Keep the native background update check in step with the settings toggle. */
+    if (state.native && window.VeloStore.setUpdateNotifications) {
+      try { window.VeloStore.setUpdateNotifications(!!state.prefs.notify); } catch (e) { /* ignore */ }
+    }
     applyTheme();
     if (darkQuery) {
       if (darkQuery.addEventListener) darkQuery.addEventListener('change', function () { if (state.prefs.theme === 'system') applyTheme(); });
@@ -3539,6 +3591,12 @@
     }
     renderTab();
     applyStatusBar();
+    state.booted = true;
+    if (state.pendingUpdateTap) {
+      var updateTap = state.pendingUpdateTap;
+      state.pendingUpdateTap = null;
+      applyUpdateTap(updateTap);
+    }
     if (signedIn()) {
       clearInterval(state.syncTimer);
       state.syncTimer = setInterval(function () {
