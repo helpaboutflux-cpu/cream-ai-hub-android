@@ -921,8 +921,8 @@
     return 1;
   }
 
-  function loadDevice() {
-    state.storeInstall = null;
+  function loadDevice(keepStoreInstall) {
+    if (!keepStoreInstall) state.storeInstall = null;
     if (state.native) {
       try {
         var info = JSON.parse(window.VeloStore.getDeviceInfo() || '{}');
@@ -3295,7 +3295,7 @@
   };
 
   window.__veloStoreResume = function () {
-    if (state.native) loadDevice();
+    if (state.native) loadDevice(true);
     refreshInstalledUi();
     if (signedIn()) pullSync();
   };
