@@ -387,7 +387,7 @@
       { t: 'c', prompt: '다음 중 어법상 옳은 문장은?', opts: ['The film was so bored.', 'I\'m very exciting about the concert.', 'She was disappointing at the result.', 'The result was disappointing.', 'He is interesting in history.'], ans: 3, ex: 'The result was disappointing.: 결과가 실망을 일으키는 대상이므로 -ing. 나머지는 모두 -ing/-ed가 뒤바뀌었다.' }
     ],
     mini: [
-      { t: 'c', prompt: '___ in the warm sunlight, the cat fell asleep.', opts: ['Bathed', 'Bathing'], ans: 1, ex: '고양이가 햇볕을 쬐는 능동(스스로 몸을 따뜻하게 함)이므로 Bathing.' },
+      { t: 'c', prompt: '___ properly, the machine will last for years.', opts: ['Using', 'Used'], ans: 1, ex: '기계는 올바르게 사용되는 수동 관계이므로 과거분사 Used.' },
       { t: 'c', prompt: '다음 중 어법상 틀린 것은?', opts: ['Not having enough money, I couldn\'t buy it.', 'Seen from the sky, the city looks like a map.', 'Having eaten lunch, we went for a walk.', 'Surprising at the news, he jumped.', 'The broken window was repaired.'], ans: 3, ex: '사람이 놀람을 느끼면 Surprised at the news.' },
       { t: 'c', prompt: 'There are many ___ leaves on the street in autumn.', opts: ['falling', 'fallen'], ans: 1, ex: '이미 떨어진 낙엽이므로 fallen.' },
       { t: 'c', prompt: '___ carefully, the driver avoided the accident.', opts: ['Driving', 'Driven', 'To drive', 'Drove', 'Drives'], ans: 0, ex: '운전자가 조심스럽게 운전하는 능동 → Driving.' },
