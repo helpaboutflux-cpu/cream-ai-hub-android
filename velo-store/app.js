@@ -715,19 +715,45 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
+  /* True when the public catalogue's release is ahead of the owner's portal row.
+     The portal row edits metadata; it must never roll a newer release back — before
+     v1.0.12 a stale row overwrote the fresh apps.json right after boot and the
+     updates that had just shown up disappeared again. */
+  function portalBaseIsNewer(baseApp, r) {
+    var base = baseApp || {};
+    var row = r || {};
+    var baseCode = Number(base.versionCode) || 0;
+    var rowCode = Number(row.versionCode) || 0;
+    if (baseCode && rowCode) return baseCode > rowCode;
+    if (baseCode && !rowCode && !row.versionName) return true;
+    return cmpVersion(base.versionName, row.versionName) > 0;
+  }
+
+  var PORTAL_META_KEYS = ['name', 'packageName', 'tagline', 'description', 'category', 'developer'];
+  var PORTAL_RELEASE_KEYS = ['versionName', 'whatsNew', 'apkUrl'];
+
   function mergePortalApp(baseApp, r) {
-    var merged = Object.assign({}, baseApp);
-    ['name', 'developer', 'packageName', 'versionName', 'tagline', 'description', 'whatsNew', 'category', 'apkUrl'].forEach(function (k) {
-      if (typeof r[k] === 'string' && r[k]) merged[k] = r[k];
+    var base = baseApp || {};
+    var row = r || {};
+    var baseIsNewer = portalBaseIsNewer(base, row);
+    var merged = Object.assign({}, base);
+    (baseIsNewer ? PORTAL_META_KEYS : PORTAL_META_KEYS.concat(PORTAL_RELEASE_KEYS)).forEach(function (k) {
+      if (typeof row[k] === 'string' && row[k]) merged[k] = row[k];
     });
-    if (Number(r.versionCode)) merged.versionCode = Number(r.versionCode);
-    if (Number(r.sizeBytes)) merged.sizeBytes = Number(r.sizeBytes);
-    if (typeof r.featured === 'boolean') merged.featured = r.featured;
-    merged.type = r.type === 'web' ? 'web' : 'apk';
-    merged._icon = portalAsset(r.icon) || portalAsset(baseApp.icon) || portalIconFallback(r.name || baseApp.name);
-    merged._shots = (Array.isArray(r.screenshots) && r.screenshots.length
-      ? r.screenshots : (baseApp.screenshots || [])).map(portalAsset);
-    if (r.updatedAt) merged.updatedAt = r.updatedAt;
+    if (baseIsNewer) {
+      /* The newer catalogue stays: version, size, APK link, release notes and date
+         are the catalogue's. Only the portal's metadata is laid on top. */
+      if (base.developer && (!row.developer || row.developer === base.developer)) merged.developer = base.developer;
+    } else {
+      if (Number(row.versionCode)) merged.versionCode = Number(row.versionCode);
+      if (Number(row.sizeBytes)) merged.sizeBytes = Number(row.sizeBytes);
+      if (row.updatedAt) merged.updatedAt = row.updatedAt;
+    }
+    if (typeof row.featured === 'boolean') merged.featured = row.featured;
+    merged.type = row.type ? (row.type === 'web' ? 'web' : 'apk') : (base.type === 'web' ? 'web' : 'apk');
+    merged._icon = portalAsset(row.icon) || portalAsset(base.icon) || portalIconFallback(row.name || base.name);
+    merged._shots = (Array.isArray(row.screenshots) && row.screenshots.length
+      ? row.screenshots : (base.screenshots || [])).map(portalAsset);
     merged._portal = true;
     return merged;
   }
