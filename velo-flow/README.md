@@ -21,11 +21,11 @@ Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, 
 
 ## 파일
 
-- `index.html` — 페이지 마크업. `main` 안에 뷰 4개(`div.view`), 상단 `header.topnav`(VELO/SOFT 블록 락업 + 홈 · 제품 · Velo Flow · 소식 · Velo UI), 블루 푸터(공식 워드마크 + 링크)
+- `index.html` — 페이지 마크업. `main` 안에 뷰 4개(`div.view`), 상단 `header.topnav`(정사각 로고 `velo-soft-logo-square.png` + 홈 · 제품 · Velo Flow · 소식 · Velo UI), 블루 푸터(공식 워드마크 + 링크)
 - `styles.css` — 모든 스타일. 디자인 토큰은 `:root`, 파일 끝 `Velo Soft rebrand (2026.12.25)` 블록이 포스터/에디토리얼 리브랜드 레이어
 - `app.js` — 라우터(뷰 전환 · 해시 호환), 히어로 시퀀스, 스크롤 리빌, 라운드 모핑, 복사 피드백, 스크롤 진행률 · 히어로 패럴랙스, Water Flow 데모(FLIP 비행 + 패널 팽창)
 - `fonts/` — `SBAggro-Bold.woff2`(제목·디스플레이) + Pretendard 400/500/600/700 woff2 4종, `SB_Aggro_Font_license.pdf`(샌드박스 어그로체 라이선스 — 웹사이트 임베딩 허용, 무료 배포·판매 금지). 외부 CDN 없음
-- `assets/` — `favicon.svg`(블루·옐로우), `velo-soft-wordmark.png`(공식 워드마크 원본, 히어로 포스터), `velo-soft-wordmark-tight.png`(워드마크 크롭, 푸터), Velo 제품 아이콘 4종(`icon-velomusic.png`는 `#0000F6`/`#FECB02` 새 아이콘)
+- `assets/` — `favicon.svg`(블루·옐로우), `velo-soft-wordmark.png`(공식 워드마크 원본, 히어로 포스터), `velo-soft-wordmark-tight.png`(워드마크 크롭, 푸터), `velo-soft-logo-square.png`(상단 내비게이션 정사각 로고 1024px, 40px · 모바일 36px · 라운드 8px), Velo 제품 아이콘 4종(`icon-velomusic.png`는 `#0000F6`/`#FECB02` 새 아이콘)
 
 ## 토큰
 
@@ -49,7 +49,7 @@ Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, 
 ## 리브랜드 레이어 요약 (2026.12.25)
 
 - **히어로**: Klein Blue `#0000F6` 풀블리드 포스터. h1은 `VELO`(옐로우) / `SOFT`(화이트) + 옐로우 바의 2행 락업, 오른쪽에 흰 프레임·옐로우 오프셋 그림자의 공식 워드마크 카드, 주 버튼은 옐로우.
-- **상단 바**: 흰 마스트헤드 + 2px Klein Blue 하단선, 활성 탭은 블루 필(아이콘 옐로우), 진행률 바 옐로우.
+- **상단 바**: 흰 마스트헤드 + 2px Klein Blue 하단선, 왼쪽 브랜드 마크는 정사각 로고 이미지(`assets/velo-soft-logo-square.png`, 40px · 모바일 36px · 라운드 8px), 탭은 `white-space: nowrap; flex-shrink: 0`으로 390px에서도 한 줄, 활성 탭은 블루 필(아이콘 옐로우), 진행률 바 옐로우.
 - **카드**: 테두리 호버 시 블루 + 옐로우 스티커 그림자, 아이콘 타일 블루/옐로우, 칩·최신 태그 옐로우, 최신 소식 카드 블루 왼쪽 6px 보더.
 - **배너**: Velo Flow · Soft Hub 배너는 Klein Blue 포스터 배너 + 옐로우 화살표 타일.
 - **푸터**: Klein Blue + 8px 옐로우 상단 바 + 공식 워드마크.
