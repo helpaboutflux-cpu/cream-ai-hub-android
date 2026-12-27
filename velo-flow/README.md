@@ -4,7 +4,7 @@
 
 Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, **Velo Flow** 디자인 언어는 상단 탭의 전용 페이지로 분리되어 있다. URL(`velo-flow/`)은 기존 링크 호환을 위해 그대로 유지한다.
 
-2026-12-27 3트랙 브랜드 개편: 12-25 리브랜딩(Klein Blue `#0000F6` · Golden Yellow `#FECB02` · SB어그로체)을 **취소**하고 원래의 **Velo Purple `#7C3AED` · Pretendard · Water Flow 400ms** 기조로 복원했다. 새 아이덴티티는 신설 브랜드 **Blocks**(`../blocks/`)로 이관했다. 브랜드 트랙은 **Velo Soft · Blocks · 화이트 랩스 (White Labs)** 3개이며, 별도 트랙이던 **Flow Soft는 폐지**했다.
+2026-12-27 3트랙 브랜드 개편: 12-25 리브랜딩(Klein Blue `#0000F6` · Golden Yellow `#FECB02` · SB어그로체)을 **취소**하고 원래의 **Velo Purple `#7C3AED` · Pretendard · Water Flow 400ms** 기조로 복원했다. 새 아이덴티티는 신설 브랜드 **Blocks**(`../blocks/`)로 이관했다. 브랜드 트랙은 **Velo Soft · Blocks · 화이트 랩스 (White Labs)** 3개이며, 별도로 두었던 **Flow 브랜드는 폐지**했다.
 
 ## 페이지(뷰)와 해시 라우팅
 
@@ -53,7 +53,7 @@ Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, 
 - **Velo Soft** — 이 페이지. Velo Purple `#7C3AED` · Pretendard · Water Flow 400ms. 이름에 Velo가 붙은 서비스.
 - **Blocks** — 신설 브랜드. Klein Blue `#0000F6` · Golden Yellow `#FECB02` · SB어그로체 Bold · 흰 배경 컬러 글로우 아이콘. 공식 홈: `../blocks/`.
 - **화이트 랩스 (White Labs)** — 고정 브랜드 컬러·기조 없음. 1호작 `Haze`(Velo Store에서 보기).
-- **Flow Soft** — 폐지. 페이지·브랜드 안내 어디에도 남기지 않는다.
+- **Flow 브랜드** — 폐지. 이름을 페이지·브랜드 안내에 남기지 않는다.
 
 ## 페이지 모션
 
@@ -77,4 +77,4 @@ Velo Soft 공식 홈페이지. 첫 화면은 **Velo Soft** 브랜드 홈이고, 
 
 - 소식은 홈의 하이라이트(`#home-news`, 최신 2건)와 소식 뷰(`#view-news`, 전체)에 둔다. 새 소식을 올릴 때는 두 `ol.news-list` 맨 위에 같은 내용의 `li.news-item`을 추가한다(최신이 위). 첫 항목에만 `is-latest` 클래스와 `span.news-tag` “최신”을 붙인다.
 - 각 항목은 `div.news-meta`(카테고리 아이콘 타일 `span.news-icon` → `time.news-date` → `span.news-tag`), `p.news-kicker`(제품 · 버전), `h3` 제목, 본문, `p.news-facts`(실제 수치), 관련 링크 순으로 적는다.
-- 현재(2026.12.27) 항목: **브랜드 3트랙 개편**(Velo Soft 복원 · Blocks 신설 · 화이트 랩스 · Flow Soft 폐지), Velo Maps v1.0.0(첫 안드로이드 앱 출시 · TAGO 실시간 버스 · 삼성 나우바 길안내), VeloMusic v2.15.4, Velo Store v1.0.10, Velo UI v1.0, Velo Store v1.0.7, VeloMusic v2.15.3, Velo Soft 홈 개편, Velo Store v1.0.6, Velo Flow v1.0.
+- 현재(2026.12.27) 항목: **브랜드 3트랙 개편**(Velo Soft 복원 · Blocks 신설 · 화이트 랩스 · Flow 브랜드 폐지), Velo Maps v1.0.0(첫 안드로이드 앱 출시 · TAGO 실시간 버스 · 삼성 나우바 길안내), VeloMusic v2.15.4, Velo Store v1.0.10, Velo UI v1.0, Velo Store v1.0.7, VeloMusic v2.15.3, Velo Soft 홈 개편, Velo Store v1.0.6, Velo Flow v1.0.

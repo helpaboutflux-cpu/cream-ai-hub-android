@@ -30,7 +30,7 @@ Velo Soft가 2026-12-25에 시도했던 리브랜딩(Klein Blue `#0000F6` · Gol
 | 로고 | `#logo` | 워드마크·정사각 로고 PNG 2종 미리보기 + 다운로드 + 사용 규칙 |
 | 아이콘 | `#icon` | 컬러 글로우 아이콘 미리보기 + `drop-shadow` CSS 스니펫(복사) |
 | 규칙 | `#rules` | Blocks 9가지 규칙 — 블록 격자 · 두 색만 · SB어그로체 · 단색 포인트 · 면 구분 · 라운드 · 선 아이콘 · Water Flow · 글로우 절제 |
-| 브랜드 트랙 | `#tracks` | Velo Soft(`../velo-flow/`) · Blocks(현재) · 화이트 랩스(1호작 Haze, `../velo-store/`) · Flow Soft 폐지 |
+| 브랜드 트랙 | `#tracks` | Velo Soft(`../velo-flow/`) · Blocks(현재) · 화이트 랩스(1호작 Haze, `../velo-store/`) · Flow 브랜드 폐지 |
 
 ## 파일
 
