@@ -1,0 +1,74 @@
+# LK 계정 Android v1.0.0 빌드 워크플로.
+#
+# 이 저장소(cream-ai-hub-android)의 .github/workflows/ 로 이 파일을 복사하면
+# push(main) / workflow_dispatch 에서 단위 테스트 → assembleRelease → apksigner·aapt2 검증 →
+# 아티팩트 업로드(lk-account-release-apk)가 자동으로 실행됩니다.
+#
+# 참고: 2026-12-30 현재 Pickle GitHub 연결에는 `workflows` 쓰기 권한이 없어
+#       .github/workflows/ 에 파일을 올리지 못해 이 폴더 안에 보관합니다.
+name: Build LK 계정 Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'lk-account-android/**'
+      - '.github/workflows/build-lk-account.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build LK 계정 v1.0.0 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: lk-account-android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept the Android SDK licenses
+        run: |
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          if [ -x "$SDKM" ]; then yes | "$SDKM" --licenses > /dev/null 2>&1 || true; fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Unit tests (pair parser, GOLD SHIELD score, service catalog, error/time text)
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Assemble the release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Verify APK metadata and signature
+        run: |
+          set -euo pipefail
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK=$APK"
+          ls -l "$APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label:|uses-permission:|native-code)" || true
+          mkdir -p dist
+          cp "$APK" dist/LKAccount-v1.0.0.apk
+          (cd dist && sha256sum LKAccount-v1.0.0.apk > SHA256SUMS-v1.0.0.txt && cat SHA256SUMS-v1.0.0.txt)
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk-account-release-apk
+          path: |
+            lk-account-android/dist/LKAccount-v1.0.0.apk
+            lk-account-android/dist/SHA256SUMS-v1.0.0.txt
+          if-no-files-found: error
+          retention-days: 90
