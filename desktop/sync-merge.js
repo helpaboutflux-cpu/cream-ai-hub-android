@@ -6,12 +6,17 @@
 
    · 북마크  : URL 기준 합집합. 같은 URL 이면 더 최근 항목의 제목·폴더를 쓴다.
    · 방문기록: URL 기준 합집합. 같은 URL 이면 더 최근 방문 시각을 남기고 500개로 자른다.
+   · Bag     : id(없으면 type+content·url) 기준 합집합. 최신 순, 200개 상한.
+   · 설정    : 모바일 v2.5.0 과 같은 평면 형식(theme · customAccent · customDark · translateLang · adBlock · updatedAt · deviceId)으로 주고받는다.
    · 금고    : lemon_pass_vault 의 meta.updated 가 더 큰 쪽을 쓴다.
                (암호문은 절대 복호화하지 않고 그대로 옮긴다)
    ============================================================ */
 'use strict';
 
 var HISTORY_CAP = 500;
+var BAG_CAP = 200;
+var SETTINGS_VALUE_MAX = 240;
+var SETTINGS_KEYS = ['themePreset', 'themeMode', 'accent', 'searchEngine', 'translateTarget', 'adblockEnabled'];
 
 function num(v) {
   var n = Number(v);
@@ -107,6 +112,159 @@ function mergeHistory(local, remote, cap) {
   return { list: out, pulled: pulled, changed: merged };
 }
 
+/* ---------------- My Bag ---------------- */
+
+function hasOwn(obj, key) {
+  return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+/* 모바일(Creamy Browser v2.5.0)은 timestamp/ts/time 을 시각으로 읽는다.
+   PC 의 date 도 함께 채워 어느 쪽 기기에서나 같은 순서로 보이게 한다. */
+function bagTime(b) {
+  return num(b && (b.timestamp || b.ts || b.time || b.date));
+}
+
+function bagKey(b) {
+  if (!b || typeof b !== 'object') return '';
+  var id = (b.id === null || b.id === undefined) ? '' : String(b.id).trim();
+  if (id) return 'id:' + id;
+  var type = String(b.type === undefined || b.type === null ? '' : b.type).trim();
+  var content = String(b.content !== undefined && b.content !== null ? b.content : (b.excerpt || b.url || '')).trim();
+  if (!content) return '';
+  return type + '|' + content;
+}
+
+function normalizeBagItem(b) {
+  if (!b || typeof b !== 'object') return null;
+  var out = {};
+  Object.keys(b).forEach(function (k) { out[k] = b[k]; });
+  var t = bagTime(b);
+  if (!num(out.timestamp)) out.timestamp = t;
+  if (!num(out.date)) out.date = t;
+  if (!out.title && out.content) out.title = String(out.content).slice(0, 120);
+  if (out.title === undefined || out.title === null) out.title = '';
+  if (out.url === undefined || out.url === null) out.url = '';
+  if (!bagKey(out)) return null;
+  return out;
+}
+
+/* Bag: id 기준 합집합. 같은 항목이면 시각이 더 큰 쪽을 남기고 최신 순 200개로 자른다. */
+function mergeBag(local, remote, cap) {
+  var limit = num(cap) > 0 ? num(cap) : BAG_CAP;
+  var localList = Array.isArray(local) ? local : [];
+  var remoteList = Array.isArray(remote) ? remote : [];
+  var map = {};
+  var keys = [];
+  var localKeys = {};
+  var pulled = 0;
+  localList.forEach(function (raw) {
+    var b = normalizeBagItem(raw);
+    if (!b) return;
+    var k = bagKey(b);
+    localKeys[k] = 1;
+    if (!map[k]) { map[k] = b; keys.push(k); return; }
+    if (bagTime(b) > bagTime(map[k])) map[k] = b;
+  });
+  remoteList.forEach(function (raw) {
+    var b = normalizeBagItem(raw);
+    if (!b) return;
+    var k = bagKey(b);
+    if (!localKeys[k]) pulled = pulled + 1;
+    if (!map[k]) { map[k] = b; keys.push(k); return; }
+    if (bagTime(b) > bagTime(map[k])) map[k] = b;
+  });
+  var list = keys.map(function (k) { return map[k]; });
+  list.sort(function (a, b) { return bagTime(b) - bagTime(a); });
+  var out = list.slice(0, limit);
+  var changed = pulled > 0 || out.length !== localList.length;
+  return { list: out, pulled: pulled, changed: changed };
+}
+
+/* ---------------- 설정(테마·번역 언어·광고 차단) ---------------- */
+
+function sanitizeSettingValue(key, value) {
+  if (SETTINGS_KEYS.indexOf(key) < 0) return undefined;
+  if (key === 'adblockEnabled') return typeof value === 'boolean' ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  var text = value.trim();
+  if (text.length > SETTINGS_VALUE_MAX) text = text.slice(0, SETTINGS_VALUE_MAX);
+  if (key === 'accent' && text && !/^#[0-9a-fA-F]{3,8}$/.test(text)) return '';
+  if (key === 'translateTarget') return text.toLowerCase().slice(0, 12);
+  return text;
+}
+
+function sanitizeSettingsFields(fields) {
+  var out = {};
+  if (!fields || typeof fields !== 'object') return out;
+  SETTINGS_KEYS.forEach(function (k) {
+    if (!hasOwn(fields, k)) return;
+    var v = sanitizeSettingValue(k, fields[k]);
+    if (v !== undefined) out[k] = v;
+  });
+  return out;
+}
+
+function accent6(v) {
+  var t = String(v || '').trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(t) ? t : '';
+}
+
+/* PC 설정 필드 → 모바일 v2.5.0 과 같은 평면 creamy:settings 행 값.
+   테마는 'theme-dark' · 'theme-light' · 'theme-pink-dark' · 'theme-pink-light' · 'theme-custom-dark|light'.
+   커스텀 컬러가 있으면 테마는 custom 으로 올린다(모바일이 customAccent + customDark 를 읽는다). */
+function toCloudSettings(fields, deviceId, updatedAt) {
+  var f = sanitizeSettingsFields(fields);
+  var mode = f.themeMode === 'light' ? 'light' : 'dark';
+  var preset = f.themePreset === 'pink' ? 'pink' : 'default';
+  var accent = accent6(f.accent);
+  var theme;
+  if (accent) theme = 'theme-custom-' + mode;
+  else theme = 'theme-' + (preset === 'pink' ? 'pink-' : '') + mode;
+  return {
+    theme: theme,
+    customAccent: accent,
+    customDark: mode === 'dark',
+    translateLang: typeof f.translateTarget === 'string' && f.translateTarget ? f.translateTarget : 'ko',
+    adBlock: f.adblockEnabled !== false,
+    updatedAt: num(updatedAt) || Date.now(),
+    deviceId: String(deviceId || ''),
+    origin: 'creamy-browser-pc'
+  };
+}
+
+/* 모바일 평면 creamy:settings 값 → PC 설정 필드(아는 키만). */
+function fromCloudSettings(obj) {
+  var o = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+  var out = {};
+  var theme = String(o.theme || '').trim();
+  if (theme) {
+    var mode = /light$/.test(theme) ? 'light' : 'dark';
+    var preset = theme.indexOf('pink') >= 0 ? 'pink' : 'default';
+    out.themeMode = mode;
+    out.themePreset = preset;
+  }
+  if (hasOwn(o, 'customAccent')) {
+    var accent = accent6(o.customAccent);
+    if (theme && theme.indexOf('custom') >= 0) out.accent = accent;
+    else if (theme) out.accent = accent;
+  }
+  if (typeof o.translateLang === 'string' && o.translateLang.trim()) out.translateTarget = o.translateLang.trim().toLowerCase().slice(0, 12);
+  if (typeof o.adBlock === 'boolean') out.adblockEnabled = o.adBlock;
+  return out;
+}
+
+function cloudSettingsDiffer(a, b) {
+  if (!a || !b) return true;
+  return a.theme !== b.theme || a.customAccent !== b.customAccent || a.customDark !== b.customDark ||
+    a.translateLang !== b.translateLang || a.adBlock !== b.adBlock;
+}
+
+function countSettingsDiff(a, b) {
+  var n = 0;
+  SETTINGS_KEYS.forEach(function (k) { if ((a && a[k]) !== (b && b[k])) n = n + 1; });
+  return n;
+}
+
 /* ---------------- Lemon Pass 금고 ---------------- */
 
 /* 저장값은 JSON 문자열(브라우저 localStorage) 또는 이미 파싱된 객체(snapshot.keys) 둘 다 받는다. */
@@ -178,9 +336,22 @@ function withVault(snap, vault) {
 
 module.exports = {
   HISTORY_CAP: HISTORY_CAP,
+  BAG_CAP: BAG_CAP,
+  SETTINGS_KEYS: SETTINGS_KEYS,
   urlKey: urlKey,
+  bagTime: bagTime,
+  bagKey: bagKey,
+  normalizeBagItem: normalizeBagItem,
   mergeBookmarks: mergeBookmarks,
   mergeHistory: mergeHistory,
+  mergeBag: mergeBag,
+  sanitizeSettingValue: sanitizeSettingValue,
+  sanitizeSettingsFields: sanitizeSettingsFields,
+  accent6: accent6,
+  toCloudSettings: toCloudSettings,
+  fromCloudSettings: fromCloudSettings,
+  cloudSettingsDiffer: cloudSettingsDiffer,
+  countSettingsDiff: countSettingsDiff,
   parseVault: parseVault,
   vaultUpdatedAt: vaultUpdatedAt,
   vaultCount: vaultCount,

@@ -25,8 +25,9 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 ## 구성
 
 - `main.js`: 메인 프로세스. 프레임리스 창, 세션(광고 차단, 다운로드), IPC, 미디어 추출(yt-dlp), RSS/환율/증시/날씨 프록시, PDF 저장, 브라우저 잠금(scrypt 해시 저장·검증)
-- `sync.js`: LK 계정 · Google Drive 동기화 엔진. 127.0.0.1 1회성 인증 브리지(랜덤 포트·1회성 state·5분 제한), Drive REST v3(drive.file) 폴더·파일 입출력, 상태 파일 `userData/creamy-sync.json`(0600)
-- `sync-merge.js`: 북마크·방문기록·Lemon Pass 금고 병합 규칙(네트워크 없는 순수 함수)
+- `sync.js`: LK 계정 · 클라우드 동기화 엔진. lkSession 토큰 자동 갱신(만료 5분 전·401 single-flight), LK(soft-hub Supabase `user_sync_data`) `creamy:*` 기본 동기화(북마크·방문기록·Bag·열린 탭·설정·Send to Device·Lemon Pass 금고 암호문), 127.0.0.1 1회성 인증 브리지(랜덤 포트·1회성 state·5분 제한), Google Drive REST v3(drive.file) 선택 백업, 상태 파일 `userData/creamy-sync.json`(0600)
+- `sync-merge.js`: 북마크·방문기록·Bag·설정·Lemon Pass 금고 병합 규칙(네트워크 없는 순수 함수)
+- `tests/`: `node --test tests/*.test.js` (가짜 Supabase·Drive 서버로 sync.js·main.js 검증), `tests/renderer/run_renderer_v132.py` (headless Chromium 렌더러 QA)
 - `adblock.js`: 광고/트래커 도메인 차단 목록과 onBeforeRequest 필터
 - `translate.js`: 구글 gtx 번역 엔진 클라이언트(동시 8건, 캐시 포함)
 - `preload.js`: 컨텍스트 브리지. 셸 페이지와 시작 페이지(file://)에만 노출 (잠금 API는 셸 페이지에서만)
@@ -34,6 +35,14 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 - `renderer/pass-vault.js`: pass.html 과 같은 금고 암호화(PBKDF2-SHA256 250,000회 · AES-256-GCM)
 - `assets/start_page.html`: 시작 페이지 대시보드(시계, 날씨, 뉴스, 환율, 증시, 바로가기, 커스텀 배경)
 - `build/icon.ico`: 행성 로고 아이콘
+
+## v1.3.2 변경 내역
+
+- **로그인 끊김 근본 수정**: `lkSession` 토큰을 만료 5분 전과 HTTP 401 때 single-flight 로 자동 갱신하고 회전된 `refresh_token` 까지 저장합니다.
+- **LK 클라우드 기본 동기화**: 모바일 v2.5.0 과 같은 `user_sync_data` `creamy:*` 키(`creamy:sync`·`creamy:bag`·`creamy:tabs`·`creamy:settings`·`creamy:inbox`·`creamy:pass`)로 양방향 동기화. Google Drive 는 선택 백업으로 유지(만료·미연결이어도 동기화 성공).
+- **잠기는 버튼 제거**: Drive 만료·미연결과 무관하게 `지금 동기화(LK)` · `Drive 재연결`/`Drive 백업` · 프로필 동기화 버튼이 항상 눌립니다.
+- **QR 페어링 · Send to Device**: 설정 > LK 계정에 모바일 v2.5.0 [QR 스캔]이 읽는 `creamy-pair:#access_token=…` QR/연결 문구, 연결된 기기 목록, 받은 항목 인라인 배너(15초 확인).
+- 자세한 내역은 `release-notes/v1.3.2.md`.
 
 ## v1.3.0 변경 내역
 

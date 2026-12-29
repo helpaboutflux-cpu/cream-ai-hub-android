@@ -74,6 +74,7 @@
     update: null,
     updateBannerDismissed: '',
     profileOpen: false,
+    pairPayload: '',
     authTab: { id: null, returnTabId: null },
     activePanel: null,
     translating: {}
@@ -1277,28 +1278,85 @@
     var map = {
       'sync-unavailable': '동기화 기능을 사용할 수 없습니다.',
       'not-linked': '먼저 LK 계정을 연결해 주세요.',
+      'lk-expired': 'LK 로그인이 만료되었습니다. 계정을 다시 연결해 주세요.',
+      'lk-refresh-failed': 'LK 로그인을 갱신하지 못했습니다. 잠시 뒤 다시 시도하세요.',
+      'lk-forbidden': 'LK 계정에 접근 권한이 없습니다. 계정을 다시 연결해 주세요.',
+      'lk-no-user': 'LK 계정 정보를 확인하지 못했습니다. 계정을 다시 연결해 주세요.',
+      'lk-network': '네트워크 오류로 LK 동기화를 하지 못했습니다.',
       'drive-missing': 'Google Drive 연결이 필요합니다.',
-      'drive-expired': 'Google Drive 연결이 만료되었습니다. 계정을 다시 연결해 주세요.',
+      'drive-expired': 'Google Drive 백업 연결이 만료되었습니다. 계정을 다시 연결해 주세요.',
       'busy': '다른 동기화가 진행 중입니다. 잠시 뒤 다시 시도하세요.',
       'timeout': '연결 시간이 지났습니다. 계정 연결을 다시 눌러 주세요.',
-      'network': '네트워크 오류로 Google Drive에 연결하지 못했습니다.',
+      'network': '네트워크 오류로 동기화하지 못했습니다.',
       'forbidden': 'Google Drive 접근이 거부되었습니다. 계정을 다시 연결해 주세요.',
-      'rate-limit': 'Google 요청이 잠시 제한되었습니다. 잠시 뒤 다시 시도하세요.',
+      'rate-limit': '요청이 잠시 제한되었습니다. 잠시 뒤 다시 시도하세요.',
       'folder-create-failed': 'Drive에 백업 폴더를 만들지 못했습니다.',
-      'server-error': 'Google 서버가 잠시 응답하지 않습니다.',
+      'server-error': '서버가 잠시 응답하지 않습니다.',
       'open-failed': '인증 탭을 열지 못했습니다. 계정 연결을 다시 눌러 주세요.',
       'no-auth-opener': '인증 탭을 열지 못했습니다. 계정 연결을 다시 눌러 주세요.',
       'bad-state': '연결 요청이 만료되었습니다. 계정 연결을 다시 눌러 주세요.',
       'canceled': '계정 연결을 취소했습니다.',
-      'cancel-failed': '계정 연결 요청을 닫지 못했습니다.'
+      'cancel-failed': '계정 연결 요청을 닫지 못했습니다.',
+      'empty': '보낼 주소나 내용이 없습니다.'
     };
     if (!code) return '동기화를 마치지 못했습니다.';
-    return map[code] || ('동기화를 마치지 못했습니다 (' + code + ').');
+    if (map[code]) return map[code];
+    if (code.indexOf('lk-http-') === 0) return 'LK 동기화 서버가 오류를 돌려줬습니다 (' + code.replace('lk-http-', 'HTTP ') + ').';
+    return '동기화를 마치지 못했습니다 (' + code + ').';
   }
 
   function syncTimeText(ts) {
     if (!ts) return '없음';
     try { return new Date(ts).toLocaleString('ko-KR'); } catch (err) { return '없음'; }
+  }
+
+  /* LK 클라우드(creamy:tabs · creamy:settings)로 올릴 열린 탭과 설정 값. */
+  function collectOpenTabs() {
+    var out = [];
+    var active = state.activeTabId;
+    state.tabs.forEach(function (tab) {
+      if (!tab || !/^https?:\/\//i.test(tab.url || '')) return;
+      if (tab.url.indexOf('desktop-auth.html') >= 0) return;
+      out.push({ url: tab.url, title: tab.title || tab.url, active: tab.id === active });
+    });
+    return out.slice(0, 100);
+  }
+
+  function collectSyncableSettings() {
+    var s = state.settings || {};
+    var ms = state.mainSettings || {};
+    var out = {
+      themePreset: String(s.themePreset || 'default'),
+      themeMode: String(s.themeMode || 'dark'),
+      accent: String(s.accent || ''),
+      searchEngine: String(s.searchEngine || 'google'),
+      translateTarget: String(s.translateTarget || 'ko')
+    };
+    if (typeof ms.adblockEnabled === 'boolean') out.adblockEnabled = ms.adblockEnabled;
+    return out;
+  }
+
+  /* 다른 기기(v2.5.0)가 바꾼 테마·언어·광고 차단 값을 이 PC 화면에 반영한다. */
+  function applyRemoteSettings(fields) {
+    if (!fields || typeof fields !== 'object') return;
+    var s = state.settings;
+    var changed = false;
+    ['themePreset', 'themeMode', 'accent', 'searchEngine', 'translateTarget'].forEach(function (k) {
+      if (typeof fields[k] !== 'string') return;
+      if (s[k] !== fields[k]) { s[k] = fields[k]; changed = true; }
+    });
+    if (changed) {
+      lsSet('settings', s);
+      safeRun('테마 적용', applyTheme);
+    }
+    if (typeof fields.adblockEnabled === 'boolean' && (state.mainSettings || {}).adblockEnabled !== fields.adblockEnabled) {
+      state.mainSettings = Object.assign({}, state.mainSettings, { adblockEnabled: fields.adblockEnabled });
+      try {
+        Promise.resolve(bridgeCall('settings', 'set', 'adblockEnabled', fields.adblockEnabled)).then(function (u) {
+          if (u) state.mainSettings = u;
+        }, function () { /* ignore */ });
+      } catch (err) { /* ignore */ }
+    }
   }
 
   function syncApplySnapshot(snapshot) {
@@ -1339,10 +1397,13 @@
       if (res && res.ok) {
         state.sync = res.state || state.sync;
         closeAuthTab();
-        showToast('LK 계정과 Google Drive를 연결했습니다.');
+        showToast('LK 계정을 연결했습니다.');
         safeRun('프로필 배지', function () { refreshProfileButton(); });
         safeRun('연결 후 동기화', function () {
-          if (state.sync && state.sync.drive && state.sync.drive.connected) syncRunNow(null, { silent: false });
+          if (state.sync && state.sync.linked) {
+            syncRunNow(null, { silent: false });
+            startAutoSyncTimer();
+          }
         });
       } else if (res && res.error === 'busy' && res.url) {
         // 이미 열려 있는 인증 탭을 다시 보여 준다.
@@ -1370,7 +1431,12 @@
     var input = {
       bookmarks: state.bookmarks,
       history: state.history,
-      passOnly: options.passOnly === true
+      bag: state.bag,
+      tabs: collectOpenTabs(),
+      settings: collectSyncableSettings(),
+      passOnly: options.passOnly === true,
+      driveOnly: options.driveOnly === true,
+      lkOnly: options.lkOnly === true
     };
     api.run(input).then(function (res) {
       if (btn) { btn.disabled = false; btn.textContent = label; }
@@ -1385,11 +1451,24 @@
         done();
         return;
       }
+      if (options.driveOnly && res.driveSkipped && !res.driveBackup) {
+        if (!options.silent) showToast(syncErrorText(res.driveSkipped));
+        done();
+        return;
+      }
       if (!options.passOnly) {
-        state.bookmarks = Array.isArray(res.bookmarks) ? res.bookmarks : state.bookmarks;
-        state.history = Array.isArray(res.history) ? res.history : state.history;
+        if (Array.isArray(res.bookmarks)) state.bookmarks = res.bookmarks;
+        if (Array.isArray(res.history)) state.history = res.history;
         lsSet('bookmarks', state.bookmarks);
         lsSet('history', state.history);
+        if (Array.isArray(res.bag)) {
+          state.bag = res.bag;
+          lsSet('bag', state.bag);
+          if (state.activePanel === 'bag') safeRun('My Bag 다시 그리기', function () { renderPanel('bag'); });
+        }
+        if (res.settings && typeof res.settings === 'object') {
+          safeRun('설정 반영', function () { applyRemoteSettings(res.settings); });
+        }
       }
       if (res.passVault && state.pass.view !== 'open') {
         var meta = CreamyPassVault.parse(res.passVault);
@@ -1404,9 +1483,11 @@
         if (!options.passOnly) {
           bits.push('북마크 ' + state.bookmarks.length + '개');
           bits.push('방문기록 ' + state.history.length + '개');
+          bits.push('My Bag ' + state.bag.length + '개');
         }
         if (res.passAction && res.passAction !== 'off') bits.push('금고 ' + (res.passAction === 'pull' ? '가져옴' : (res.passAction === 'push' ? '올림' : '최신')));
-        showToast('동기화 완료 · ' + (bits.length ? bits.join(' · ') : '변경 없음'));
+        var where = res.lkSynced ? (res.driveBackup ? 'LK + Drive' : 'LK') : 'Drive 백업';
+        showToast('동기화 완료 (' + where + ') · ' + (bits.length ? bits.join(' · ') : '변경 없음'));
       }
       done();
     }, function (err) {
@@ -1434,11 +1515,195 @@
     api.setPassSync(enabled === true).then(function (res) {
       if (res && res.state) state.sync = res.state;
       showToast(enabled
-        ? 'Lemon Pass 금고를 Drive 백업에 포함합니다.'
+        ? 'Lemon Pass 금고를 LK 계정 동기화에 포함합니다.'
         : '금고 동기화를 껐습니다. 금고는 이 PC에만 남습니다.');
       safeRun('설정 다시 그리기', function () { renderPanel('settings'); });
       if (enabled) syncRunNow(null, { passOnly: true, silent: false });
     }, function () { showToast(BRIDGE_GONE_TEXT); });
+  }
+
+  /* ---------- LK 클라우드 자동 동기화 · 기기 페어링 · Send to Device ---------- */
+
+  var autoSyncTimer = null;
+
+  function startAutoSyncTimer() {
+    if (autoSyncTimer) return;
+    autoSyncTimer = setInterval(function () {
+      if (!state.sync || !state.sync.linked || state.sync.busy) return;
+      if (document.hidden) return;
+      syncRunNow(null, { silent: true });
+    }, 10 * 60 * 1000);
+  }
+
+  function copyPlain(text, okMessage) {
+    if (!text) { showToast('복사할 값이 없습니다.'); return; }
+    function done() { showToast(okMessage || '복사했습니다.'); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+        document.body.removeChild(ta);
+        if (ok) done(); else showToast('복사하지 못했습니다.');
+      } catch (err) { showToast('복사하지 못했습니다.'); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function renderPairQr(container, payload) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!payload || typeof window.QRCode !== 'function') return;
+    try {
+      /* mobile v2.5.0 handlePairingPayload 가 그대로 읽는 문구: creamy-pair:#access_token=...&refresh_token=... */
+      new window.QRCode(container, {
+        text: String(payload),
+        width: 264,
+        height: 264,
+        colorDark: '#000000',
+        colorLight: '#ffffff',
+        correctLevel: window.QRCode.CorrectLevel.L
+      });
+    } catch (err) { /* QR 을 그리지 못해도 다른 경로(연결 문구 복사)는 남는다 */ }
+  }
+
+  async function refreshPairPayload(force) {
+    var api = bridgeGroup('sync', ['getPairPayload']);
+    if (!api || !api.getPairPayload) return { ok: false, error: 'sync-unavailable' };
+    try {
+      var res = await api.getPairPayload(force === true);
+      if (res && res.ok && res.payload) {
+        state.pairPayload = res.payload;
+        return res;
+      }
+      state.pairPayload = '';
+      return res || { ok: false, error: 'sync-unavailable' };
+    } catch (err) {
+      state.pairPayload = '';
+      return { ok: false, error: 'sync-unavailable' };
+    }
+  }
+
+  function copyPairPayload(btn) {
+    function finish() {
+      if (state.pairPayload) copyPlain(state.pairPayload, '연결 문구를 복사했습니다. 모바일의 페어링 코드 칸에 붙여 넣어도 됩니다.');
+      else showToast('연결 문구를 만들지 못했습니다. 계정을 다시 연결해 주세요.');
+      if (btn) btn.disabled = false;
+    }
+    if (state.pairPayload) { finish(); return; }
+    if (btn) btn.disabled = true;
+    refreshPairPayload(false).then(finish, finish);
+  }
+
+  function refreshPairQr(btn) {
+    var label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '만드는 중'; }
+    refreshPairPayload(true).then(function (res) {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      if (res && res.ok && res.payload) {
+        var qr = $('#pairQr');
+        if (qr) renderPairQr(qr, res.payload);
+        var st = $('#pairState');
+        if (st) st.classList.add('hidden');
+        showToast('새 QR을 만들었습니다. 예전 QR은 더 이상 사용할 수 없습니다.');
+      } else {
+        showToast(syncErrorText(res && res.error));
+      }
+    }, function () {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      showToast(BRIDGE_GONE_TEXT);
+    });
+  }
+
+  function sendActiveTabToDevice(btn) {
+    var api = bridgeGroup('sync', ['sendToDevice']);
+    if (!api) { showToast(BRIDGE_GONE_TEXT); return; }
+    var tab = activeTab();
+    var url = tab && /^https?:\/\//i.test(tab.url || '') ? tab.url : '';
+    if (!url) { showToast('보낼 수 있는 페이지가 아닙니다. 웹 페이지 탭에서 눌러 주세요.'); return; }
+    var label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '보내는 중'; }
+    Promise.resolve(api.sendToDevice({ url: url, title: tab.title || url, text: '' })).then(function (res) {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      if (res && res.ok) showToast('연결된 기기로 현재 탭을 보냈습니다.');
+      else showToast(syncErrorText(res && res.error));
+    }, function () {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      showToast(BRIDGE_GONE_TEXT);
+    });
+  }
+
+  /* ---------- 다른 기기에서 보낸 항목 (인라인 배너, 모달 금지) ---------- */
+
+  var inboxQueue = [];
+  var inboxCurrent = null;
+
+  function enqueueInbox(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    items.forEach(function (it) { if (it && it.id) inboxQueue.push(it); });
+    showNextInbox();
+  }
+
+  function showNextInbox() {
+    var banner = $('#inbox-banner');
+    if (!banner) return;
+    if (inboxCurrent) return;
+    var item = inboxQueue.shift();
+    if (!item) { banner.classList.add('hidden'); return; }
+    inboxCurrent = item;
+    var isLink = !!item.url;
+    var text = $('#ib-text');
+    var from = item.fromName ? (String(item.fromName) + '에서 보냄 · ') : '다른 기기에서 보냄 · ';
+    if (text) text.textContent = from + (item.title || item.url || item.text || '보낸 항목');
+    var openBtn = $('#ib-open');
+    if (openBtn) openBtn.classList.toggle('hidden', !isLink);
+    var copyBtn = $('#ib-copy');
+    if (copyBtn) copyBtn.classList.toggle('hidden', !(item.url || item.text));
+    banner.classList.remove('hidden');
+  }
+
+  function finishInbox(consume) {
+    var item = inboxCurrent;
+    inboxCurrent = null;
+    var banner = $('#inbox-banner');
+    if (banner) banner.classList.add('hidden');
+    if (item && consume) {
+      var api = bridgeGroup('sync', ['consumeInbox']);
+      if (api && api.consumeInbox) {
+        try { Promise.resolve(api.consumeInbox(item.id)).then(function () { }, function () { }); } catch (err) { /* ignore */ }
+      }
+    }
+    setTimeout(showNextInbox, 40);
+  }
+
+  function initInboxBanner() {
+    var openBtn = $('#ib-open');
+    if (openBtn) openBtn.addEventListener('click', function () {
+      var item = inboxCurrent;
+      finishInbox(true);
+      if (item && item.url) {
+        var tab = createTab(item.url, { title: item.title || '보낸 항목' });
+        if (!tab) showToast('새 탭을 열지 못했습니다.');
+      }
+    });
+    var copyBtn = $('#ib-copy');
+    if (copyBtn) copyBtn.addEventListener('click', function () {
+      var item = inboxCurrent;
+      if (!item) return;
+      copyPlain(item.url || item.text || '', '보낸 항목을 복사했습니다.');
+      finishInbox(true);
+    });
+    var closeBtn = $('#ib-close');
+    if (closeBtn) closeBtn.addEventListener('click', function () { finishInbox(true); });
   }
 
   /* ---------- Lemon Pass panel ---------- */
@@ -1792,8 +2057,9 @@
       var syncNow = document.createElement('button');
       syncNow.className = 'btn ghost';
       syncNow.id = 'passSyncNow';
-      syncNow.textContent = state.sync && state.sync.drive && state.sync.drive.connected ? 'Drive 동기화' : 'Drive 미연결';
-      syncNow.disabled = !(state.sync && state.sync.drive && state.sync.drive.connected);
+      var passLinked = !!(state.sync && state.sync.linked);
+      syncNow.textContent = passLinked ? '지금 동기화' : 'LK 계정 연결';
+      syncNow.title = passLinked ? 'Lemon Pass 금고를 LK 계정과 동기화합니다.' : 'LK 계정을 연결하면 금고 암호문을 동기화합니다.';
       bar.appendChild(syncNow);
       wrap.appendChild(bar);
 
@@ -1857,8 +2123,8 @@
       var footNote = document.createElement('p');
       footNote.className = 'set-hint';
       footNote.textContent = state.sync && state.sync.passSyncEnabled
-        ? '금고 동기화가 켜져 있습니다. 저장하면 암호문 그대로 Drive 백업에도 반영됩니다.'
-        : '금고는 이 PC에만 저장됩니다. 설정에서 Lemon Pass 비밀번호 동기화를 켜면 Drive 백업에도 포함됩니다.';
+        ? '금고 동기화가 켜져 있습니다. 저장하면 암호문 그대로 LK 계정과 Drive 백업에 반영됩니다.'
+        : '금고는 이 PC에만 저장됩니다. 설정에서 Lemon Pass 비밀번호 동기화를 켜면 LK 계정(암호문)에 포함됩니다.';
       wrap.appendChild(footNote);
     }
 
@@ -1872,7 +2138,10 @@
     if ($('#passAdd')) $('#passAdd').addEventListener('click', function () { state.pass.formOpen = !state.pass.formOpen; state.pass.msg = ''; renderPanel('pass'); });
     if ($('#passCancel')) $('#passCancel').addEventListener('click', function () { state.pass.formOpen = false; renderPanel('pass'); });
     if ($('#passSave')) $('#passSave').addEventListener('click', passAddItem);
-    if ($('#passSyncNow')) $('#passSyncNow').addEventListener('click', function () { syncRunNow(this, { passOnly: true }); });
+    if ($('#passSyncNow')) $('#passSyncNow').addEventListener('click', function () {
+      if (state.sync && state.sync.linked) syncRunNow(this, { passOnly: true });
+      else startSyncAuth(this);
+    });
   }
 
   /* ---------- Settings panel ---------- */
@@ -2147,17 +2416,20 @@
     var syncState = state.sync || {};
     var syncDrive = syncState.drive || {};
     var syncUser = syncState.lkUser || null;
-    var syncLinked = !!syncUser;
-    var syncConnected = syncDrive.connected === true;
+    var syncLinked = !!syncUser && (syncState.linked !== false);
+    var syncExpired = syncState.lkExpired === true;
+    var syncBusy = syncState.busy === true;
+    var driveConnected = syncDrive.connected === true;
+    var driveExpired = syncDrive.expired === true || (syncDrive.wasConnected === true && !driveConnected);
 
     var lkRow = row(gSync, 'LK 계정', syncLinked
-      ? (escapeHtml(syncUser.email || '연결됨') + (syncUser.name ? ' · ' + escapeHtml(syncUser.name) : ''))
-      : 'LK 계정을 연결하면 북마크·방문 기록·Lemon Pass 금고를 다른 기기와 맞춥니다.');
+      ? ((syncExpired ? '로그인이 만료되었습니다. 아래에서 다시 연결해 주세요.<br>' : '') + escapeHtml(syncUser.email || '연결됨') + (syncUser.name ? ' · ' + escapeHtml(syncUser.name) : ''))
+      : 'LK 계정을 연결하면 북마크·방문 기록·My Bag·열린 탭·Lemon Pass 금고를 다른 기기와 맞춥니다.');
     var lkCtrl = document.createElement('div');
     lkCtrl.className = 'set-control';
     var lkTag = document.createElement('span');
     lkTag.className = 'li-badge';
-    lkTag.textContent = syncLinked ? '연결됨' : '연결 필요';
+    lkTag.textContent = syncLinked ? (syncExpired ? '로그인 만료' : '연결됨') : '연결 필요';
     lkCtrl.appendChild(lkTag);
     var lkBtn = document.createElement('button');
     lkBtn.className = 'btn ghost';
@@ -2174,42 +2446,155 @@
     lkRow.classList.add('column');
     lkRow.appendChild(lkCtrl);
 
-    var driveRow = row(gSync, 'Google Drive', syncConnected
-      ? ('연결됨' + (syncDrive.email ? ' · ' + escapeHtml(syncDrive.email) : '') + ' · Soft Hub Backup 폴더')
-      : (syncDrive.expired
-        ? '연결이 만료되었습니다. 계정을 다시 연결해 주세요.'
-        : '계정 연결을 마치면 Google Drive도 함께 연결됩니다.'));
+    var lastText = syncState.lastSyncAt ? ('마지막 동기화 ' + escapeHtml(syncTimeText(syncState.lastSyncAt))) : '아직 동기화한 적이 없습니다.';
+    var cloudRow = row(gSync, 'LK 클라우드 동기화',
+      '북마크·방문 기록·My Bag·열린 탭·설정·Lemon Pass 금고(암호문)를 LK 계정에 양방향으로 맞춥니다.<br>' + lastText +
+      (syncState.lastSync && syncState.lastSync.lk ? ' · LK 연결됨' : '') +
+      (syncState.lastSync && syncState.lastSync.drive ? ' · Drive 백업됨' : ''));
+    cloudRow.classList.add('column');
+    var cloudCtrl = document.createElement('div');
+    cloudCtrl.className = 'set-control';
+    cloudCtrl.style.gap = '6px';
+    var runBtn = document.createElement('button');
+    runBtn.className = 'btn';
+    runBtn.id = 'syncRunBtn';
+    runBtn.textContent = syncBusy ? '동기화 중' : (syncLinked ? '지금 동기화(LK)' : '계정 연결');
+    /* expired·미연결이어도 잠그지 않는다 — 누르면 다시 연결이나 동기화를 시도한다. */
+    runBtn.disabled = false;
+    cloudCtrl.appendChild(runBtn);
+    cloudRow.appendChild(cloudCtrl);
+
+    var driveRow = row(gSync, 'Google Drive 백업 (선택)', driveConnected
+      ? ('백업 연결됨' + (syncDrive.email ? ' · ' + escapeHtml(syncDrive.email) : '') + ' · Soft Hub Backup 폴더')
+      : (driveExpired
+        ? '백업 토큰이 만료되었습니다. 다시 연결하면 Drive 백업이 되살아나며, LK 동기화는 지금도 동작합니다.'
+        : '연결되지 않음 · 선택 백업입니다. LK 동기화는 Google Drive 없이도 동작합니다.'));
     driveRow.classList.add('column');
     var driveCtrl = document.createElement('div');
     driveCtrl.className = 'set-control';
     driveCtrl.style.gap = '6px';
     var driveTag = document.createElement('span');
     driveTag.className = 'li-badge';
-    driveTag.textContent = syncConnected ? 'Drive 연결됨' : (syncDrive.expired ? 'Drive 만료' : 'Drive 미연결');
+    driveTag.textContent = driveConnected ? 'Drive 연결됨' : (driveExpired ? 'Drive 만료' : 'Drive 미연결');
     driveCtrl.appendChild(driveTag);
-    var runBtn = document.createElement('button');
-    runBtn.className = 'btn ghost';
-    runBtn.id = 'syncRunBtn';
-    runBtn.textContent = syncState.busy ? '동기화 중' : '지금 동기화';
-    runBtn.disabled = !syncConnected || !!syncState.busy;
-    driveCtrl.appendChild(runBtn);
+    var driveBtn = document.createElement('button');
+    driveBtn.className = 'btn ghost';
+    driveBtn.id = driveConnected ? 'driveBackupBtn' : 'driveAuthBtn';
+    driveBtn.textContent = driveConnected ? 'Drive 백업' : (driveExpired ? 'Drive 재연결' : 'Drive 연결');
+    driveBtn.disabled = false;
+    driveCtrl.appendChild(driveBtn);
     driveRow.appendChild(driveCtrl);
 
     switchRow(gSync, 'Lemon Pass 비밀번호 동기화',
-      '금고를 마스터 비밀번호로 암호화한 암호문 그대로 Drive 백업에 포함합니다. 기본은 꺼짐입니다.',
+      '금고를 마스터 비밀번호로 암호화한 암호문 그대로 LK 계정과 Drive 백업에 포함합니다. 기본은 꺼짐입니다.',
       syncState.passSyncEnabled === true,
       function (next) { syncSetPass(next); });
 
     var syncHint = document.createElement('div');
     syncHint.className = 'set-hint';
-    var lastText = syncState.lastSyncAt ? ('마지막 동기화 ' + escapeHtml(syncTimeText(syncState.lastSyncAt))) : '아직 동기화한 적이 없습니다.';
     var errText = syncState.lastError ? '<br>' + escapeHtml(syncErrorText(syncState.lastError)) : '';
-    syncHint.innerHTML = lastText + '<br>계정을 연결하면 브라우저를 열 때 한 번 조용히 맞춥니다. 토큰과 금고 암호문은 이 PC의 <b>creamy-sync.json</b>에만 저장됩니다.' + errText;
+    syncHint.innerHTML = '많이 쓰는 동기화는 LK 계정 클라우드로 먼저 맞추고, Google Drive 는 선택 백업으로만 씁니다. 토큰과 금고 암호문은 이 PC의 <b>creamy-sync.json</b>에만 저장됩니다.' + errText;
     gSync.appendChild(syncHint);
+
+    /* 다른 기기로 로그인 (QR 페어링) — 모바일 v2.5.0 [QR 스캔]이 그대로 읽는 creamy-pair 문구 */
+    if (syncLinked) {
+      var pairBox = document.createElement('div');
+      pairBox.className = 'pair-box';
+      pairBox.id = 'pairBox';
+      var qrBox = document.createElement('div');
+      qrBox.className = 'pair-qr';
+      qrBox.id = 'pairQr';
+      pairBox.appendChild(qrBox);
+      var pairInfo = document.createElement('div');
+      pairInfo.className = 'pair-info';
+      var pairLabel = document.createElement('div');
+      pairLabel.className = 'pair-label';
+      pairLabel.textContent = '다른 기기로 로그인 (QR 페어링)';
+      var pairState = document.createElement('div');
+      pairState.className = 'pair-desc';
+      pairState.id = 'pairState';
+      pairState.textContent = syncExpired
+        ? '로그인이 만료되어 QR을 만들 수 없습니다. 계정을 다시 연결해 주세요.'
+        : 'QR을 만드는 중…';
+      var pairDesc = document.createElement('div');
+      pairDesc.className = 'pair-desc';
+      pairDesc.textContent = '모바일 Creamy Browser v2.5.0 로그인 화면의 [QR 스캔]으로 이 QR을 비추면 같은 LK 계정으로 바로 연결됩니다. QR에는 이 PC의 로그인 세션이 담기므로 타인에게 보여 주지 마세요.';
+      var pairActs = document.createElement('div');
+      pairActs.className = 'pair-actions';
+      var copyBtn = document.createElement('button');
+      copyBtn.className = 'btn ghost';
+      copyBtn.id = 'pairCopy';
+      copyBtn.textContent = '연결 문구 복사';
+      var newBtn = document.createElement('button');
+      newBtn.className = 'btn ghost';
+      newBtn.id = 'pairNew';
+      newBtn.textContent = 'QR 새로 고침';
+      pairActs.appendChild(copyBtn);
+      pairActs.appendChild(newBtn);
+      pairInfo.appendChild(pairLabel);
+      pairInfo.appendChild(pairState);
+      pairInfo.appendChild(pairDesc);
+      pairInfo.appendChild(pairActs);
+      pairBox.appendChild(pairInfo);
+      gSync.appendChild(pairBox);
+      safeRun('페어링 QR', function () {
+        if (state.pairPayload) renderPairQr(qrBox, state.pairPayload);
+        if (syncExpired) return;
+        refreshPairPayload(false).then(function (res) {
+          var q = $('#pairQr');
+          var st = $('#pairState');
+          if (res && res.ok && res.payload) {
+            if (q && state.activePanel === 'settings') renderPairQr(q, res.payload);
+            if (st) st.classList.add('hidden');
+          } else if (st && state.activePanel === 'settings') {
+            st.textContent = syncErrorText(res && res.error);
+            st.classList.remove('hidden');
+          }
+        }, function () { });
+      });
+
+      var devList = Array.isArray(syncState.devices) ? syncState.devices : [];
+      if (devList.length) {
+        var devTitle = document.createElement('div');
+        devTitle.className = 'set-hint';
+        devTitle.style.marginTop = '10px';
+        devTitle.innerHTML = '<b>연결된 기기</b>';
+        gSync.appendChild(devTitle);
+        var devBox = document.createElement('div');
+        devBox.className = 'device-list';
+        devList.forEach(function (d) {
+          var r = document.createElement('div');
+          r.className = 'device-row';
+          var nm = document.createElement('span');
+          nm.className = 'device-name';
+          nm.textContent = (d.name || d.deviceId || '기기') + (d.thisPc ? ' (이 PC)' : '');
+          var mt = document.createElement('span');
+          mt.className = 'device-meta';
+          var plat = d.platform === 'windows' ? 'Windows' : (d.platform || d.app || '기기');
+          mt.textContent = plat + ' · 탭 ' + (Number(d.tabCount) || 0) + '개 · ' + (d.updatedAt ? syncTimeText(d.updatedAt) : '동기화 기록 없음');
+          r.appendChild(nm);
+          r.appendChild(mt);
+          devBox.appendChild(r);
+        });
+        gSync.appendChild(devBox);
+      }
+    } else {
+      var pairOff = document.createElement('div');
+      pairOff.className = 'set-hint';
+      pairOff.textContent = 'LK 계정을 연결하면 다른 기기 로그인용 QR 과 연결된 기기 목록이 여기에 표시됩니다.';
+      gSync.appendChild(pairOff);
+    }
 
     if ($('#syncAuthBtn')) $('#syncAuthBtn').addEventListener('click', function () { startSyncAuth(this); });
     if ($('#syncLogoutBtn')) $('#syncLogoutBtn').addEventListener('click', syncLogout);
-    if ($('#syncRunBtn')) $('#syncRunBtn').addEventListener('click', function () { syncRunNow(this); });
+    if ($('#syncRunBtn')) $('#syncRunBtn').addEventListener('click', function () {
+      if (state.sync && state.sync.linked) syncRunNow(this);
+      else startSyncAuth(this);
+    });
+    if ($('#driveAuthBtn')) $('#driveAuthBtn').addEventListener('click', function () { startSyncAuth(this); });
+    if ($('#driveBackupBtn')) $('#driveBackupBtn').addEventListener('click', function () { syncRunNow(this, { driveOnly: true }); });
+    if ($('#pairCopy')) $('#pairCopy').addEventListener('click', function () { copyPairPayload(this); });
+    if ($('#pairNew')) $('#pairNew').addEventListener('click', function () { refreshPairQr(this); });
 
     var gLock = group();
     var lockInfo = state.lock || { enabled: false, hasPassword: false };
@@ -3050,8 +3435,12 @@
       return r;
     }
 
-    infoRow('Google Drive',
-      drive.connected ? '동기화 연결됨' : (drive.expired ? '연결 만료' : '연결 안 됨'),
+    var lkExpired = snap.lkExpired === true;
+    infoRow('LK 클라우드',
+      snap.linked ? (lkExpired ? '로그인 만료' : '동기화 연결됨') : '연결 안 됨',
+      !!snap.linked && !lkExpired);
+    infoRow('Google Drive 백업',
+      drive.connected ? '백업 연결됨' : (drive.expired ? '백업 만료' : '연결 안 됨'),
       drive.connected === true);
     infoRow('마지막 동기화', snap.lastSyncAt ? syncTimeText(snap.lastSyncAt) : '없음', false);
 
@@ -3068,10 +3457,23 @@
     var syncBtn = document.createElement('button');
     syncBtn.className = 'btn';
     syncBtn.id = 'profileSyncBtn';
-    syncBtn.textContent = snap.busy ? '동기화 중' : '지금 동기화';
-    syncBtn.disabled = !drive.connected || !!snap.busy;
-    syncBtn.addEventListener('click', function () { syncRunNow(syncBtn); });
+    syncBtn.textContent = snap.busy ? '동기화 중' : (lkExpired ? 'LK 다시 연결' : '지금 동기화');
+    /* 드라이브가 만료됐거나 미연결이어도 계정이 있으면 잠그지 않는다. */
+    syncBtn.addEventListener('click', function () {
+      if (lkExpired) startSyncAuth(syncBtn);
+      else syncRunNow(syncBtn);
+    });
     actions.appendChild(syncBtn);
+
+    var sendBtn = document.createElement('button');
+    sendBtn.className = 'btn ghost';
+    sendBtn.id = 'profileSendBtn';
+    sendBtn.textContent = '현재 탭 다른 기기로 보내기';
+    sendBtn.addEventListener('click', function () {
+      closeProfileMenu();
+      sendActiveTabToDevice(sendBtn);
+    });
+    actions.appendChild(sendBtn);
 
     var accountBtn = document.createElement('button');
     accountBtn.className = 'btn ghost';
@@ -3155,9 +3557,12 @@
       if (res && res.ok) {
         state.sync = res.state || state.sync;
         closeAuthTab();
-        showToast('LK 계정과 Google Drive를 연결했습니다.');
+        showToast('LK 계정을 연결했습니다.');
         refreshProfileButton();
-        if (state.sync && state.sync.drive && state.sync.drive.connected) syncRunNow(null, { silent: false });
+        if (state.sync && state.sync.linked) {
+          syncRunNow(null, { silent: false });
+          startAutoSyncTimer();
+        }
       } else if (res && res.error === 'busy' && res.url) {
         openAuthTab(res.url);
         showToast('이미 열린 인증 탭에서 계정 연결을 마쳐 주세요.');
@@ -3352,16 +3757,29 @@
     safeRun('세션 복원', function () { restoreSession(); });
     safeRun('툴바 갱신', function () { updateToolbar(); });
 
-    // LK 계정 · Drive 상태는 화면이 뜬 뒤에 읽고, 연결돼 있으면 조용히 한 번 맞춘다.
+    // LK 계정 상태는 화면이 뜬 뒤에 읽고, 연결돼 있으면 조용히 한 번 맞춘다(Drive 만료와 무관).
     safeRun('동기화 구독', function () {
       if (bridge && bridge.sync && typeof bridge.sync.onUpdate === 'function') {
         bridge.sync.onUpdate(function (snapshot) { syncApplySnapshot(snapshot); });
       }
+      if (bridge && bridge.sync && typeof bridge.sync.onInbox === 'function') {
+        bridge.sync.onInbox(function (payload) { enqueueInbox(payload && payload.items); });
+      }
     });
     safeRun('동기화 상태', function () {
       loadSyncState().then(function () {
-        if (state.sync && state.sync.linked && state.sync.drive && state.sync.drive.connected) {
-          setTimeout(function () { syncRunNow(null, { silent: true }); }, 1200);
+        if (state.sync && state.sync.linked) {
+          if (state.sync.lkSignedIn !== false) {
+            setTimeout(function () { syncRunNow(null, { silent: true }); }, 1200);
+            startAutoSyncTimer();
+          }
+          if (bridge && bridge.sync && typeof bridge.sync.pollInbox === 'function') {
+            safeRun('받은 항목 확인', function () {
+              Promise.resolve(bridge.sync.pollInbox()).then(function (r) {
+                if (r && r.items && r.items.length) enqueueInbox(r.items);
+              }, function () { /* ignore */ });
+            });
+          }
         }
       }, function () { /* ignore */ });
     });
@@ -3550,6 +3968,7 @@
 
     safeRun('LK 프로필 버튼', function () { initProfileButton(); });
     safeRun('업데이트 배너', function () { initUpdateBanner(); });
+    safeRun('받은 항목 배너', function () { initInboxBanner(); });
     safeRun('사이트 권한 배너', function () { initPermissions(); });
 
     safeRun('탐색 버튼', function () {

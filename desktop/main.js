@@ -7,11 +7,13 @@ const http = require('http');
 const { execFile, spawn } = require('child_process');
 const { setupAdblock } = require('./adblock');
 const { translateTexts } = require('./translate');
-const { createSync, DEFAULT_AUTH_URL } = require('./sync');
+const { createSync, DEFAULT_AUTH_URL, DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON } = require('./sync');
 
 let mainWindow = null;
 let shellContents = null;
 let sync = null;
+let inboxTimer = null;
+const INBOX_POLL_MS = 15000;
 let pendingAuthUrl = '';
 /* 인증 탭이 실제로 열렸는지 확인하기 위한 값. 렌더러가 탭을 만들면 wcId 를 알려 준다. */
 let authTabReady = false;
@@ -1481,11 +1483,30 @@ function registerIpc() {
         mainWindow.focus();
       },
       onUpdate: function (snapshot) { sendToRenderer('sync:updated', snapshot); },
+      /* 다른 기기(모바일 v2.5.0)가 Send to Device 로 보낸 항목 — 인라인 배너로 띄운다. */
+      onInbox: function (items) { sendToRenderer('sync:inbox', { items: items }); },
       apiBase: process.env.CREAMY_DRIVE_API_BASE || undefined,
+      supabaseUrl: process.env.CREAMY_SUPABASE_URL || DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: process.env.CREAMY_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON,
       authUrl: configuredAuthUrl,
+      autoRefresh: process.env.CREAMY_AUTO_REFRESH === '0' ? false : true,
       timeoutMs: process.env.CREAMY_AUTH_TIMEOUT_MS ? Number(process.env.CREAMY_AUTH_TIMEOUT_MS) : undefined
     });
     sync.load();
+    startInboxPolling();
+  }
+
+  /* LK 로그인이 살아 있는 동안 15초마다 creamy:inbox 행을 살펴 받은 항목을 알린다. */
+  function startInboxPolling() {
+    if (inboxTimer) { clearInterval(inboxTimer); inboxTimer = null; }
+    if (process.env.CREAMY_INBOX_POLL === '0') return;
+    inboxTimer = setInterval(function () {
+      if (!sync) return;
+      const snap = sync.state();
+      if (!snap || !snap.linked || !snap.lkSignedIn || snap.busy) return;
+      safeRead(function () { sync.pollInbox(); }, null);
+    }, INBOX_POLL_MS);
+    if (inboxTimer && typeof inboxTimer.unref === 'function') inboxTimer.unref();
   }
 
   /* 렌더러가 인증 탭을 실제로 만들었는지 확인한다. 화면이 아직 준비되지 않아
@@ -1573,6 +1594,31 @@ function registerIpc() {
   ipcMain.handle('sync:set-pass-sync', function (event, enabled) {
     if (!sync) return { ok: false, error: 'sync-unavailable' };
     return sync.setPassSync(enabled === true);
+  });
+
+  ipcMain.handle('sync:send-to-device', function (event, input) {
+    if (!sync) return { ok: false, error: 'sync-unavailable' };
+    return sync.sendToDevice(input || {});
+  });
+
+  ipcMain.handle('sync:consume-inbox', function (event, id) {
+    if (!sync) return { ok: false, error: 'sync-unavailable' };
+    return sync.consumeInbox(id);
+  });
+
+  ipcMain.handle('sync:poll-inbox', function () {
+    if (!sync) return { ok: false, error: 'sync-unavailable', items: [] };
+    return sync.pollInbox();
+  });
+
+  ipcMain.handle('sync:regenerate-pair', function () {
+    if (!sync) return { ok: false, error: 'sync-unavailable' };
+    return sync.regeneratePair();
+  });
+
+  ipcMain.handle('sync:get-pair-payload', function (event, force) {
+    if (!sync) return { ok: false, error: 'sync-unavailable' };
+    return sync.getPairPayload(force === true);
   });
 
   ipcMain.handle('pass:get-vault', function () {

@@ -96,8 +96,14 @@ const fullBridge = {
     setPassSync: function (enabled) { return ipcRenderer.invoke('sync:set-pass-sync', enabled === true); },
     getAuthUrl: function () { return ipcRenderer.invoke('sync:get-auth-url'); },
     authTabReady: function (wcId) { return ipcRenderer.invoke('sync:auth-tab-ready', wcId); },
+    sendToDevice: function (input) { return ipcRenderer.invoke('sync:send-to-device', input || {}); },
+    consumeInbox: function (id) { return ipcRenderer.invoke('sync:consume-inbox', id); },
+    pollInbox: function () { return ipcRenderer.invoke('sync:poll-inbox'); },
+    regeneratePair: function () { return ipcRenderer.invoke('sync:regenerate-pair'); },
+    getPairPayload: function (force) { return ipcRenderer.invoke('sync:get-pair-payload', force === true); },
     onUpdate: function (cb) { on('sync:updated', cb); },
-    onAuthUrl: function (cb) { on('sync:auth-url', cb); }
+    onAuthUrl: function (cb) { on('sync:auth-url', cb); },
+    onInbox: function (cb) { on('sync:inbox', cb); }
   },
   pass: {
     getVault: function () { return ipcRenderer.invoke('pass:get-vault'); },
