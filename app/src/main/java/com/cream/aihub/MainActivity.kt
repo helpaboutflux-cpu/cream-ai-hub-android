@@ -63,6 +63,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
@@ -88,6 +89,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
+import java.util.ArrayDeque
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.Date
@@ -153,6 +155,41 @@ class MainActivity : AppCompatActivity() {
         val path: String,
         val size: Long,
         val timestamp: Long
+    )
+
+    // ===== v2.5.0: LK 계정 · 기기 동기화 =====
+    private data class PendingLogin(
+        val host: String,
+        val url: String,
+        val username: String,
+        val password: String,
+        val ts: Long
+    )
+
+    private data class InlineBanner(
+        val title: String,
+        val message: String,
+        val primaryLabel: String? = null,
+        val onPrimary: (() -> Unit)? = null,
+        val secondaryLabel: String? = null,
+        val onSecondary: (() -> Unit)? = null,
+        val onClose: (() -> Unit)? = null
+    )
+
+    private data class CloudSyncSummary(
+        val ok: Boolean = true,
+        val message: String = "",
+        val bookmarksChanged: Boolean = false,
+        val historyChanged: Boolean = false,
+        val bagChanged: Boolean = false,
+        val bookmarksCount: Int = 0,
+        val historyCount: Int = 0,
+        val bagCount: Int = 0,
+        val settingsToApply: JSONObject? = null,
+        val inboxItems: List<JSONObject> = emptyList(),
+        val passAction: String = "off",
+        val driveNote: String = "",
+        val error: String = ""
     )
 
     private lateinit var rootLayout: ViewGroup
@@ -289,6 +326,41 @@ class MainActivity : AppCompatActivity() {
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var lastHandledText = ""
+
+    // ===== v2.5.0: 클라우드 동기화 · Lemon Pass 상태 =====
+    private val cloudExecutor = Executors.newSingleThreadExecutor()
+    private val cloudMainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var cloudSyncing = false
+    private var cloudSyncPendingReason: String? = null
+    private var cloudLastStatus = ""
+    private var cloudLastError = ""
+    private var cloudLastSyncAt = 0L
+    private var cloudSheetRefresh: (() -> Unit)? = null
+    private var cloudSheetMessage: Pair<String, Boolean>? = null
+    private var pendingCloudSyncRunnable: Runnable? = null
+    private var pendingTabsRunnable: Runnable? = null
+    private var pendingSettingsRunnable: Runnable? = null
+    private var suppressSettingsPush = false
+    private var qrScanMode = "url"
+    private var vaultMeta: JSONObject? = null
+    private var vaultKey: ByteArray? = null
+    private var vaultItems: MutableList<LemonVault.VaultItem>? = null
+    private var pendingLoginSave: PendingLogin? = null
+    private var pendingCsvImport: List<LemonVault.VaultItem>? = null
+    private var csvDuplicateMode = "skip"
+    private var cloudEmailDraft = ""
+    private var cloudCodeEmail = ""
+    private var otherTabsSheetRefresh: (() -> Unit)? = null
+    private val pendingBanners = ArrayDeque<InlineBanner>()
+    private var activeBanner: InlineBanner? = null
+    private var activeBannerView: View? = null
+    private var csvImportCallback: ((Uri?) -> Unit)? = null
+    private val csvPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        csvImportCallback?.invoke(uri)
+        csvImportCallback = null
+    }
     private var pendingScriptToInject: String? = null
     private var isAppInForeground = false
     private var isSidebarOpen = false
@@ -332,6 +404,7 @@ class MainActivity : AppCompatActivity() {
         if (!contents.isNullOrBlank()) {
             handleScannedCode(contents)
         }
+        qrScanMode = "url"
     }
 
     private val backgroundImageLauncher = registerForActivityResult(
@@ -365,6 +438,8 @@ class MainActivity : AppCompatActivity() {
         }
         showPersistentQuickNotification()
         BriefingReceiver.scheduleDailyMorningBriefing(this)
+        initCloudState()
+        scheduleCloudSync("start", 1400)
     }
 
     private fun initViews() {
@@ -630,6 +705,14 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                // LK Google OAuth 리다이렉트: 페이지를 열지 않고 세션·Drive 토큰만 이어받는다
+                if (url != null && url.startsWith(LkCloud.AUTH_REDIRECT) && url.contains("#") &&
+                    (url.contains("access_token=") || url.contains("error="))) {
+                    view?.stopLoading()
+                    handleGoogleOAuthRedirect(url)
+                    view?.loadUrl(START_PAGE_URL)
+                    return
+                }
                 findTabByWebView(view)?.mediaUrl = null
                 // 사이트별 PC/모바일 버전 기억을 적용한다
                 if (view != null && !url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
@@ -708,6 +791,13 @@ class MainActivity : AppCompatActivity() {
 
                     // 외국어 사이트 자동 번역
                     maybeAutoTranslate(view, url)
+                }
+
+                // Lemon Pass: 로그인 폼 감지 훅 + 자동 입력 (모든 일반 탭, 보안 탭 제외)
+                val passTab = findTabByWebView(view)
+                if (view != null && passTab != null && !passTab.isSecurity && url != null &&
+                    (url.startsWith("http://") || url.startsWith("https://"))) {
+                    installPassTools(view, url)
                 }
 
                 // 유튜브: 백그라운드 재생 차단 우회 스크립트 주입
@@ -1548,6 +1638,7 @@ class MainActivity : AppCompatActivity() {
         val tvTabCountBadge = view.findViewById<TextView>(R.id.tvTabCountBadge)
         val btnSecurityToggle = view.findViewById<TextView>(R.id.btnSecurityTabsToggle)
         val btnNewTabPill = view.findViewById<TextView>(R.id.btnNewTabPill)
+        val btnOtherDeviceTabs = view.findViewById<TextView>(R.id.btnOtherDeviceTabs)
 
         for (icon in listOf(btnBack, btnSearchToggle, btnMore)) {
             icon.imageTintList = ColorStateList.valueOf(p.textPrimary)
@@ -1572,6 +1663,8 @@ class MainActivity : AppCompatActivity() {
         tvTabCountBadge.setTextColor(p.textPrimary)
         btnNewTabPill.background = tabPillBackground(p, true)
         btnNewTabPill.setTextColor(p.accentText)
+        btnOtherDeviceTabs?.setTextColor(p.textPrimary)
+        btnOtherDeviceTabs?.setCompoundDrawableTintList(ColorStateList.valueOf(p.textPrimary))
 
         var isViewingSecurityMode = getCurrentTab().isSecurity
         var groupFilterId: String? = null
@@ -1838,6 +1931,8 @@ class MainActivity : AppCompatActivity() {
             menu.menu.add(0, 3, 2, "그룹 필터 해제")
             menu.menu.add(0, 4, 3, "절전 탭 정리")
             menu.menu.add(0, 5, 4, "모두 닫기")
+            menu.menu.add(0, 6, 5, "다른 기기의 탭 보기")
+            menu.menu.add(0, 7, 6, "현재 탭 다른 기기로 보내기")
             menu.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> {
@@ -1856,6 +1951,14 @@ class MainActivity : AppCompatActivity() {
                     5 -> {
                         closeAllTabsInMode(isViewingSecurityMode)
                         dialog.dismiss()
+                    }
+                    6 -> {
+                        dialog.dismiss()
+                        showOtherDeviceTabsSheet()
+                    }
+                    7 -> {
+                        dialog.dismiss()
+                        sendCurrentPageToDevice()
                     }
                 }
                 true
@@ -1889,6 +1992,11 @@ class MainActivity : AppCompatActivity() {
             }.start()
             addNewTab(START_PAGE_URL, true, isSecurity = isViewingSecurityMode)
             dialog.dismiss()
+        }
+
+        btnOtherDeviceTabs?.setOnClickListener {
+            dialog.dismiss()
+            showOtherDeviceTabsSheet()
         }
 
         btnCloseInactive.setOnClickListener {
@@ -3065,6 +3173,8 @@ class MainActivity : AppCompatActivity() {
 
         val menuItemBag = view.findViewById<LinearLayout>(R.id.menuItemBag)
         val menuItemAddToBag = view.findViewById<LinearLayout>(R.id.menuItemAddToBag)
+        val menuItemCloudSync = view.findViewById<LinearLayout>(R.id.menuItemCloudSync)
+        val menuItemSendToDevice = view.findViewById<LinearLayout>(R.id.menuItemSendToDevice)
         val menuItemBookmarksList = view.findViewById<LinearLayout>(R.id.menuItemBookmarksList)
         val menuItemDownloads = view.findViewById<LinearLayout>(R.id.menuItemDownloads)
         val menuItemReaderMode = view.findViewById<LinearLayout>(R.id.menuItemReaderMode)
@@ -3111,6 +3221,21 @@ class MainActivity : AppCompatActivity() {
         menuItemAddToBag.setOnClickListener {
             dialog.dismiss()
             addCurrentPageToBag()
+        }
+
+        view.findViewById<TextView>(R.id.tvCloudMenuStatus)?.text = when {
+            LkCloud.isSignedIn(this) -> "동기화 켜짐 · " + (if (cloudLastSyncAt > 0) shortAgo(cloudLastSyncAt) else "대기")
+            else -> "로그인 후 사용"
+        }
+
+        menuItemCloudSync?.setOnClickListener {
+            dialog.dismiss()
+            showCloudSyncSheet()
+        }
+
+        menuItemSendToDevice?.setOnClickListener {
+            dialog.dismiss()
+            sendCurrentPageToDevice()
         }
 
         menuItemBookmarksList.setOnClickListener {
@@ -3895,7 +4020,8 @@ class MainActivity : AppCompatActivity() {
             R.id.btnSidebarMenuTranslate, R.id.btnSidebarMenuDesktop, R.id.btnSidebarMenuPrint,
             R.id.btnSidebarMenuSavePdf, R.id.btnSidebarMenuCapture, R.id.btnSidebarMenuQrCode,
             R.id.btnSidebarMenuMacro, R.id.btnSidebarMenuCanvas, R.id.btnSidebarMenuSplit,
-            R.id.btnSidebarMenuScrap, R.id.btnSidebarMenuSettings
+            R.id.btnSidebarMenuScrap, R.id.btnSidebarMenuSettings,
+            R.id.btnSidebarMenuCloud, R.id.btnSidebarMenuSendDevice
         )
         for (menuId in menuIds) {
             findViewById<TextView>(menuId)?.apply {
@@ -4698,7 +4824,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------- QR코드 스캐너 ----------
-    fun openQrScanner() {
+    fun openQrScanner(pairMode: Boolean = false) {
+        qrScanMode = if (pairMode) "pair" else "url"
         try {
             val options = ScanOptions()
             options.setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -4714,6 +4841,11 @@ class MainActivity : AppCompatActivity() {
     private fun handleScannedCode(raw: String) {
         val text = raw.trim()
         if (text.isBlank()) return
+        if (qrScanMode == "pair") {
+            qrScanMode = "url"
+            handlePairingPayload(text)
+            return
+        }
         loadWebQuery(text)
     }
 
@@ -5360,13 +5492,14 @@ class MainActivity : AppCompatActivity() {
             put("time", System.currentTimeMillis())
         }
         newArr.put(newObj)
-        for (i in 0 until minOf(arr.length(), 50)) {
+        for (i in 0 until minOf(arr.length(), SyncMerge.HISTORY_CAP - 1)) {
             val item = arr.getJSONObject(i)
             if (item.getString("url") != url) {
                 newArr.put(item)
             }
         }
         prefs.edit().putString("saved_history_json", newArr.toString()).apply()
+        markSyncDirty()
     }
 
     private fun getSavedHistory(): List<HistoryItem> {
@@ -5422,16 +5555,20 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawJson = prefs.getString("saved_bookmarks_json", "[]") ?: "[]"
         val arr = try { JSONArray(rawJson) } catch (e: Exception) { JSONArray() }
+        val now = System.currentTimeMillis()
         val newObj = JSONObject().apply {
+            put("id", "b" + now.toString(36) + (100..999).random())
             put("title", title)
             put("url", url)
             put("folder", folder)
+            put("ts", now)
         }
         arr.put(newObj)
         prefs.edit().putString("saved_bookmarks_json", arr.toString()).apply()
         if (::layoutSidebar.isInitialized && layoutSidebar.visibility == View.VISIBLE) {
             populateSidebarBookmarks()
         }
+        markSyncDirty()
     }
 
     private fun deleteBookmark(url: String) {
@@ -5449,6 +5586,7 @@ class MainActivity : AppCompatActivity() {
         if (::layoutSidebar.isInitialized && layoutSidebar.visibility == View.VISIBLE) {
             populateSidebarBookmarks()
         }
+        markSyncDirty()
     }
 
     private fun getBookmarkFolders(): List<String> {
@@ -5557,6 +5695,7 @@ class MainActivity : AppCompatActivity() {
             .edit()
             .putString("saved_bag_items_json", arr.toString())
             .apply()
+        markSyncDirty()
     }
 
     private fun deleteBagItem(id: String) {
@@ -5577,6 +5716,7 @@ class MainActivity : AppCompatActivity() {
             .edit()
             .putString("saved_bag_items_json", arr.toString())
             .apply()
+        markSyncDirty()
     }
 
     private fun clearBagItems() {
@@ -5584,6 +5724,7 @@ class MainActivity : AppCompatActivity() {
             .edit()
             .putString("saved_bag_items_json", "[]")
             .apply()
+        markSyncDirty()
     }
 
     // 다운로드 항목 입출력
@@ -5720,6 +5861,7 @@ class MainActivity : AppCompatActivity() {
             .edit()
             .putBoolean("ad_block_enabled", enabled)
             .apply()
+        markLocalSettingChanged()
     }
 
     private fun getTextZoom(): Int {
@@ -6139,6 +6281,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnSidebarMenuMacro)?.setOnClickListener { openSidebarList("macro") }
         findViewById<TextView>(R.id.btnSidebarMenuCanvas)?.setOnClickListener { openResearchCanvas() }
         findViewById<TextView>(R.id.btnSidebarMenuSplit)?.setOnClickListener { showSplitViewDialog() }
+        findViewById<TextView>(R.id.btnSidebarMenuCloud)?.setOnClickListener { showCloudSyncSheet() }
+        findViewById<TextView>(R.id.btnSidebarMenuSendDevice)?.setOnClickListener { sendCurrentPageToDevice() }
         findViewById<TextView>(R.id.btnSidebarMenuSettings)?.setOnClickListener { showSettingsDialog() }
 
         btnSidebarQuickSummary.setOnClickListener {
@@ -6586,6 +6730,8 @@ class MainActivity : AppCompatActivity() {
         }
         checkClipboardOnResume()
         updateDesktopMenuLabels()
+        scheduleCloudSync("resume", 900)
+        pollInboxAndShow()
     }
 
     override fun onPause() {
@@ -6704,6 +6850,7 @@ class MainActivity : AppCompatActivity() {
             .apply()
         applyThemeToViews(mode)
         syncStartPageTheme()
+        markLocalSettingChanged()
     }
 
     private fun applyCustomThemeToViews(isDark: Boolean) {
@@ -6807,6 +6954,7 @@ class MainActivity : AppCompatActivity() {
             .edit()
             .putString("translate_target_lang", code)
             .apply()
+        markLocalSettingChanged()
     }
 
     private fun translateLangLabel(): String {
@@ -6955,6 +7103,7 @@ class MainActivity : AppCompatActivity() {
             .edit()
             .putString("creamy_theme_mode", target)
             .apply()
+        markLocalSettingChanged()
         // 테마 변경 시 180ms 크로스페이드로 부드럽게 전환한다
         val fadeRoot = if (::rootLayout.isInitialized) rootLayout else null
         if (fadeRoot != null && isTouchAnimationEnabled()) {
@@ -7131,6 +7280,7 @@ class MainActivity : AppCompatActivity() {
             .putString("saved_tabs_persistent_json", arr.toString())
             .putInt("saved_active_tab_persistent_idx", activeTabIndex)
             .apply()
+        scheduleTabsPublish()
     }
 
     private fun loadSavedPersistentTabs(): Boolean {
@@ -7532,6 +7682,11 @@ class MainActivity : AppCompatActivity() {
         actionAddToBag.setOnClickListener {
             dialog.dismiss()
             addTextToBag(text)
+        }
+
+        view.findViewById<LinearLayout>(R.id.actionSendToDevice)?.setOnClickListener {
+            dialog.dismiss()
+            sendToOtherDevice("text", text.take(80), text)
         }
 
         actionCopyText.setOnClickListener {
@@ -9046,11 +9201,1727 @@ class MainActivity : AppCompatActivity() {
         imm?.showSoftInput(etBrowserUrl, InputMethodManager.SHOW_IMPLICIT)
     }
 
+    // ==================== v2.5.0: LK 계정 · 기기 동기화 ====================
+
+    private fun cloudPrefs() = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun initCloudState() {
+        val p = cloudPrefs()
+        cloudLastSyncAt = p.getLong("creamy_last_sync_at", 0L)
+        cloudLastError = p.getString(LkCloud.K_LAST_ERROR, "") ?: ""
+        cloudLastStatus = p.getString("creamy_last_status", "") ?: ""
+        vaultMeta = loadVaultMetaFromPrefs()
+        LkCloud.deviceId(this)
+    }
+
+    private fun loadVaultMetaFromPrefs(): JSONObject? {
+        val raw = cloudPrefs().getString(LkCloud.K_PASS_VAULT, null) ?: return null
+        return try { JSONObject(raw) } catch (e: Exception) { null }
+    }
+
+    private fun saveVaultMetaToPrefs(meta: JSONObject) {
+        cloudPrefs().edit().putString(LkCloud.K_PASS_VAULT, meta.toString()).apply()
+        vaultMeta = meta
+    }
+
+    private fun isPassEnabled(): Boolean = cloudPrefs().getBoolean(LkCloud.K_PASS_ENABLED, false)
+
+    private fun isPassAutofillEnabled(): Boolean =
+        isPassEnabled() && cloudPrefs().getBoolean(LkCloud.K_PASS_AUTOFILL, false)
+
+    private fun isPassSyncEnabled(): Boolean =
+        isPassEnabled() && cloudPrefs().getBoolean(LkCloud.K_PASS_SYNC, false)
+
+    private fun isPassSavePromptEnabled(): Boolean =
+        isPassEnabled() && cloudPrefs().getBoolean(LkCloud.K_PASS_SAVE_PROMPT, true)
+
+    private fun isSettingsSyncEnabled(): Boolean =
+        cloudPrefs().getBoolean(LkCloud.K_SETTINGS_SYNC, true)
+
+    private fun vaultUnlockedItems(): MutableList<LemonVault.VaultItem>? =
+        if (vaultKey != null) vaultItems else null
+
+    private fun shortAgo(ts: Long): String {
+        val d = System.currentTimeMillis() - ts
+        if (d < 0) return "방금"
+        return when {
+            d < 60_000L -> "방금 전"
+            d < 3_600_000L -> "${d / 60_000L}분 전"
+            d < 86_400_000L -> "${d / 3_600_000L}시간 전"
+            else -> SimpleDateFormat("MM.dd HH:mm", Locale.KOREA).format(Date(ts))
+        }
+    }
+
+    private fun rawBookmarksArray(): JSONArray {
+        val raw = cloudPrefs().getString("saved_bookmarks_json", "[]") ?: "[]"
+        return try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun saveRawBookmarksArray(arr: JSONArray) {
+        cloudPrefs().edit().putString("saved_bookmarks_json", arr.toString()).apply()
+    }
+
+    private fun rawHistoryArray(): JSONArray {
+        val raw = cloudPrefs().getString("saved_history_json", "[]") ?: "[]"
+        return try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun saveRawHistoryArray(arr: JSONArray) {
+        cloudPrefs().edit().putString("saved_history_json", arr.toString()).apply()
+    }
+
+    private fun rawBagArray(): JSONArray {
+        val raw = cloudPrefs().getString("saved_bag_items_json", "[]") ?: "[]"
+        return try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+    }
+
+    private fun saveRawBagArray(arr: JSONArray) {
+        cloudPrefs().edit().putString("saved_bag_items_json", arr.toString()).apply()
+    }
+
+    private fun buildLocalTabsArray(): JSONArray {
+        val arr = JSONArray()
+        for (t in tabs) {
+            if (t.isSecurity) continue
+            val u = t.webView.url ?: t.url
+            if (!u.startsWith("http://") && !u.startsWith("https://")) continue
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("title", t.title)
+                put("url", u)
+            })
+        }
+        return arr
+    }
+
+    private fun scheduleCloudSync(reason: String, delayMs: Long = 3000L) {
+        if (!LkCloud.isSignedIn(this)) return
+        pendingCloudSyncRunnable?.let { cloudMainHandler.removeCallbacks(it) }
+        val r = Runnable { runCloudSync(reason) }
+        pendingCloudSyncRunnable = r
+        cloudMainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun markSyncDirty() {
+        scheduleCloudSync("local-change", 3500L)
+    }
+
+    private fun scheduleTabsPublish() {
+        if (!LkCloud.isSignedIn(this)) return
+        pendingTabsRunnable?.let { cloudMainHandler.removeCallbacks(it) }
+        val r = Runnable { runCloudSync("tabs") }
+        pendingTabsRunnable = r
+        cloudMainHandler.postDelayed(r, 4000L)
+    }
+
+    private fun markLocalSettingChanged() {
+        if (suppressSettingsPush) return
+        cloudPrefs().edit().putLong(LkCloud.K_SETTINGS_LOCAL_TS, System.currentTimeMillis()).apply()
+        if (!LkCloud.isSignedIn(this)) return
+        pendingSettingsRunnable?.let { cloudMainHandler.removeCallbacks(it) }
+        val r = Runnable { runCloudSync("settings") }
+        pendingSettingsRunnable = r
+        cloudMainHandler.postDelayed(r, 2200L)
+    }
+
+    private fun currentLocalSettings(deviceId: String, updatedAt: Long): JSONObject =
+        JSONObject().apply {
+            put("theme", getAppThemeMode())
+            put("customAccent", getCustomAccentHex())
+            put("customDark", isCustomDarkMode())
+            put("translateLang", getTranslateLang())
+            put("adBlock", isAdBlockEnabled())
+            put("updatedAt", updatedAt)
+            put("deviceId", deviceId)
+            put("origin", "creamy-browser-android")
+        }
+
+    private fun applyRemoteSettings(obj: JSONObject) {
+        runOnUiThread {
+            suppressSettingsPush = true
+            try {
+                val theme = obj.optString("theme", "")
+                if (theme.startsWith("theme-")) {
+                    if (theme.startsWith("theme-custom")) {
+                        val hex = obj.optString("customAccent", "")
+                        if (Regex("^#[0-9A-Fa-f]{6}$").matches(hex)) {
+                            setCustomTheme(hex, obj.optBoolean("customDark", true))
+                        } else {
+                            setAppThemeMode(theme)
+                        }
+                    } else {
+                        setAppThemeMode(theme)
+                    }
+                }
+                val lang = obj.optString("translateLang", "")
+                if (translateLanguages.any { it.code == lang }) {
+                    setTranslateLang(lang)
+                    tvTranslateChipText.text = if (getCurrentTab().isTranslated) "원문" else "번역"
+                }
+                if (obj.has("adBlock")) {
+                    val want = obj.optBoolean("adBlock", isAdBlockEnabled())
+                    if (want != isAdBlockEnabled()) {
+                        setAdBlockEnabled(want)
+                        getCurrentWebView().reload()
+                    }
+                }
+                Toast.makeText(this@MainActivity, "다른 기기의 설정을 가져왔습니다", Toast.LENGTH_SHORT).show()
+            } finally {
+                suppressSettingsPush = false
+            }
+        }
+    }
+
+    private fun runCloudSync(reason: String = "manual") {
+        if (!LkCloud.isSignedIn(this)) {
+            if (reason == "manual") {
+                cloudLastError = "LK 계정으로 로그인해 주세요."
+                cloudSheetRefresh?.invoke()
+            }
+            return
+        }
+        if (cloudSyncing) {
+            cloudSyncPendingReason = reason
+            return
+        }
+        cloudSyncing = true
+        cloudLastStatus = "동기화 중..."
+        cloudSheetRefresh?.invoke()
+        val tabsSnapshot = buildLocalTabsArray().toString()
+        cloudExecutor.execute {
+            val result = try {
+                doCloudSyncBlocking(reason, tabsSnapshot)
+            } catch (e: LkCloud.LkException) {
+                CloudSyncSummary(ok = false, error = e.message ?: e.code)
+            } catch (e: Exception) {
+                CloudSyncSummary(ok = false, error = "동기화 오류: " + (e.message ?: "알 수 없음"))
+            }
+            runOnUiThread {
+                cloudSyncing = false
+                if (result.ok) {
+                    cloudLastSyncAt = System.currentTimeMillis()
+                    cloudLastError = ""
+                    cloudLastStatus = result.message.ifBlank { "동기화 완료" }
+                    cloudPrefs().edit()
+                        .putLong("creamy_last_sync_at", cloudLastSyncAt)
+                        .putString("creamy_last_status", cloudLastStatus)
+                        .remove(LkCloud.K_LAST_ERROR)
+                        .apply()
+                    if (result.settingsToApply != null) applyRemoteSettings(result.settingsToApply)
+                    if (result.bookmarksChanged || result.historyChanged) {
+                        if (::layoutSidebar.isInitialized && layoutSidebar.visibility == View.VISIBLE) populateSidebarBookmarks()
+                    }
+                    if (result.inboxItems.isNotEmpty()) result.inboxItems.forEach { queueInboxBanner(it) }
+                    if (result.passAction == "pull") {
+                        vaultKey = null
+                        vaultItems = null
+                    }
+                    if (reason == "manual") Toast.makeText(this@MainActivity, result.message.ifBlank { "동기화 완료" }, Toast.LENGTH_SHORT).show()
+                } else {
+                    cloudLastError = result.error
+                    cloudLastStatus = "동기화 실패: " + result.error
+                    cloudPrefs().edit().putString(LkCloud.K_LAST_ERROR, cloudLastError).putString("creamy_last_status", cloudLastStatus).apply()
+                    if (reason == "manual") {
+                        showInlineBanner(InlineBanner("동기화하지 못했습니다", result.error, primaryLabel = "확인", onPrimary = {}))
+                    }
+                }
+                cloudSheetRefresh?.invoke()
+                otherTabsSheetRefresh?.invoke()
+                val next = cloudSyncPendingReason
+                if (next != null) {
+                    cloudSyncPendingReason = null
+                    runCloudSync(next)
+                }
+            }
+        }
+    }
+
+    /** 네트워크 작업(백그라운드 스레드). HTTP 오류는 그대로 결과에 담는다. */
+    private fun doCloudSyncBlocking(reason: String, tabsSnapshot: String): CloudSyncSummary {
+        val ctx = applicationContext
+        val deviceId = LkCloud.deviceId(ctx)
+        val now = System.currentTimeMillis()
+        var summary = CloudSyncSummary(ok = true)
+
+        // 1) 북마크 · 방문기록 (LK 계정 user_sync_data creamy:sync)
+        val localBm = rawBookmarksArray()
+        val localHis = rawHistoryArray()
+        val remoteSync = LkCloud.getRow(ctx, LkCloud.KEY_SYNC)
+        val remoteBm = remoteSync?.optJSONArray("bookmarks")
+        val remoteHis = remoteSync?.optJSONArray("history")
+        var bm = SyncMerge.mergeBookmarks(localBm, remoteBm)
+        var hs = SyncMerge.mergeHistory(localHis, remoteHis)
+        var bmChanged = bm.changed
+        var hsChanged = hs.changed
+        if (bm.changed) saveRawBookmarksArray(bm.list)
+        if (hs.changed) saveRawHistoryArray(hs.list)
+
+        val remoteSyncEmpty = (remoteBm?.length() ?: 0) == 0 && (remoteHis?.length() ?: 0) == 0
+        val mergedSyncEmpty = bm.list.length() == 0 && hs.list.length() == 0
+        if (!(!remoteSyncEmpty && mergedSyncEmpty)) {
+            val needWrite = remoteSync == null || bm.changed || hs.changed ||
+                bm.pulled > 0 || hs.pulled > 0 ||
+                (remoteBm?.length() ?: 0) != bm.list.length() || (remoteHis?.length() ?: 0) != hs.list.length()
+            if (needWrite) {
+                LkCloud.putRow(ctx, LkCloud.KEY_SYNC, JSONObject().apply {
+                    put("bookmarks", bm.list)
+                    put("history", hs.list)
+                    put("updatedAt", now)
+                    put("deviceId", deviceId)
+                    put("origin", "creamy-browser-android")
+                })
+            }
+        }
+
+        // 2) Google Drive creamy-browser-sync.json (PC v1.3.1 호환 · 토큰이 있을 때만)
+        var driveNote = ""
+        if (LkCloud.hasDrive(ctx)) {
+            try {
+                val dr = LkCloud.driveSyncBookmarks(ctx, bm.list, hs.list)
+                val bm2 = SyncMerge.mergeBookmarks(bm.list, dr.bookmarks)
+                val hs2 = SyncMerge.mergeHistory(hs.list, dr.history)
+                if (bm2.changed) { saveRawBookmarksArray(bm2.list); bmChanged = true }
+                if (hs2.changed) { saveRawHistoryArray(hs2.list); hsChanged = true }
+                bm = bm2
+                hs = hs2
+                if (bm2.pulled > 0 || hs2.pulled > 0) {
+                    LkCloud.putRow(ctx, LkCloud.KEY_SYNC, JSONObject().apply {
+                        put("bookmarks", bm2.list)
+                        put("history", hs2.list)
+                        put("updatedAt", System.currentTimeMillis())
+                        put("deviceId", deviceId)
+                    })
+                }
+                driveNote = "Drive 동기화 완료"
+            } catch (e: Exception) {
+                driveNote = "Drive: " + (e.message ?: "연결 안 됨")
+            }
+        }
+
+        // 3) Bag (creamy:bag)
+        val localBag = rawBagArray()
+        val remoteBagObj = LkCloud.getRow(ctx, LkCloud.KEY_BAG)
+        val remoteBag = remoteBagObj?.optJSONArray("bag") ?: remoteBagObj?.optJSONArray("bags")
+        val bag = SyncMerge.mergeBag(localBag, remoteBag)
+        var bagChanged = bag.changed
+        if (bag.changed) saveRawBagArray(bag.list)
+        val remoteBagEmpty = (remoteBag?.length() ?: 0) == 0
+        val mergedBagEmpty = bag.list.length() == 0
+        if (!(!remoteBagEmpty && mergedBagEmpty)) {
+            val needWrite = remoteBagObj == null || bag.pulled > 0 || bag.changed || (remoteBag?.length() ?: 0) != bag.list.length()
+            if (needWrite) {
+                LkCloud.putRow(ctx, LkCloud.KEY_BAG, JSONObject().apply {
+                    put("bag", bag.list)
+                    put("updatedAt", now)
+                    put("deviceId", deviceId)
+                })
+            }
+        }
+
+        // 4) 설정 동기화 (테마 · 커스텀 컬러 · 번역 언어 · 광고 차단)
+        var settingsToApply: JSONObject? = null
+        if (isSettingsSyncEnabled()) {
+            val remoteSettings = LkCloud.getRow(ctx, LkCloud.KEY_SETTINGS)
+            val localTs = cloudPrefs().getLong(LkCloud.K_SETTINGS_LOCAL_TS, 0L)
+            val remoteTs = remoteSettings?.optLong("updatedAt", 0L) ?: 0L
+            val remoteDevice = remoteSettings?.optString("deviceId", "") ?: ""
+            if (remoteSettings != null && remoteTs > localTs && remoteDevice != deviceId) {
+                settingsToApply = remoteSettings
+                cloudPrefs().edit().putLong(LkCloud.K_SETTINGS_LOCAL_TS, remoteTs).apply()
+            } else if (remoteSettings == null || localTs > remoteTs) {
+                val localSettings = currentLocalSettings(deviceId, if (localTs > 0) localTs else now)
+                LkCloud.putRow(ctx, LkCloud.KEY_SETTINGS, localSettings)
+                cloudPrefs().edit().putLong(LkCloud.K_SETTINGS_LOCAL_TS, localSettings.optLong("updatedAt", now)).apply()
+            }
+        }
+
+        // 5) 열린 탭 (creamy:tabs) — 기기별 탭 목록 공유
+        val tabsArr = try { JSONArray(tabsSnapshot) } catch (e: Exception) { JSONArray() }
+        val remoteTabs = LkCloud.getRow(ctx, LkCloud.KEY_TABS)
+        val mergedTabs = SyncMerge.mergeTabs(remoteTabs, deviceId, LkCloud.deviceName(), "android", "creamy-browser-android", tabsArr, now)
+        LkCloud.putRow(ctx, LkCloud.KEY_TABS, mergedTabs)
+        cloudPrefs().edit().putString(LkCloud.K_REMOTE_TABS, mergedTabs.toString()).apply()
+
+        // 6) 드롭박스 (creamy:inbox) — 다른 기기가 보낸 링크·텍스트 받기
+        var inboxItems: List<JSONObject> = emptyList()
+        val remoteInbox = LkCloud.getRow(ctx, LkCloud.KEY_INBOX)
+        if (remoteInbox != null) {
+            val items = remoteInbox.optJSONArray("items")
+            var inboxChanged = false
+            if (items != null) {
+                for (i in 0 until items.length()) {
+                    val o = items.optJSONObject(i) ?: continue
+                    if (o.optString("fromId", "") == deviceId) continue
+                    if (SyncMerge.consumedBy(o, deviceId)) continue
+                    val ts = o.optLong("ts", 0L)
+                    if (ts > 0 && now - ts > 7L * 24 * 3600 * 1000) continue
+                    if (SyncMerge.markInboxConsumed(remoteInbox, o.optString("id"), deviceId)) {
+                        inboxItems = inboxItems + o
+                        inboxChanged = true
+                    }
+                }
+            }
+            if (inboxChanged) LkCloud.putRow(ctx, LkCloud.KEY_INBOX, SyncMerge.pruneConsumedInbox(remoteInbox))
+        }
+
+        // 7) Lemon Pass 금고 암호문 동기화 (기본 꺼짐 · 켰을 때만)
+        var passAction = "off"
+        val currentMeta = vaultMeta
+        if (isPassSyncEnabled() && currentMeta != null) {
+            val remotePassObj = LkCloud.getRow(ctx, LkCloud.KEY_PASS)
+            val remoteVault = remotePassObj?.optJSONObject("lemon_pass_vault") ?: SyncMerge.parseVault(remotePassObj)
+            val decision = SyncMerge.decideVault(currentMeta, remoteVault)
+            passAction = decision.action
+            when (decision.action) {
+                "push" -> LkCloud.putRow(ctx, LkCloud.KEY_PASS, JSONObject().apply {
+                    put("lemon_pass_vault", currentMeta)
+                    put("updatedAt", now)
+                })
+                "pull" -> if (decision.vault != null) saveVaultMetaToPrefs(decision.vault)
+            }
+            if (LkCloud.hasDrive(ctx)) {
+                try {
+                    val dr = LkCloud.driveSyncVault(ctx, vaultMeta)
+                    if (dr.action == "pull" && dr.vault != null) {
+                        saveVaultMetaToPrefs(dr.vault)
+                        passAction = "pull"
+                    }
+                } catch (e: Exception) {
+                    driveNote = (if (driveNote.isBlank()) "" else "$driveNote · ") + "Pass Drive: " + (e.message ?: "오류")
+                }
+            }
+        }
+
+        val msg = "북마크 ${bm.list.length()} · 기록 ${hs.list.length()} · Bag ${bag.list.length()}건 맞춤" +
+            (if (driveNote.isNotBlank()) " · $driveNote" else "")
+        summary = CloudSyncSummary(
+            ok = true,
+            message = msg,
+            bookmarksChanged = bmChanged,
+            historyChanged = hsChanged,
+            bagChanged = bagChanged,
+            bookmarksCount = bm.list.length(),
+            historyCount = hs.list.length(),
+            bagCount = bag.list.length(),
+            settingsToApply = settingsToApply,
+            inboxItems = inboxItems,
+            passAction = passAction,
+            driveNote = driveNote
+        )
+        return summary
+    }
+
+    private fun pollInboxAndShow() {
+        if (!LkCloud.isSignedIn(this)) return
+        val deviceId = LkCloud.deviceId(this)
+        cloudExecutor.execute {
+            var items: List<JSONObject> = emptyList()
+            try {
+                val ctx = applicationContext
+                val remoteInbox = LkCloud.getRow(ctx, LkCloud.KEY_INBOX) ?: return@execute
+                val arr = remoteInbox.optJSONArray("items") ?: return@execute
+                var changed = false
+                val now = System.currentTimeMillis()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("fromId", "") == deviceId) continue
+                    if (SyncMerge.consumedBy(o, deviceId)) continue
+                    val ts = o.optLong("ts", 0L)
+                    if (ts > 0 && now - ts > 7L * 24 * 3600 * 1000) continue
+                    if (SyncMerge.markInboxConsumed(remoteInbox, o.optString("id"), deviceId)) {
+                        items = items + o
+                        changed = true
+                    }
+                }
+                if (changed) LkCloud.putRow(ctx, LkCloud.KEY_INBOX, SyncMerge.pruneConsumedInbox(remoteInbox))
+            } catch (e: Exception) {
+                // 다음 동기화에서 다시 시도한다
+            }
+            if (items.isNotEmpty()) {
+                runOnUiThread { items.forEach { queueInboxBanner(it) } }
+            }
+        }
+    }
+
+    private fun queueInboxBanner(item: JSONObject) {
+        val fromName = item.optString("fromName", "").ifBlank { "다른 기기" }
+        val kind = item.optString("kind", "url")
+        val content = item.optString("content", "").trim()
+        if (content.isBlank()) return
+        val title = if (kind == "url") "$fromName 에서 보낸 링크" else "$fromName 에서 보낸 텍스트"
+        val isUrl = content.startsWith("http://") || content.startsWith("https://")
+        val message = if (isUrl) content else content.replace("\n", " ").take(140)
+        if (isUrl) {
+            showInlineBanner(InlineBanner(
+                title = title,
+                message = message,
+                primaryLabel = "바로 열기",
+                onPrimary = { addNewTab(content, makeActive = true) },
+                secondaryLabel = "복사",
+                onSecondary = {
+                    val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clip?.setPrimaryClip(ClipData.newPlainText("Creamy", content))
+                    Toast.makeText(this, "링크를 복사했습니다", Toast.LENGTH_SHORT).show()
+                }
+            ))
+        } else {
+            showInlineBanner(InlineBanner(
+                title = title,
+                message = message,
+                primaryLabel = "복사",
+                onPrimary = {
+                    val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clip?.setPrimaryClip(ClipData.newPlainText("Creamy", content))
+                    Toast.makeText(this, "텍스트를 복사했습니다", Toast.LENGTH_SHORT).show()
+                }
+            ))
+        }
+    }
+
+    /* ---------------- 인라인 배너 (팝업·모달 없음) ---------------- */
+
+    private fun showInlineBanner(banner: InlineBanner) {
+        if (activeBanner != null) {
+            pendingBanners.addLast(banner)
+            return
+        }
+        displayBannerNow(banner)
+    }
+
+    private fun displayBannerNow(banner: InlineBanner) {
+        activeBanner = banner
+        val p = aiSurface(getAppThemeMode())
+        val view = layoutInflater.inflate(R.layout.view_inline_banner, null)
+        val root = view.findViewById<LinearLayout>(R.id.inlineBannerRoot)
+        val bgColor = if (p.isDark) mixColor(p.cardBg, Color.BLACK, 0.12f) else Color.WHITE
+        root.background = aiRoundRect(withAlpha(bgColor, 0.97f), p.cardStroke, 20)
+        root.elevation = dpToPx(14).toFloat()
+        view.findViewById<ImageView>(R.id.ivInlineBannerIcon).imageTintList = ColorStateList.valueOf(p.textPrimary)
+        view.findViewById<TextView>(R.id.tvInlineBannerTitle).apply {
+            text = banner.title
+            setTextColor(p.textPrimary)
+        }
+        view.findViewById<TextView>(R.id.tvInlineBannerMessage).apply {
+            text = banner.message
+            setTextColor(p.textSecondary)
+        }
+        view.findViewById<ImageView>(R.id.btnInlineBannerClose).apply {
+            imageTintList = ColorStateList.valueOf(p.textSecondary)
+            setOnClickListener { dismissInlineBanner(runClose = true) }
+        }
+        val btnPrimary = view.findViewById<Button>(R.id.btnInlineBannerPrimary)
+        val btnSecondary = view.findViewById<Button>(R.id.btnInlineBannerSecondary)
+        btnPrimary.backgroundTintList = ColorStateList.valueOf(p.accent)
+        btnPrimary.setTextColor(p.accentFg)
+        btnSecondary.backgroundTintList = ColorStateList.valueOf(p.cardBg)
+        btnSecondary.setTextColor(p.textPrimary)
+        if (banner.primaryLabel != null && banner.onPrimary != null) {
+            btnPrimary.visibility = View.VISIBLE
+            btnPrimary.text = banner.primaryLabel
+            btnPrimary.setOnClickListener {
+                val act = banner.onPrimary
+                dismissInlineBanner(runClose = false)
+                act?.invoke()
+            }
+        } else {
+            btnPrimary.visibility = View.GONE
+        }
+        if (banner.secondaryLabel != null && banner.onSecondary != null) {
+            btnSecondary.visibility = View.VISIBLE
+            btnSecondary.text = banner.secondaryLabel
+            btnSecondary.setOnClickListener {
+                val act = banner.onSecondary
+                dismissInlineBanner(runClose = false)
+                act?.invoke()
+            }
+        } else {
+            btnSecondary.visibility = View.GONE
+        }
+        val lp = ConstraintLayout.LayoutParams(
+            ConstraintLayout.LayoutParams.MATCH_PARENT,
+            ConstraintLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            bottomMargin = if (isTabletLayout()) dpToPx(14) else dpToPx(70)
+            marginStart = dpToPx(10)
+            marginEnd = dpToPx(10)
+        }
+        (rootLayout as? ConstraintLayout)?.addView(view, lp)
+        activeBannerView = view
+        view.alpha = 0f
+        view.translationY = dpToPx(18).toFloat()
+        view.animate().alpha(1f).translationY(0f).setDuration(180).start()
+    }
+
+    private fun dismissInlineBanner(runClose: Boolean = false) {
+        val view = activeBannerView ?: return
+        val banner = activeBanner
+        activeBanner = null
+        activeBannerView = null
+        view.animate().alpha(0f).translationY(dpToPx(12).toFloat()).setDuration(140).withEndAction {
+            (view.parent as? ViewGroup)?.removeView(view)
+            if (runClose) banner?.onClose?.invoke()
+            val next = pendingBanners.pollFirst()
+            if (next != null) displayBannerNow(next)
+        }.start()
+    }
+
+    private fun requireCloudLogin(): Boolean {
+        if (LkCloud.isSignedIn(this)) return true
+        showInlineBanner(
+            InlineBanner(
+                title = "LK 계정 연결이 필요합니다",
+                message = "다른 기기와 동기화하고 보내려면 LK 계정으로 로그인해 주세요.",
+                primaryLabel = "연결",
+                onPrimary = { showCloudSyncSheet() }
+            )
+        )
+        return false
+    }
+
+    /* ---------------- 보내기 · 다른 기기 탭 ---------------- */
+
+    private fun sendCurrentPageToDevice() {
+        val tab = getCurrentTab()
+        val url = tab.webView.url ?: tab.url
+        if (url.isBlank() || url.startsWith("file://")) {
+            showInlineBanner(InlineBanner("보낼 수 없는 페이지", "시작 페이지나 내부 페이지는 다른 기기로 보낼 수 없습니다.", "확인", {}))
+            return
+        }
+        sendToOtherDevice("url", (tab.webView.title ?: "페이지").take(80), url)
+    }
+
+    private fun sendToOtherDevice(kind: String, title: String, content: String) {
+        if (!requireCloudLogin()) return
+        if (content.isBlank()) return
+        val ctx = applicationContext
+        val deviceId = LkCloud.deviceId(ctx)
+        val now = System.currentTimeMillis()
+        cloudExecutor.execute {
+            try {
+                val remote = LkCloud.getRow(ctx, LkCloud.KEY_INBOX)
+                val item = JSONObject().apply {
+                    put("id", "m" + now.toString(36) + (100..999).random())
+                    put("fromId", deviceId)
+                    put("fromName", LkCloud.deviceName())
+                    put("kind", kind)
+                    put("title", title)
+                    put("content", content)
+                    put("ts", now)
+                    put("consumed", JSONArray())
+                }
+                LkCloud.putRow(ctx, LkCloud.KEY_INBOX, SyncMerge.appendInbox(remote, item))
+                runOnUiThread { Toast.makeText(this@MainActivity, "다른 기기로 보냈습니다", Toast.LENGTH_SHORT).show() }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    showInlineBanner(InlineBanner("보내지 못했습니다", e.message ?: "오류", primaryLabel = "확인", onPrimary = {}))
+                }
+            }
+        }
+    }
+
+    private fun showOtherDeviceTabsSheet() {
+        if (!requireCloudLogin()) return
+        val dialog = createConfiguredBottomSheetDialog()
+        val view = layoutInflater.inflate(R.layout.dialog_cloud_list, null)
+        val metrics = resources.displayMetrics
+        view.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (metrics.heightPixels * 0.72f).toInt())
+        dialog.setContentView(view)
+        val p = aiSurface(getAppThemeMode())
+        view.findViewById<View>(R.id.viewCloudListHandle).backgroundTintList = ColorStateList.valueOf(p.handle)
+        view.findViewById<TextView>(R.id.tvCloudListTitle).apply { text = "다른 기기의 탭"; setTextColor(p.textPrimary) }
+        view.findViewById<ImageView>(R.id.btnCloudListClose).apply {
+            imageTintList = ColorStateList.valueOf(p.textSecondary)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val container = view.findViewById<LinearLayout>(R.id.layoutCloudListContent)
+        fun render() {
+            container.removeAllViews()
+            val remote = try { JSONObject(cloudPrefs().getString(LkCloud.K_REMOTE_TABS, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+            val others = SyncMerge.otherDeviceTabs(remote, LkCloud.deviceId(this))
+            container.addView(TextView(this).apply {
+                text = "같은 LK 계정으로 로그인한 다른 기기의 열린 탭입니다. 누르면 이 기기에서 바로 엽니다."
+                textSize = 11.5f
+                setTextColor(p.textSecondary)
+                setPadding(0, 0, 0, dpToPx(8))
+            })
+            if (others.isEmpty()) {
+                container.addView(TextView(this).apply {
+                    text = "아직 다른 기기의 열린 탭이 없습니다.\nPC 크리미 브라우저에서 같은 LK 계정으로 로그인하면 열린 탭이 여기에 모입니다."
+                    textSize = 12.5f
+                    setTextColor(p.textSecondary)
+                    setPadding(0, dpToPx(10), 0, dpToPx(10))
+                })
+            } else {
+                for (dev in others) {
+                    val name = dev.optString("name", "다른 기기")
+                    val ts = dev.optLong("updatedAt", 0L)
+                    container.addView(TextView(this).apply {
+                        text = "$name · " + (if (ts > 0) shortAgo(ts) else "")
+                        textSize = 12f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(p.textPrimary)
+                        setPadding(0, dpToPx(10), 0, dpToPx(4))
+                    })
+                    val tabsArr = dev.optJSONArray("tabs") ?: JSONArray()
+                    if (tabsArr.length() == 0) {
+                        container.addView(TextView(this).apply {
+                            text = "열린 탭이 없습니다"
+                            textSize = 11.5f
+                            setTextColor(p.textSecondary)
+                        })
+                    }
+                    for (i in 0 until tabsArr.length()) {
+                        val t = tabsArr.optJSONObject(i) ?: continue
+                        val url = t.optString("url", "")
+                        val title = t.optString("title", url)
+                        if (url.isBlank()) continue
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dpToPx(12), dpToPx(10), dpToPx(12), dpToPx(10))
+                            background = aiRoundRect(p.cardBg, p.cardStroke, 14)
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = dpToPx(6)
+                            }
+                        }
+                        row.addView(ImageView(this).apply {
+                            setImageResource(R.drawable.ic_globe)
+                            imageTintList = ColorStateList.valueOf(p.textPrimary)
+                            layoutParams = LinearLayout.LayoutParams(dpToPx(18), dpToPx(18)).apply { marginEnd = dpToPx(10) }
+                        })
+                        val texts = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        }
+                        texts.addView(TextView(this).apply {
+                            text = title
+                            textSize = 12.5f
+                            setTextColor(p.textPrimary)
+                            setTypeface(null, android.graphics.Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        texts.addView(TextView(this).apply {
+                            text = shortHost(url)
+                            textSize = 11f
+                            setTextColor(p.textSecondary)
+                            maxLines = 1
+                        })
+                        row.addView(texts)
+                        row.setOnClickListener {
+                            dialog.dismiss()
+                            addNewTab(url, makeActive = true)
+                        }
+                        container.addView(row)
+                    }
+                }
+            }
+        }
+        otherTabsSheetRefresh = { if (dialog.isShowing) render() }
+        dialog.setOnDismissListener {
+            otherTabsSheetRefresh = null
+            applyMainContentBlur(false)
+        }
+        render()
+        dialog.show()
+        runCloudSync("tabs")
+    }
+
+    /* ---------------- Lemon Pass: 로그인 폼 훅 · 자동 입력 ---------------- */
+
+    private fun installPassTools(wv: WebView, url: String) {
+        if (!isPassEnabled()) return
+        if (isPassSavePromptEnabled()) {
+            val hook = """(function(){try{
+                if(window.__creamyPassHooked)return;window.__creamyPassHooked=true;
+                function visible(el){return el&&el.offsetParent!==null;}
+                function pickUser(scope,pw){if(!scope||!scope.querySelectorAll)return '';var all=scope.querySelectorAll('input');var fb='';for(var i=0;i<all.length;i++){var el=all[i];if(el===pw||el.type==='password'||!visible(el))continue;var val=(el.value||'').trim();if(!val)continue;var t=(el.type||'').toLowerCase();var hint=((el.name||'')+' '+(el.id||'')+' '+(el.getAttribute('autocomplete')||''));if(t==='email'||/user|email|login|account|id/i.test(hint))return val;if(!fb&&(t==='text'||t==='tel'))fb=val;}return fb;}
+                function report(pw){try{if(!pw||pw.type!=='password')return;var pass=pw.value||'';if(!pass)return;var scope=pw.form||(pw.closest?pw.closest('form'):null);if(!scope){var p=pw.parentElement,d=0;while(p&&d<4){if(p.querySelector&&p.querySelector('input[type=password]')){scope=p;break;}p=p.parentElement;d++;}}var user=pickUser(scope,pw);var host=location.hostname||'';if(!host)return;var now=Date.now();var sig=host+'|'+user+'|'+pass.length+'|'+pass.charAt(0)+pass.charAt(pass.length-1);if(window.__creamyPassSig===sig&&now-(window.__creamyPassAt||0)<8000)return;window.__creamyPassSig=sig;window.__creamyPassAt=now;if(window.AndroidCreamApp&&window.AndroidCreamApp.onLoginFormSubmit)window.AndroidCreamApp.onLoginFormSubmit(host,location.href,user,pass);}catch(e){}}
+                document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.querySelectorAll)return;var pws=f.querySelectorAll('input[type=password]');if(pws.length)report(pws[pws.length-1]);},true);
+                document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;var b=t.closest('button, input[type=submit], [role=button], input[type=button]');if(!b)return;var form=b.form||b.closest('form');if(!form||!form.querySelectorAll)return;var pws=form.querySelectorAll('input[type=password]');if(!pws.length)return;setTimeout(function(){report(pws[pws.length-1]);},80);},true);
+                document.addEventListener('keydown',function(e){if(e.key!=='Enter')return;var t=e.target;if(!t)return;if(t.type==='password'){setTimeout(function(){report(t);},120);return;}var f=t.form||(t.closest?t.closest('form'):null);if(f&&f.querySelectorAll){var pws=f.querySelectorAll('input[type=password]');if(pws.length)setTimeout(function(){report(pws[pws.length-1]);},120);}},true);
+            }catch(e){}})();""".trimIndent()
+            wv.evaluateJavascript(hook, null)
+        }
+        if (isPassAutofillEnabled()) {
+            val items = vaultUnlockedItems() ?: return
+            val host = try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" }
+            if (host.isBlank()) return
+            val item = LemonVault.findLoginForHost(items, host, url) ?: return
+            val userQ = JSONObject.quote(item.user)
+            val passQ = JSONObject.quote(item.pass)
+            val script = """(function(user,pass){try{
+                if(window.__creamyPassFilled)return;
+                var pws=Array.prototype.slice.call(document.querySelectorAll('input[type=password]')).filter(function(el){return el.offsetParent!==null&&!el.disabled&&!el.readOnly;});
+                if(!pws.length)return;var pw=pws[0];
+                var scope=pw.form||(pw.closest?pw.closest('form'):null)||document;
+                function setVal(el,val){try{var desc=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');if(desc&&desc.set)desc.set.call(el,val);else el.value=val;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}}
+                var userEl=null;var cands=scope.querySelectorAll('input');
+                for(var i=0;i<cands.length;i++){var c=cands[i];if(c===pw||c.type==='password'||c.offsetParent===null||c.disabled||c.readOnly)continue;var t=(c.type||'').toLowerCase();var hint=((c.name||'')+' '+(c.id||'')+' '+(c.getAttribute('autocomplete')||''));if(t==='email'||/user|email|login|account/i.test(hint)){userEl=c;break;}if(!userEl&&(t==='text'||t==='tel'))userEl=c;}
+                var did=false;if(user&&userEl&&!userEl.value){setVal(userEl,user);did=true;}if(pass&&!pw.value){setVal(pw,pass);did=true;}if(did){window.__creamyPassFilled=true;}
+            }catch(e){}})(""" + userQ + ", " + passQ + ");"
+            wv.evaluateJavascript(script, null)
+        }
+    }
+
+    private fun handleLoginFormSubmitted(host: String, pageUrl: String, username: String, password: String) {
+        if (!isPassSavePromptEnabled()) return
+        if (host.isBlank() || password.isBlank()) return
+        val cleanHost = host.lowercase().removePrefix("www.")
+        val cleanUser = username.trim()
+        val items = vaultUnlockedItems()
+        if (items == null) {
+            pendingLoginSave = PendingLogin(cleanHost, pageUrl, cleanUser, password, System.currentTimeMillis())
+            showInlineBanner(
+                InlineBanner(
+                    title = "Lemon Pass에 로그인 정보를 저장할까요?",
+                    message = "$cleanHost · 금고를 잠금 해제하면 저장할 수 있어요.",
+                    primaryLabel = "잠금 해제",
+                    onPrimary = { showCloudSyncSheet(scrollToPass = true) },
+                    secondaryLabel = "안 함",
+                    onSecondary = { pendingLoginSave = null }
+                )
+            )
+            return
+        }
+        val sameUserIdx = items.indexOfFirst { LemonVault.itemMatchesHost(it, cleanHost, pageUrl) && it.user.trim().equals(cleanUser, true) }
+        val anyHostIdx = items.indexOfFirst { LemonVault.itemMatchesHost(it, cleanHost, pageUrl) }
+        // 같은 아이디가 있으면 업데이트, 아이디를 못 읽은 경우에만 같은 사이트의 기존 항목을 업데이트한다.
+        // 다른 아이디로 로그인했다면 같은 사이트의 별도 계정으로 새로 저장한다.
+        val idx = when {
+            sameUserIdx >= 0 -> sameUserIdx
+            cleanUser.isBlank() && anyHostIdx >= 0 -> anyHostIdx
+            else -> -1
+        }
+        if (idx >= 0) {
+            val existing = items[idx]
+            if (existing.pass == password) return
+            showInlineBanner(
+                InlineBanner(
+                    title = "Lemon Pass 비밀번호를 업데이트할까요?",
+                    message = "$cleanHost · " + existing.user.ifBlank { cleanUser.ifBlank { "(아이디 없음)" } },
+                    primaryLabel = "업데이트",
+                    onPrimary = { saveLoginToVault(cleanHost, pageUrl, cleanUser.ifBlank { existing.user }, password, idx) },
+                    secondaryLabel = "안 함",
+                    onSecondary = {}
+                )
+            )
+        } else {
+            showInlineBanner(
+                InlineBanner(
+                    title = "Lemon Pass에 저장할까요?",
+                    message = "$cleanHost · " + cleanUser.ifBlank { "(아이디 없음)" },
+                    primaryLabel = "저장",
+                    onPrimary = { saveLoginToVault(cleanHost, pageUrl, cleanUser, password, -1) },
+                    secondaryLabel = "안 함",
+                    onSecondary = {}
+                )
+            )
+        }
+    }
+
+    private fun saveLoginToVault(host: String, pageUrl: String, username: String, password: String, index: Int) {
+        val key = vaultKey
+        val items = vaultItems
+        val meta = vaultMeta
+        if (key == null || items == null || meta == null) return
+        val now = System.currentTimeMillis()
+        if (index in items.indices) {
+            val it = items[index]
+            it.pass = password
+            if (username.isNotBlank()) it.user = username
+            it.upd = now
+            if (it.url.isBlank()) it.url = "https://$host"
+        } else {
+            items.add(0, LemonVault.VaultItem(
+                id = LemonVault.itemId(now),
+                type = "login",
+                site = host,
+                url = pageUrl,
+                user = username,
+                pass = password,
+                ts = now,
+                upd = now
+            ))
+        }
+        val sealed = LemonVault.seal(key, meta, items, now)
+        saveVaultMetaToPrefs(sealed)
+        Toast.makeText(this, "Lemon Pass에 암호화해 저장했습니다", Toast.LENGTH_SHORT).show()
+        cloudSheetRefresh?.invoke()
+        notifyPassChanged()
+    }
+
+    private fun notifyPassChanged() {
+        if (isPassSyncEnabled()) scheduleCloudSync("pass", 1500L)
+    }
+
+    private fun consumePendingLoginAfterUnlock() {
+        val pending = pendingLoginSave ?: return
+        pendingLoginSave = null
+        handleLoginFormSubmitted(pending.host, pending.url, pending.username, pending.password)
+    }
+
+    /* ---------------- 로그인 · 페어링 로직 ---------------- */
+
+    private fun sendLoginCode(email: String) {
+        val mail = email.trim()
+        cloudEmailDraft = mail
+        cloudCodeEmail = mail
+        cloudExecutor.execute {
+            try {
+                LkCloud.sendEmailCode(applicationContext, mail)
+                runOnUiThread {
+                    cloudSheetMessage = "$mail 로 6자리 코드를 보냈습니다. 메일함(스팸함 포함)에서 확인해 주세요." to false
+                    cloudSheetRefresh?.invoke()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    cloudSheetMessage = (e.message ?: "인증 코드를 보내지 못했습니다") to true
+                    cloudSheetRefresh?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun verifyLoginWithCode(email: String, code: String) {
+        val mail = email.trim()
+        cloudEmailDraft = mail
+        cloudExecutor.execute {
+            try {
+                val s = LkCloud.verifyEmailCode(applicationContext, mail, code)
+                runOnUiThread {
+                    cloudSheetMessage = "${s.email.ifBlank { mail }} 계정으로 로그인했습니다" to false
+                    cloudSheetRefresh?.invoke()
+                    runCloudSync("login")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    cloudSheetMessage = (e.message ?: "로그인하지 못했습니다") to true
+                    cloudSheetRefresh?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun loginWithPassword(email: String, password: String) {
+        cloudEmailDraft = email.trim()
+        cloudExecutor.execute {
+            try {
+                val s = LkCloud.signInPassword(applicationContext, email, password)
+                runOnUiThread {
+                    cloudSheetMessage = "${s.email.ifBlank { email }} 계정으로 로그인했습니다" to false
+                    cloudSheetRefresh?.invoke()
+                    runCloudSync("login")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    cloudSheetMessage = (e.message ?: "로그인하지 못했습니다") to true
+                    cloudSheetRefresh?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun handlePairingPayload(raw: String) {
+        var text = raw.trim()
+        if (text.startsWith("creamy-pair:")) text = text.removePrefix("creamy-pair:")
+        if (text.contains("access_token=")) {
+            cloudExecutor.execute {
+                try {
+                    val s = LkCloud.adoptFromFragment(applicationContext, text)
+                    runOnUiThread {
+                        cloudSheetMessage = "${s.email.ifBlank { "LK 계정" }} 로 연결했습니다" to false
+                        cloudSheetRefresh?.invoke()
+                        runCloudSync("pair-login")
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        cloudSheetMessage = "QR 연결 실패: " + (e.message ?: "알 수 없음") to true
+                        cloudSheetRefresh?.invoke()
+                    }
+                }
+            }
+            return
+        }
+        if (text.startsWith("{")) {
+            try {
+                val o = JSONObject(text)
+                val at = o.optString("access_token", "")
+                if (at.isNotBlank()) {
+                    val frag = "#access_token=" + URLEncoder.encode(at, "UTF-8") +
+                        "&refresh_token=" + URLEncoder.encode(o.optString("refresh_token", ""), "UTF-8") +
+                        "&expires_in=" + o.optLong("expires_in", 3600L) +
+                        "&email=" + URLEncoder.encode(o.optString("email", ""), "UTF-8")
+                    handlePairingPayload("creamy-pair:$frag")
+                    return
+                }
+            } catch (e: Exception) { /* 이메일:코드 형식일 수 있다 */ }
+        }
+        val m = Regex("([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})[\\s:|/]+(\\d{6,8})").find(text)
+        if (m != null) {
+            cloudEmailDraft = m.groupValues[1]
+            verifyLoginWithCode(m.groupValues[1], m.groupValues[2])
+            return
+        }
+        if (Regex("^\\d{6,8}$").matches(text)) {
+            val mail = cloudEmailDraft.ifBlank { cloudCodeEmail }
+            if (mail.isNotBlank()) {
+                verifyLoginWithCode(mail, text)
+            } else {
+                cloudSheetMessage = "코드와 함께 연결할 이메일 주소를 먼저 입력해 주세요." to true
+                cloudSheetRefresh?.invoke()
+            }
+            return
+        }
+        if (Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$").matches(text)) {
+            cloudEmailDraft = text
+            cloudSheetMessage = "이메일을 채웠습니다. '6자리 코드 받기'를 누르거나 코드를 이어서 입력하세요." to false
+            cloudSheetRefresh?.invoke()
+            return
+        }
+        cloudSheetMessage = "페어링 코드나 QR을 읽지 못했습니다." to true
+        cloudSheetRefresh?.invoke()
+    }
+
+    private fun startGoogleOAuthInApp() {
+        try {
+            cloudSheetRefresh?.invoke()
+            val url = LkCloud.SUPA_URL + "/auth/v1/authorize?provider=google&redirect_to=" +
+                URLEncoder.encode(LkCloud.AUTH_REDIRECT, "UTF-8") +
+                "&scopes=" + URLEncoder.encode("https://www.googleapis.com/auth/drive.file", "UTF-8")
+            addNewTab(url, makeActive = true)
+            Toast.makeText(this, "Google 로그인을 마치면 이 브라우저 탭으로 돌아옵니다", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            cloudSheetMessage = "Google 로그인을 열지 못했습니다: " + (e.message ?: "오류") to true
+            cloudSheetRefresh?.invoke()
+        }
+    }
+
+    private var lastOAuthHandled = ""
+
+    /** Supabase Google OAuth 리다이렉트(desktop-auth.html#access_token=…)를 가로채 세션·Drive 토큰을 이어받는다. */
+    private fun handleGoogleOAuthRedirect(url: String) {
+        if (url == lastOAuthHandled) return
+        lastOAuthHandled = url
+        val fragment = url.substringAfter("#", "")
+        cloudExecutor.execute {
+            try {
+                val s = LkCloud.adoptFromFragment(applicationContext, fragment)
+                runOnUiThread {
+                    cloudSheetMessage = "${s.email.ifBlank { "LK 계정" }} · Google Drive 연결 완료" to false
+                    cloudSheetRefresh?.invoke()
+                    runCloudSync("google-login")
+                    Toast.makeText(this@MainActivity, "Google 계정으로 연결했습니다", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    cloudSheetMessage = "Google 연결 실패: " + (e.message ?: "알 수 없음") to true
+                    cloudSheetRefresh?.invoke()
+                    showInlineBanner(InlineBanner("Google 연결에 실패했습니다", e.message ?: "알 수 없음", "확인", {}))
+                }
+            }
+        }
+    }
+
+    /* ---------------- LK 계정 · 기기 동기화 바텀시트 ---------------- */
+
+    private fun cloudCard(p: AiSurfacePalette): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(14), dpToPx(13), dpToPx(14), dpToPx(13))
+            background = aiRoundRect(p.cardBg, p.cardStroke, 18)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dpToPx(10) }
+        }
+
+    private fun cloudLabel(
+        text: String,
+        p: AiSurfacePalette,
+        size: Float = 12.5f,
+        bold: Boolean = false,
+        secondary: Boolean = false
+    ): TextView = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(if (secondary) p.textSecondary else p.textPrimary)
+        if (bold) setTypeface(null, android.graphics.Typeface.BOLD)
+        setLineSpacing(dpToPx(2).toFloat(), 1f)
+    }
+
+    private fun cloudInput(
+        hint: String,
+        p: AiSurfacePalette,
+        password: Boolean = false,
+        numeric: Boolean = false,
+        value: String = ""
+    ): EditText = EditText(this).apply {
+        this.hint = hint
+        setText(value)
+        textSize = 12.5f
+        setSingleLine(true)
+        setTextColor(p.textPrimary)
+        setHintTextColor(p.textSecondary)
+        setPadding(dpToPx(11), dpToPx(10), dpToPx(11), dpToPx(10))
+        background = aiRoundRect(p.inputBg, p.inputStroke, 12)
+        inputType = when {
+            password -> android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            numeric -> android.text.InputType.TYPE_CLASS_NUMBER
+            else -> android.text.InputType.TYPE_CLASS_TEXT
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dpToPx(7) }
+    }
+
+    private fun cloudBtn(label: String, p: AiSurfacePalette, primary: Boolean = true): Button =
+        Button(this).apply {
+            text = label
+            textSize = 12f
+            isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            setPadding(dpToPx(12), 0, dpToPx(12), 0)
+            setTextColor(if (primary) p.accentFg else p.textPrimary)
+            backgroundTintList = ColorStateList.valueOf(if (primary) p.accent else p.cardSelectedBg)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dpToPx(40)
+            ).apply { topMargin = dpToPx(8) }
+        }
+
+    private fun cloudChip(label: String, selected: Boolean, p: AiSurfacePalette, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(dpToPx(11), dpToPx(7), dpToPx(11), dpToPx(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dpToPx(6) }
+            background = aiRoundRect(if (selected) p.accent else p.cardSelectedBg, if (selected) null else p.cardStroke, 16)
+            setTextColor(if (selected) p.accentFg else p.textSecondary)
+            if (selected) setTypeface(null, android.graphics.Typeface.BOLD)
+            setOnClickListener { onClick() }
+        }
+
+    private fun cloudSwitch(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        p: AiSurfacePalette,
+        onChange: (Boolean) -> Unit
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dpToPx(6) }
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        texts.addView(cloudLabel(title, p, 12.5f, bold = true))
+        texts.addView(cloudLabel(subtitle, p, 10.5f, secondary = true))
+        val toggle = SwitchMaterial(this).apply {
+            isChecked = checked
+            setOnCheckedChangeListener { _, value ->
+                onChange(value)
+                cloudSheetRefresh?.invoke()
+            }
+        }
+        row.addView(texts)
+        row.addView(toggle)
+        return row
+    }
+
+    private fun showCloudSyncSheet(scrollToPass: Boolean = false) {
+        cloudSheetMessage = null
+        pendingCsvImport = null
+        val dialog = createConfiguredBottomSheetDialog()
+        val view = layoutInflater.inflate(R.layout.dialog_cloud_sync, null)
+        val metrics = resources.displayMetrics
+        val sheetHeight = (metrics.heightPixels * 0.88f).toInt().coerceAtMost(metrics.heightPixels - dpToPx(48))
+        view.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, sheetHeight)
+        dialog.setContentView(view)
+        val p = aiSurface(getAppThemeMode())
+        view.findViewById<View>(R.id.viewCloudHandle).backgroundTintList = ColorStateList.valueOf(p.handle)
+        view.findViewById<TextView>(R.id.tvCloudTitle).apply {
+            setTextColor(p.textPrimary)
+            applyAiTitleText(this, p)
+        }
+        view.findViewById<ImageView>(R.id.btnCloudClose).apply {
+            imageTintList = ColorStateList.valueOf(p.textSecondary)
+            setOnClickListener { dialog.dismiss() }
+        }
+        val container = view.findViewById<LinearLayout>(R.id.layoutCloudContent)
+        cloudSheetRefresh = { if (dialog.isShowing) renderCloudSheetContent(container, p, dialog) }
+        dialog.setOnDismissListener {
+            cloudSheetRefresh = null
+            applyMainContentBlur(false)
+        }
+        renderCloudSheetContent(container, p, dialog)
+        dialog.show()
+        if (scrollToPass) {
+            view.post {
+                view.findViewById<androidx.core.widget.NestedScrollView>(R.id.scrollCloud)?.fullScroll(View.FOCUS_DOWN)
+            }
+        }
+    }
+
+    private fun renderCloudSheetContent(container: LinearLayout, p: AiSurfacePalette, dialog: BottomSheetDialog) {
+        container.removeAllViews()
+        val session = LkCloud.session(this)
+
+        cloudSheetMessage?.let { m ->
+            container.addView(TextView(this).apply {
+                text = m.first
+                textSize = 11.5f
+                setTextColor(if (m.second) Color.parseColor("#EF4444") else Color.parseColor("#10B981"))
+                setPadding(dpToPx(4), dpToPx(2), dpToPx(4), dpToPx(8))
+            })
+        }
+
+        /* ---------- 1. LK 계정 ---------- */
+        if (session == null) {
+            val card = cloudCard(p)
+            card.addView(cloudLabel("LK 계정으로 로그인", p, 13.5f, bold = true))
+            card.addView(cloudLabel("크리미 PC v1.3.1과 같은 LK 계정(soft-hub)입니다. 이메일로 받은 6자리 코드 하나면 바로 연결됩니다.", p, 11f, secondary = true))
+
+            val emailEt = cloudInput("이메일 주소", p, value = cloudEmailDraft).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            }
+            card.addView(emailEt)
+
+            val btnSendCode = cloudBtn("6자리 코드 받기", p, primary = false)
+            btnSendCode.setOnClickListener {
+                val mail = emailEt.text.toString().trim()
+                if (mail.isBlank() || !mail.contains("@")) {
+                    cloudSheetMessage = "이메일 주소를 입력해 주세요." to true
+                    cloudSheetRefresh?.invoke()
+                } else {
+                    cloudSheetMessage = "코드를 보내는 중..." to false
+                    cloudSheetRefresh?.invoke()
+                    sendLoginCode(mail)
+                }
+            }
+            card.addView(btnSendCode)
+
+            val codeEt = cloudInput("이메일 6자리 코드", p, numeric = true)
+            card.addView(codeEt)
+            val btnVerify = cloudBtn("코드 확인 · 로그인", p, primary = true)
+            btnVerify.setOnClickListener {
+                val mail = emailEt.text.toString().trim()
+                val code = codeEt.text.toString().trim()
+                if (mail.isBlank()) {
+                    cloudSheetMessage = "이메일 주소를 입력해 주세요." to true
+                    cloudSheetRefresh?.invoke()
+                } else if (code.length < 6) {
+                    cloudSheetMessage = "6자리 인증 코드를 입력해 주세요." to true
+                    cloudSheetRefresh?.invoke()
+                } else {
+                    verifyLoginWithCode(mail, code)
+                }
+            }
+            card.addView(btnVerify)
+
+            card.addView(cloudLabel("또는 비밀번호로 로그인", p, 11f, secondary = true).apply { setPadding(0, dpToPx(12), 0, 0) })
+            val pwEt = cloudInput("LK 계정 비밀번호", p, password = true)
+            card.addView(pwEt)
+            val btnPw = cloudBtn("비밀번호로 로그인", p, primary = false)
+            btnPw.setOnClickListener {
+                val mail = emailEt.text.toString().trim()
+                val pw = pwEt.text.toString()
+                if (mail.isBlank() || pw.isBlank()) {
+                    cloudSheetMessage = "이메일과 비밀번호를 입력해 주세요." to true
+                    cloudSheetRefresh?.invoke()
+                } else {
+                    pwEt.setText("")
+                    loginWithPassword(mail, pw)
+                }
+            }
+            card.addView(btnPw)
+
+            card.addView(cloudLabel("QR · 페어링 코드로 바로 연결", p, 11f, secondary = true).apply { setPadding(0, dpToPx(12), 0, 0) })
+            val pairEt = cloudInput("페어링 코드 (또는 이메일:6자리코드)", p)
+            card.addView(pairEt)
+            val pairRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpToPx(8) }
+            }
+            val btnScan = cloudBtn("QR 스캔", p, primary = false).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginEnd = dpToPx(5) }
+                setOnClickListener {
+                    cloudSheetMessage = "다른 기기의 페어링 QR을 카메라에 비춰 주세요" to false
+                    openQrScanner(pairMode = true)
+                }
+            }
+            val btnPair = cloudBtn("연결", p, primary = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginStart = dpToPx(5) }
+                setOnClickListener { handlePairingPayload(pairEt.text.toString()) }
+            }
+            pairRow.addView(btnScan)
+            pairRow.addView(btnPair)
+            card.addView(pairRow)
+            card.addView(cloudLabel("로그인한 다른 Creamy 기기의 [LK 계정 · 기기 동기화]에서 '이 기기 페어링 QR 보기'를 누르면 이 화면의 QR 스캔으로 바로 연결됩니다.", p, 10.5f, secondary = true).apply { setPadding(0, dpToPx(6), 0, 0) })
+            container.addView(card)
+        } else {
+            val card = cloudCard(p)
+            card.addView(cloudLabel("LK 계정 연결됨", p, 13.5f, bold = true))
+            card.addView(cloudLabel(session.email.ifBlank { "(이메일 없음)" } + (if (session.name.isNotBlank() && session.name != session.email) " · ${session.name}" else ""), p, 12f))
+            card.addView(cloudLabel("이 기기: ${LkCloud.deviceName()}", p, 11f, secondary = true))
+            card.addView(cloudLabel("마지막 동기화: " + (if (cloudLastSyncAt > 0) shortAgo(cloudLastSyncAt) else "아직 없음") + (if (cloudLastStatus.isNotBlank()) " · $cloudLastStatus" else ""), p, 11f, secondary = true))
+            if (cloudLastError.isNotBlank()) {
+                card.addView(cloudLabel("최근 오류: $cloudLastError", p, 11f).apply { setTextColor(Color.parseColor("#EF4444")) })
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpToPx(6) }
+            }
+            val btnSync = cloudBtn("지금 동기화", p, primary = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginEnd = dpToPx(5) }
+                isEnabled = !cloudSyncing
+                setOnClickListener { runCloudSync("manual") }
+            }
+            val btnLogout = cloudBtn("로그아웃", p, primary = false).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginStart = dpToPx(5) }
+                setOnClickListener {
+                    cloudExecutor.execute {
+                        LkCloud.signOut(applicationContext)
+                        runOnUiThread {
+                            cloudLastSyncAt = 0L
+                            cloudLastStatus = ""
+                            cloudLastError = ""
+                            cloudSheetMessage = "로그아웃했습니다. 이 기기의 금고와 기록은 그대로 남습니다." to false
+                            cloudSheetRefresh?.invoke()
+                        }
+                    }
+                }
+            }
+            row.addView(btnSync)
+            row.addView(btnLogout)
+            card.addView(row)
+            card.addView(cloudLabel("Google Drive: " + (if (LkCloud.hasDrive(this)) "연결됨 · PC와 Soft Hub Backup 폴더를 공유합니다" else "연결 안 됨 (LK 계정에서 Google Drive를 연결하면 PC와 파일을 주고받습니다)"), p, 11f, secondary = true).apply { setPadding(0, dpToPx(8), 0, 0) })
+            val btnDrive = cloudBtn(if (LkCloud.hasDrive(this)) "Google Drive 다시 연결" else "Google Drive 연결", p, primary = false)
+            btnDrive.setOnClickListener {
+                dialog.dismiss()
+                startGoogleOAuthInApp()
+            }
+            card.addView(btnDrive)
+            container.addView(card)
+
+            /* ---------- 2. 동기화 요약 · 설정 ---------- */
+            val syncCard = cloudCard(p)
+            syncCard.addView(cloudLabel("동기화 요약", p, 13.5f, bold = true))
+            syncCard.addView(cloudLabel("북마크 ${rawBookmarksArray().length()}건 · 방문기록 ${rawHistoryArray().length()}건 · Bag ${rawBagArray().length()}건", p, 11.5f, secondary = true))
+            if (cloudSyncing) syncCard.addView(cloudLabel("동기화 중...", p, 11f, secondary = true))
+            syncCard.addView(cloudSwitch("설정 동기화", "테마 · 커스텀 컬러 · 번역 기본 언어 · 광고 차단 ON/OFF", isSettingsSyncEnabled(), p) { on ->
+                cloudPrefs().edit().putBoolean(LkCloud.K_SETTINGS_SYNC, on).apply()
+                if (on) markLocalSettingChanged()
+            })
+            syncCard.addView(cloudLabel("북마크·방문기록·Bag은 URL·id 기준으로 양쪽을 합치며, 빈 목록으로 클라우드를 덮어쓰지 않습니다. HTTP 오류는 그대로 표시합니다.", p, 10.5f, secondary = true).apply { setPadding(0, dpToPx(4), 0, 0) })
+            container.addView(syncCard)
+
+            /* ---------- 3. 열린 탭 · 보내기 ---------- */
+            val tabsCard = cloudCard(p)
+            tabsCard.addView(cloudLabel("열린 탭 · 보내기", p, 13.5f, bold = true))
+            tabsCard.addView(cloudLabel("이 기기의 열린 탭 ${buildLocalTabsArray().length()}개를 같은 LK 계정 기기와 공유합니다.", p, 11.5f, secondary = true))
+            val tabRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpToPx(8) }
+            }
+            val btnOther = cloudBtn("다른 기기 탭 보기", p, primary = false).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginEnd = dpToPx(5) }
+                setOnClickListener { dialog.dismiss(); showOtherDeviceTabsSheet() }
+            }
+            val btnSend = cloudBtn("현재 탭 보내기", p, primary = true).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginStart = dpToPx(5) }
+                setOnClickListener { dialog.dismiss(); sendCurrentPageToDevice() }
+            }
+            tabRow.addView(btnOther)
+            tabRow.addView(btnSend)
+            tabsCard.addView(tabRow)
+            val btnClipboardSend = cloudBtn("클립보드 텍스트 보내기", p, primary = false)
+            btnClipboardSend.setOnClickListener {
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val text = clip?.primaryClip?.let { if (it.itemCount > 0) it.getItemAt(0).text?.toString() ?: "" else "" } ?: ""
+                if (text.isBlank()) {
+                    cloudSheetMessage = "클립보드에 보낼 텍스트가 없습니다." to true
+                    cloudSheetRefresh?.invoke()
+                } else {
+                    dialog.dismiss()
+                    sendToOtherDevice("text", text.replace("\n", " ").take(80), text)
+                }
+            }
+            tabsCard.addView(btnClipboardSend)
+            container.addView(tabsCard)
+
+            /* ---------- 4. QR 페어링 ---------- */
+            val pairCard = cloudCard(p)
+            pairCard.addView(cloudLabel("다른 기기 로그인 (QR 페어링)", p, 13.5f, bold = true))
+            pairCard.addView(cloudLabel("아래 QR을 다른 기기의 Creamy Browser 로그인 화면 [QR 스캔]으로 비추면 이 계정으로 바로 연결됩니다. QR에는 이 기기의 로그인 세션이 담기므로 타인에게 보여 주지 마세요.", p, 11f, secondary = true))
+            val btnPairQr = cloudBtn("이 기기 페어링 QR 보기", p, primary = false)
+            btnPairQr.setOnClickListener { showPairingQrDialog(session) }
+            pairCard.addView(btnPairQr)
+            container.addView(pairCard)
+        }
+
+        /* ---------- 5. Lemon Pass ---------- */
+        val passCard = cloudCard(p)
+        passCard.addView(cloudLabel("Lemon Pass", p, 13.5f, bold = true))
+        passCard.addView(cloudLabel("마스터 비밀번호로 암호화하는 비밀번호 금고·자동 입력·저장 제안. 비밀번호는 암호문만 저장하며 로그에 남기지 않습니다.", p, 10.5f, secondary = true))
+        passCard.addView(cloudSwitch("Lemon Pass 사용 (기본 꺼짐)", "켤 때만 금고·자동 입력·저장 제안이 동작합니다", isPassEnabled(), p) { on ->
+            cloudPrefs().edit().putBoolean(LkCloud.K_PASS_ENABLED, on).apply()
+            if (!on) {
+                vaultKey = null
+                vaultItems = null
+                pendingLoginSave = null
+                pendingCsvImport = null
+            }
+            cloudSheetMessage = null
+        })
+        if (isPassEnabled()) {
+            val meta = vaultMeta
+            if (meta == null) {
+                passCard.addView(cloudLabel("아직 금고가 없습니다. 마스터 비밀번호(8자 이상)를 정하면 이 기기에만 암호화해 저장합니다.", p, 11f, secondary = true).apply { setPadding(0, dpToPx(6), 0, 0) })
+                val pwEt = cloudInput("마스터 비밀번호 (8자 이상)", p, password = true)
+                val pw2Et = cloudInput("마스터 비밀번호 확인", p, password = true)
+                val hintEt = cloudInput("힌트 (선택)", p)
+                passCard.addView(pwEt)
+                passCard.addView(pw2Et)
+                passCard.addView(hintEt)
+                val btnCreate = cloudBtn("금고 만들기", p, primary = true)
+                btnCreate.setOnClickListener {
+                    val pw = pwEt.text.toString()
+                    val pw2 = pw2Et.text.toString()
+                    val hint = hintEt.text.toString().trim()
+                    when {
+                        pw.length < 8 -> { cloudSheetMessage = "마스터 비밀번호는 8자 이상으로 정해 주세요." to true; cloudSheetRefresh?.invoke() }
+                        pw != pw2 -> { cloudSheetMessage = "두 입력이 일치하지 않습니다." to true; cloudSheetRefresh?.invoke() }
+                        else -> {
+                            pwEt.setText("")
+                            pw2Et.setText("")
+                            cloudExecutor.execute {
+                                try {
+                                    val created = LemonVault.create(pw, hint)
+                                    saveVaultMetaToPrefs(created.meta)
+                                    vaultKey = created.key
+                                    vaultItems = created.items
+                                    runOnUiThread {
+                                        cloudSheetMessage = "Lemon Pass 금고를 만들었습니다 (PBKDF2 250,000회 · AES-256-GCM)" to false
+                                        cloudSheetRefresh?.invoke()
+                                        consumePendingLoginAfterUnlock()
+                                    }
+                                } catch (e: Exception) {
+                                    runOnUiThread { cloudSheetMessage = "금고를 만들지 못했습니다: ${e.message}" to true; cloudSheetRefresh?.invoke() }
+                                }
+                            }
+                        }
+                    }
+                }
+                passCard.addView(btnCreate)
+            } else if (vaultKey == null || vaultItems == null) {
+                val hintText = meta.optString("hint", "").ifBlank { "" }
+                passCard.addView(cloudLabel("금고 잠김 · ${meta.optInt("count", 0)}개 항목" + (if (hintText.isNotBlank()) " · 힌트: $hintText" else ""), p, 11.5f, secondary = true).apply { setPadding(0, dpToPx(6), 0, 0) })
+                val pwEt = cloudInput("마스터 비밀번호", p, password = true)
+                passCard.addView(pwEt)
+                val btnUnlock = cloudBtn("잠금 해제", p, primary = true)
+                btnUnlock.setOnClickListener {
+                    val pw = pwEt.text.toString()
+                    if (pw.isBlank()) {
+                        cloudSheetMessage = "마스터 비밀번호를 입력해 주세요." to true
+                        cloudSheetRefresh?.invoke()
+                    } else {
+                        pwEt.setText("")
+                        cloudExecutor.execute {
+                            try {
+                                val unlocked = LemonVault.unlock(pw, meta)
+                                vaultKey = unlocked.key
+                                vaultItems = unlocked.items
+                                vaultMeta = unlocked.meta
+                                runOnUiThread {
+                                    cloudSheetMessage = "금고를 열었습니다 (${unlocked.items.size}개 항목)" to false
+                                    cloudSheetRefresh?.invoke()
+                                    consumePendingLoginAfterUnlock()
+                                }
+                            } catch (e: LemonVault.InvalidPasswordException) {
+                                runOnUiThread { cloudSheetMessage = "마스터 비밀번호가 맞지 않습니다." to true; cloudSheetRefresh?.invoke() }
+                            } catch (e: Exception) {
+                                runOnUiThread { cloudSheetMessage = "금고를 열지 못했습니다: ${e.message}" to true; cloudSheetRefresh?.invoke() }
+                            }
+                        }
+                    }
+                }
+                passCard.addView(btnUnlock)
+                if (BiometricVault.hasWrapped(this)) {
+                    val btnBio = cloudBtn("지문으로 잠금 해제", p, primary = false)
+                    btnBio.setOnClickListener {
+                        BiometricVault.unwrap(this) { keyBytes, msg ->
+                            if (keyBytes == null) {
+                                cloudSheetMessage = msg to true
+                                cloudSheetRefresh?.invoke()
+                                return@unwrap
+                            }
+                            cloudExecutor.execute {
+                                try {
+                                    val unlocked = LemonVault.unlockWithKey(keyBytes, vaultMeta)
+                                    vaultKey = unlocked.key
+                                    vaultItems = unlocked.items
+                                    vaultMeta = unlocked.meta
+                                    runOnUiThread {
+                                        cloudSheetMessage = "지문으로 금고를 열었습니다" to false
+                                        cloudSheetRefresh?.invoke()
+                                        consumePendingLoginAfterUnlock()
+                                    }
+                                } catch (e: Exception) {
+                                    runOnUiThread { cloudSheetMessage = "지문으로 금고를 열지 못했습니다. 마스터 비밀번호로 열어 주세요." to true; cloudSheetRefresh?.invoke() }
+                                }
+                            }
+                        }
+                    }
+                    passCard.addView(btnBio)
+                }
+            } else {
+                val items = vaultItems!!
+                val unlockedMeta = vaultMeta ?: meta
+                passCard.addView(cloudLabel("열림 · ${items.size}개 항목" + (unlockedMeta.optLong("updated", 0L).let { if (it > 0) " · " + shortAgo(it) + " 저장" else "" }), p, 11.5f, secondary = true).apply { setPadding(0, dpToPx(6), 0, 0) })
+                passCard.addView(cloudSwitch("로그인 폼 자동 입력", "저장된 아이디·비밀번호를 로그인 칸에 채웁니다", isPassAutofillEnabled(), p) { on ->
+                    cloudPrefs().edit().putBoolean(LkCloud.K_PASS_AUTOFILL, on).apply()
+                })
+                passCard.addView(cloudSwitch("로그인 폼에서 저장·업데이트 제안", "제출을 감지해 인라인 배너로 물어봅니다", cloudPrefs().getBoolean(LkCloud.K_PASS_SAVE_PROMPT, true), p) { on ->
+                    cloudPrefs().edit().putBoolean(LkCloud.K_PASS_SAVE_PROMPT, on).apply()
+                })
+                passCard.addView(cloudSwitch("Lemon Pass 클라우드 동기화", "암호문 그대로 LK 계정·Google Drive에 백업 (마스터 비밀번호는 올리지 않음)", isPassSyncEnabled(), p) { on ->
+                    cloudPrefs().edit().putBoolean(LkCloud.K_PASS_SYNC, on).apply()
+                    if (on) scheduleCloudSync("pass", 400L)
+                })
+                val btnCsv = cloudBtn("크롬 비밀번호 CSV 가져오기", p, primary = false).apply {
+                    setOnClickListener { launchCsvImport() }
+                }
+                passCard.addView(btnCsv)
+                val bioRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpToPx(8) }
+                }
+                if (BiometricVault.available(this)) {
+                    val btnBioSetup = cloudBtn(if (BiometricVault.hasWrapped(this)) "지문 잠금 끄기" else "지문 잠금 켜기", p, primary = false).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginEnd = dpToPx(5) }
+                        setOnClickListener {
+                            if (BiometricVault.hasWrapped(this@MainActivity)) {
+                                BiometricVault.disable(this@MainActivity)
+                                cloudSheetMessage = "지문 잠금을 껐습니다" to false
+                                cloudSheetRefresh?.invoke()
+                            } else {
+                                val kb = vaultKey
+                                if (kb != null) {
+                                    BiometricVault.wrap(this@MainActivity, kb) { ok, msg ->
+                                        cloudSheetMessage = msg to (!ok)
+                                        cloudSheetRefresh?.invoke()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    bioRow.addView(btnBioSetup)
+                }
+                val btnLock = cloudBtn("잠그기", p, primary = false).apply {
+                    layoutParams = if (BiometricVault.available(this@MainActivity)) {
+                        LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginStart = dpToPx(5) }
+                    } else {
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(40))
+                    }
+                    setOnClickListener {
+                        vaultKey = null
+                        vaultItems = null
+                        pendingCsvImport = null
+                        cloudSheetMessage = "금고를 잠갔습니다" to false
+                        cloudSheetRefresh?.invoke()
+                    }
+                }
+                bioRow.addView(btnLock)
+                passCard.addView(bioRow)
+
+                val pendingCsv = pendingCsvImport
+                if (pendingCsv != null) {
+                    val dupCount = pendingCsv.count { e -> items.any { it.type != "apikey" && LemonVault.dedupeKey(it) == LemonVault.dedupeKey(e) } }
+                    passCard.addView(cloudLabel("CSV 미리보기 · ${pendingCsv.size}건 (중복 ${dupCount}건)", p, 12.5f, bold = true).apply { setPadding(0, dpToPx(12), 0, 0) })
+                    val preview = pendingCsv.take(5).joinToString("\n") { "${it.site} · ${it.user.ifBlank { "(아이디 없음)" }}" } +
+                        (if (pendingCsv.size > 5) "\n… 외 ${pendingCsv.size - 5}건" else "")
+                    passCard.addView(cloudLabel(preview, p, 11f, secondary = true))
+                    val dupRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpToPx(8) }
+                    }
+                    dupRow.addView(cloudChip("중복 건너뛰기", csvDuplicateMode == "skip", p) {
+                        csvDuplicateMode = "skip"
+                        cloudSheetRefresh?.invoke()
+                    })
+                    dupRow.addView(cloudChip("중복 업데이트", csvDuplicateMode == "update", p) {
+                        csvDuplicateMode = "update"
+                        cloudSheetRefresh?.invoke()
+                    })
+                    passCard.addView(dupRow)
+                    val impRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpToPx(4) }
+                    }
+                    val btnImport = cloudBtn("${pendingCsv.size}건 암호화 저장", p, primary = true).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginEnd = dpToPx(5) }
+                        setOnClickListener { importCsvEntries() }
+                    }
+                    val btnCancelCsv = cloudBtn("취소", p, primary = false).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dpToPx(40), 1f).apply { marginStart = dpToPx(5) }
+                        setOnClickListener {
+                            pendingCsvImport = null
+                            cloudSheetMessage = null
+                            cloudSheetRefresh?.invoke()
+                        }
+                    }
+                    impRow.addView(btnImport)
+                    impRow.addView(btnCancelCsv)
+                    passCard.addView(impRow)
+                    passCard.addView(cloudLabel("CSV 내용은 메모리에서만 읽고 임시 파일이나 로그로 남기지 않습니다. 저장하면 바로 PBKDF2+AES-256-GCM으로 암호화합니다.", p, 10.5f, secondary = true).apply { setPadding(0, dpToPx(4), 0, 0) })
+                }
+            }
+        } else {
+            passCard.addView(cloudLabel("켜면 마스터 비밀번호로 암호화한 금고를 만들어 로그인 정보를 자동 입력하고, 로그인 폼 제출 시 저장·업데이트를 인라인 배너로 제안합니다. 클라우드 동기화는 추가로 켜야 합니다.", p, 11f, secondary = true).apply { setPadding(0, dpToPx(6), 0, 0) })
+        }
+        container.addView(passCard)
+    }
+
+    private fun launchCsvImport() {
+        if (vaultKey == null || vaultItems == null) {
+            cloudSheetMessage = "먼저 금고 잠금을 해제해 주세요." to true
+            cloudSheetRefresh?.invoke()
+            return
+        }
+        csvImportCallback = { uri -> if (uri != null) handleCsvUri(uri) }
+        try {
+            csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/csv", "*/*"))
+        } catch (e: Exception) {
+            csvImportCallback = null
+            cloudSheetMessage = "파일 선택기를 열지 못했습니다: ${e.message}" to true
+            cloudSheetRefresh?.invoke()
+        }
+    }
+
+    private fun handleCsvUri(uri: Uri) {
+        cloudExecutor.execute {
+            try {
+                val text = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    ?: throw Exception("파일을 읽지 못했습니다")
+                val entries = LemonVault.parseChromeCsv(text)
+                runOnUiThread {
+                    if (entries.isEmpty()) {
+                        cloudSheetMessage = "가져올 비밀번호가 없습니다. 크롬 비밀번호 CSV(name,url,username,password,note)인지 확인해 주세요." to true
+                    } else {
+                        pendingCsvImport = entries
+                        csvDuplicateMode = "skip"
+                        cloudSheetMessage = null
+                    }
+                    cloudSheetRefresh?.invoke()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    cloudSheetMessage = "CSV를 읽지 못했습니다: ${e.message}" to true
+                    cloudSheetRefresh?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun importCsvEntries() {
+        val key = vaultKey
+        val items = vaultItems
+        val meta = vaultMeta
+        val entries = pendingCsvImport
+        if (key == null || items == null || meta == null || entries == null) return
+        cloudExecutor.execute {
+            try {
+                val now = System.currentTimeMillis()
+                var added = 0
+                var updated = 0
+                var skipped = 0
+                for (e in entries) {
+                    val idx = LemonVault.findSameLogin(items, LemonVault.siteHost(e), e.user)
+                    if (idx >= 0) {
+                        if (csvDuplicateMode == "update") {
+                            val cur = items[idx]
+                            cur.pass = e.pass
+                            if (e.memo.isNotBlank()) cur.memo = e.memo
+                            if (e.site.isNotBlank()) cur.site = e.site
+                            if (e.url.isNotBlank()) cur.url = e.url
+                            cur.upd = now
+                            updated++
+                        } else {
+                            skipped++
+                        }
+                    } else {
+                        items.add(e)
+                        added++
+                    }
+                }
+                val sealed = LemonVault.seal(key, meta, items, now)
+                saveVaultMetaToPrefs(sealed)
+                runOnUiThread {
+                    pendingCsvImport = null
+                    cloudSheetMessage = "CSV ${entries.size}건 확인 · 새로 ${added}건 저장 · 업데이트 ${updated}건 · 건너뜀 ${skipped}건 (암호화 저장 완료)" to false
+                    cloudSheetRefresh?.invoke()
+                    notifyPassChanged()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    cloudSheetMessage = "가져오지 못했습니다: ${e.message}" to true
+                    cloudSheetRefresh?.invoke()
+                }
+            }
+        }
+    }
+
+    private fun showPairingQrDialog(session: LkCloud.LkSession) {
+        val remain = ((session.expiresAt - System.currentTimeMillis()) / 1000L).coerceAtLeast(60L)
+        val payload = "creamy-pair:#access_token=" + URLEncoder.encode(session.accessToken, "UTF-8") +
+            "&refresh_token=" + URLEncoder.encode(session.refreshToken, "UTF-8") +
+            "&expires_in=" + remain +
+            "&email=" + URLEncoder.encode(session.email, "UTF-8")
+        val bitmap = createQrBitmap(payload, 900)
+        if (bitmap == null) {
+            Toast.makeText(this, "QR을 만들지 못했습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dialog = createConfiguredBottomSheetDialog()
+        val view = layoutInflater.inflate(R.layout.dialog_qr_code, null)
+        dialog.setContentView(view)
+        view.findViewById<ImageView>(R.id.ivQrCode).setImageBitmap(bitmap)
+        view.findViewById<TextView>(R.id.tvQrPageTitle).text = "다른 기기 로그인 QR"
+        view.findViewById<TextView>(R.id.tvQrUrl).text = "다른 기기의 Creamy Browser 로그인 화면에서 [QR 스캔]을 누르고 이 QR을 비춰 주세요. 이 QR에는 이 기기의 로그인 세션이 담기므로 타인에게 보여 주지 마세요."
+        view.findViewById<Button>(R.id.btnShareQr).visibility = View.GONE
+        view.findViewById<Button>(R.id.btnSaveQrGallery).visibility = View.GONE
+        view.findViewById<Button>(R.id.btnCloseQr).setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
     inner class WebAppInterface(private val activity: MainActivity, private val webView: WebView? = null) {
         @JavascriptInterface
         fun onTokenReceived(token: String) {
             activity.runOnUiThread {
                 activity.updateBase44Token(token)
+            }
+        }
+
+        @JavascriptInterface
+        fun onLoginFormSubmit(host: String, pageUrl: String, username: String, password: String) {
+            activity.runOnUiThread {
+                activity.handleLoginFormSubmitted(host, pageUrl, username, password)
             }
         }
 
