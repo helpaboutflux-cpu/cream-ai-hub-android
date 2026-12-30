@@ -1102,6 +1102,7 @@
     paintScore();
     paintPasskey();
     paintMfa();
+    paintDanger();
   }
 
   /* ================= 기기·SSO · 동기화 · 권한 미리보기 ================= */
@@ -1875,12 +1876,135 @@
     kill.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { } });
     try { sessionStorage.clear(); } catch (e) { }
   }
-  function showBye() {
+  function showBye(title, text) {
     state.user = null; state.opened = false;
     $('authShell').classList.add('hidden');
     $('settingsShell').classList.add('hidden');
     $('byeShell').classList.remove('hidden');
+    var bt = $('byeTitle'), bd = $('byeText');
+    if (bt) bt.textContent = title || '로그아웃했습니다';
+    if (bd) bd.textContent = text || 'LK 세션과 Google Drive 토큰, 로그인 정보를 이 기기에서 모두 지웠습니다. 작업물은 그대로 남아 있습니다.';
     try { window.scrollTo(0, 0); } catch (e) { }
+  }
+  /* ================= 계정 탈퇴 (인라인 2단계 확인 · 팝업 없음) ================= */
+  var DEL = { email: '', step: 1, busy: false };
+  var DEL_MSG_SERVER = '계정은 삭제되지 않았습니다. 계정 삭제 서버 함수(delete-account)가 아직 배포되지 않았거나 연결되지 않았습니다.';
+  function dMsg(id, text, kind) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('on', !!text);
+    el.classList.remove('ok', 'err');
+    if (kind) el.classList.add(kind);
+  }
+  function dangerEmailMatch() {
+    var u = state.user;
+    var v = String(($('dangerEmailInput') && $('dangerEmailInput').value) || '').trim().toLowerCase();
+    return !!(u && u.email && v && v === String(u.email).trim().toLowerCase());
+  }
+  function updateDangerBtn() {
+    var b = $('dangerNextBtn');
+    if (b) b.disabled = DEL.busy || !dangerEmailMatch();
+  }
+  function dangerReset(focus) {
+    DEL.step = 1; DEL.busy = false;
+    var i = $('dangerEmailInput'); if (i) i.value = '';
+    var s1 = $('dangerStep1'), s2 = $('dangerStep2');
+    if (s1) s1.classList.remove('hidden');
+    if (s2) s2.classList.add('hidden');
+    dMsg('dangerState', ''); dMsg('dangerState2', '');
+    var cb = $('dangerConfirmBtn'); if (cb) { cb.disabled = false; cb.textContent = '영구 삭제 확인'; }
+    var cn = $('dangerCancelBtn'); if (cn) cn.disabled = false;
+    updateDangerBtn();
+    if (focus && i) { try { i.focus({ preventScroll: true }); } catch (e) { } }
+  }
+  function paintDanger() {
+    var card = $('dangerCard');
+    if (!card) return;
+    var u = state.user;
+    card.hidden = !u;
+    var mail = (u && u.email) ? String(u.email) : '';
+    var de = $('dangerEmail');
+    if (de) de.textContent = mail || '-';
+    if (DEL.email !== mail) { DEL.email = mail; dangerReset(false); }
+    updateDangerBtn();
+  }
+  function dangerNext() {
+    if (!state.user || DEL.busy) return;
+    if (!dangerEmailMatch()) {
+      dMsg('dangerState', '입력한 이메일이 로그인된 계정의 이메일과 정확히 같지 않습니다.', 'err');
+      updateDangerBtn();
+      return;
+    }
+    DEL.step = 2;
+    dMsg('dangerState', ''); dMsg('dangerState2', '');
+    $('dangerStep1').classList.add('hidden');
+    $('dangerStep2').classList.remove('hidden');
+    try { $('dangerConfirmBtn').focus({ preventScroll: true }); } catch (e) { }
+  }
+  function deleteAccount() {
+    if (DEL.busy) return;
+    if (!state.user) { sMsg('로그인 후 계정을 삭제할 수 있습니다.', 'err'); return; }
+    if (!dangerEmailMatch()) {
+      DEL.step = 1;
+      $('dangerStep2').classList.add('hidden'); $('dangerStep1').classList.remove('hidden');
+      dMsg('dangerState', '입력한 이메일이 로그인된 계정의 이메일과 정확히 같지 않습니다.', 'err');
+      updateDangerBtn();
+      return;
+    }
+    var mail = String(state.user.email || '').trim();
+    var s = (window.LemonCloud && LemonCloud.session) ? LemonCloud.session() : null;
+    var sm = sessionMeta();
+    var token = (s && s.access_token) || (sm && sm.access_token) || '';
+    var c = cfg();
+    if (!token || !c.url) { dMsg('dangerState2', '로그인 세션을 확인할 수 없습니다. 다시 로그인한 뒤 시도해 주세요. 계정은 삭제되지 않았습니다.', 'err'); return; }
+    DEL.busy = true;
+    var cb = $('dangerConfirmBtn'), cn = $('dangerCancelBtn');
+    if (cb) { cb.disabled = true; cb.textContent = '삭제 요청 중…'; }
+    if (cn) cn.disabled = true;
+    dMsg('dangerState2', '계정 삭제를 요청하는 중입니다.');
+    var ctl = null, timer = null;
+    try { if (typeof AbortController === 'function') { ctl = new AbortController(); timer = setTimeout(function () { try { ctl.abort(); } catch (e) { } }, 20000); } } catch (e) { ctl = null; }
+    function restore() {
+      DEL.busy = false;
+      if (timer) { try { clearTimeout(timer); } catch (e) { } }
+      if (cb) { cb.disabled = false; cb.textContent = '영구 삭제 확인'; }
+      if (cn) cn.disabled = false;
+    }
+    function fail(text) { restore(); dMsg('dangerState2', text, 'err'); }
+    fetch(c.url + '/functions/v1/delete-account', {
+      method: 'POST',
+      headers: { apikey: c.anonKey, 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ confirmEmail: mail }),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
+        if (r.status === 200 && !(d && (d.ok === false || d.deleted === false || d.error))) {
+          /* 서버가 계정을 삭제함 — 이 기기의 로컬 세션·토큰을 정리하고 로그아웃 화면으로 전환한다. */
+          var p = null;
+          try { p = (window.LemonCloud && LemonCloud.signOut) ? LemonCloud.signOut() : null; } catch (e) { p = null; }
+          var done = false;
+          function finish() {
+            if (done) return; done = true;
+            purgeAuthStorage();
+            showBye('계정이 삭제되었습니다', 'LK 계정과 프로필, 동기화 기록, 로그인 세션이 모두 삭제되었습니다. 이 기기의 로컬 세션과 토큰도 지웠고, 작업물과 Google Drive 백업은 그대로 남아 있습니다.');
+          }
+          if (p && p.then) { p.then(finish, finish); setTimeout(finish, 1500); } else finish();
+          return;
+        }
+        if (r.status === 400) {
+          var dm = (d && (d.message || d.error || d.msg)) || '';
+          if (/email|이메일|mismatch|confirm/i.test(dm)) { fail('입력한 이메일이 계정 이메일과 일치하지 않습니다. 계정은 삭제되지 않았습니다.'); return; }
+          fail('계정은 삭제되지 않았습니다. ' + (dm || '요청을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'));
+          return;
+        }
+        if (r.status === 401 || r.status === 403) { fail('로그인이 만료되었습니다. 다시 로그인한 뒤 시도해 주세요. 계정은 삭제되지 않았습니다.'); return; }
+        fail(DEL_MSG_SERVER);
+      });
+    }, function () {
+      fail(DEL_MSG_SERVER);
+    });
   }
   function signOut() {
     if (state.loggingOut) { showBye(); return; }
@@ -2379,6 +2503,10 @@
       } catch (e) { done(false); }
     });
     $('byeClose').addEventListener('click', function () { try { window.close(); } catch (e) { } });
+    var di = $('dangerEmailInput'); if (di) di.addEventListener('input', updateDangerBtn);
+    var db1 = $('dangerNextBtn'); if (db1) db1.addEventListener('click', dangerNext);
+    var db2 = $('dangerConfirmBtn'); if (db2) db2.addEventListener('click', deleteAccount);
+    var db3 = $('dangerCancelBtn'); if (db3) db3.addEventListener('click', function () { dangerReset(true); });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
