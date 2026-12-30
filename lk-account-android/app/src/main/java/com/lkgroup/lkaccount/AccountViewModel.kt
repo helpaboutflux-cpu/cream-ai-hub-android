@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.lkgroup.lkaccount.data.AccountDeletion
 import com.lkgroup.lkaccount.data.ApiError
 import com.lkgroup.lkaccount.data.ApiResult
 import com.lkgroup.lkaccount.data.AuthSettings
@@ -21,6 +22,7 @@ import com.lkgroup.lkaccount.data.SessionPayload
 import com.lkgroup.lkaccount.data.SessionStore
 import com.lkgroup.lkaccount.data.SyncRow
 import com.lkgroup.lkaccount.data.TimeText
+import com.lkgroup.lkaccount.data.TotpEnroll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +78,7 @@ data class LkUiState(
     val sessionsError: String? = null,
     val sessionsAt: Long = 0,
     val grants: List<Grant>? = null,
+    val grantsError: String? = null,
     val factors: List<Factor>? = null,
     val factorsError: String? = null,
     val login: LoginUi = LoginUi(),
@@ -236,6 +239,7 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                 sessions = null,
                 sessionsError = null,
                 grants = null,
+                grantsError = null,
                 factors = null,
                 factorsError = null,
                 securityMsg = "",
@@ -275,6 +279,7 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                 sessions = null,
                 sessionsError = null,
                 grants = null,
+                grantsError = null,
                 factors = null,
                 factorsError = null,
                 securityMsg = "",
@@ -474,12 +479,18 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadGrants() {
-        viewModelScope.launch {
-            val s = _state.value.session ?: return@launch
-            val r = authed { api.getGrants(it, s.userId) }
-            if (r.ok && r.value != null) {
-                _state.update { it.copy(grants = r.value) }
-            }
+        viewModelScope.launch { loadGrantsNow() }
+    }
+
+    private suspend fun loadGrantsNow() {
+        val s = _state.value.session ?: return
+        val r = authed { api.getGrants(it, s.userId) }
+        if (r.ok && r.value != null) {
+            _state.update { it.copy(grants = r.value, grantsError = null) }
+        } else if (r.error != null && r.error.status != 401) {
+            val msg = if (r.error.status == 404) "oauth_grants 표를 찾을 수 없습니다. (HTTP 404)"
+            else if (r.error.status == 0) "네트워크 오류" else "HTTP ${r.error.status}"
+            _state.update { it.copy(grantsError = msg) }
         }
     }
 
@@ -508,10 +519,7 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
             val s = _state.value.session ?: return@launch
             launch { refreshUser() }
             launch { loadSync() }
-            launch {
-                val r = authed { api.getGrants(it, s.userId) }
-                if (r.ok && r.value != null) _state.update { it.copy(grants = r.value) }
-            }
+            launch { loadGrantsNow() }
             launch {
                 val r = authed { api.getFactors(it) }
                 if (r.ok && r.value != null) _state.update { it.copy(factors = r.value, factorsError = null) }
@@ -561,6 +569,98 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                 setSecurityMsg("인증 앱을 해제하지 못했습니다.", "err")
             }
         }
+    }
+
+    // ---------------- 보안 항목 바로가기: 설정 동작 ----------------
+
+    /** 로그인한 계정의 비밀번호를 바꾼다(PUT /auth/v1/user). */
+    suspend fun updatePassword(newPassword: String): ApiResult<Unit> {
+        if (newPassword.length < 6) {
+            return ApiResult.err(400, "weak_password", "비밀번호는 6자 이상이어야 합니다.")
+        }
+        return authed { api.updatePassword(it, newPassword) }
+    }
+
+    /** 가입 확인 메일(6자리 코드)을 다시 보낸다. */
+    suspend fun resendVerificationEmail(): ApiResult<Unit> {
+        val email = _state.value.session?.email.orEmpty()
+        if (email.isBlank()) return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
+        return api.resendSignup(email)
+    }
+
+    /** 현재 계정의 이메일로 6자리 코드 테스트 발송(POST /auth/v1/otp). */
+    suspend fun sendEmailCodeTest(): ApiResult<Unit> {
+        val email = _state.value.session?.email.orEmpty()
+        if (email.isBlank()) return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
+        return api.sendOtp(email)
+    }
+
+    /** 테스트로 받은 6자리 코드를 확인한다. 성공하면 같은 계정의 새 세션으로 교체된다. */
+    suspend fun verifyEmailCodeTest(code: String): ApiResult<Session> {
+        val email = _state.value.session?.email.orEmpty()
+        if (email.isBlank()) return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
+        return adoptIfOk(api.verifyEmailOtp(email, code))
+    }
+
+    /** 인증 앱(TOTP) 등록 시작 — 서버 MFA가 꺼져 있으면 오류(403/404/422 등)를 그대로 돌려준다. */
+    suspend fun startTotpEnroll(): ApiResult<TotpEnroll> = authed { api.createTotpFactor(it) }
+
+    /** 등록 challenge → 6자리 코드 verify. 성공하면 인증 앱 목록을 다시 읽는다. */
+    suspend fun verifyTotpEnroll(factorId: String, code: String): ApiResult<Unit> {
+        val ch = authed { api.challengeFactor(it, factorId) }
+        val cid = ch.value
+        if (!ch.ok || cid.isNullOrBlank()) {
+            val e = ch.error ?: ApiError(500, null, "인증 앱 확인을 시작하지 못했습니다.")
+            return ApiResult.err(e.status, e.code, e.message)
+        }
+        val vr = authed { api.verifyFactor(it, factorId, cid, code) }
+        if (vr.ok) {
+            setSecurityMsg("인증 앱(TOTP) 2단계 인증을 켰습니다.", "ok")
+            loadFactors()
+        }
+        return vr
+    }
+
+    /** 외부 앱 권한 해제(PATCH oauth_grants.revoked_at) 후 목록을 다시 읽는다. */
+    suspend fun revokeGrant(clientId: String): ApiResult<Unit> {
+        val s = _state.value.session ?: return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
+        val r = authed { api.revokeGrant(it, s.userId, clientId) }
+        if (r.ok) loadGrantsNow()
+        return r
+    }
+
+    /**
+     * 인라인 계정 탈퇴 — 서버 함수가 200 을 돌려준 경우에만 로컬 세션·토큰·캐시를 모두 비우고
+     * 로그아웃 상태(로그인 화면)로 돌아간다. 404/미배포/네트워크 오류면 아무것도 지우지 않는다.
+     */
+    suspend fun deleteAccount(confirmEmail: String): ApiResult<Unit> {
+        val s = _state.value.session ?: return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
+        if (!AccountDeletion.confirmMatches(s.email, confirmEmail)) {
+            return ApiResult.err(400, "email_mismatch", "입력한 이메일이 현재 계정과 다릅니다.")
+        }
+        val r = authed { api.deleteAccount(it, s.email) }
+        if (r.ok) {
+            beatJob?.cancel()
+            beatJob = null
+            store.clearSession()
+            runCatching { store.setLastEmail("") }
+            _state.update {
+                LkUiState(
+                    booting = false,
+                    session = null,
+                    identity = it.identity,
+                    authSettings = it.authSettings,
+                    passkeyDevice = it.passkeyDevice,
+                    fingerprintDevice = it.fingerprintDevice,
+                    login = LoginUi(
+                        lastEmail = "",
+                        notice = AccountDeletion.SUCCESS_NOTICE,
+                        noticeTone = "ok"
+                    )
+                )
+            }
+        }
+        return r
     }
 
     // ---------------- QR 페어링 / 로그인 승인 ----------------

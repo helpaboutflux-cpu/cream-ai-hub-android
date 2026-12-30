@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,8 +55,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -66,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lkgroup.lkaccount.AccountViewModel
 import com.lkgroup.lkaccount.LkUiState
+import com.lkgroup.lkaccount.R
 import com.lkgroup.lkaccount.data.ErrorText
 import com.lkgroup.lkaccount.data.LkConfig
 import com.lkgroup.lkaccount.ui.theme.LkColors
@@ -252,6 +256,26 @@ fun LoginScreen(
         Spacer(Modifier.height(14.dp))
         LkPill("GOLD SHIELD 인증 보안", PillTone.Gold, Icons.Outlined.Shield)
 
+        // 매트 3D 클레이 히어로 일러스트
+        Spacer(Modifier.height(12.dp))
+        val heroShape = RoundedCornerShape(18.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(heroShape)
+                .background(LkColors.Surface)
+                .border(1.dp, LkColors.Line, heroShape)
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.lk_clay_hero),
+                contentDescription = "LK 계정 클레이 일러스트",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().height(138.dp)
+            )
+        }
+
         if (state.login.notice.isNotBlank()) {
             Spacer(Modifier.height(14.dp))
             InlineNotice(
@@ -304,6 +328,13 @@ fun LoginScreen(
                     lineHeight = 16.sp
                 )
             } else {
+                Image(
+                    painter = painterResource(R.drawable.lk_clay_otp),
+                    contentDescription = "이메일 인증 코드 클레이 일러스트",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(112.dp)
+                )
+                Spacer(Modifier.height(4.dp))
                 SectionLabel("이메일 인증")
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -482,7 +513,7 @@ fun LoginScreen(
                         text = when {
                             state.authSettings == null -> "계정 서버 상태를 확인하는 중…"
                             !pkOn -> "계정 서버 패스키 기능이 꺼져 있어(passkeys_enabled=false) 지금은 쓸 수 없습니다."
-                            else -> "계정 서버 패스키가 켜져 있습니다. 앱 등록 화면은 다음 버전에서 연결됩니다."
+                            else -> "계정 서버 패스키가 켜져 있습니다. 보안 탭의 패스키 설정·안내에서 상태를 확인하세요."
                         },
                         color = LkColors.Muted,
                         fontSize = 11.5.sp,
@@ -534,7 +565,7 @@ fun ErrorLine(text: String) {
 }
 
 @Composable
-private fun OtpField(
+fun OtpField(
     value: String,
     onChange: (String) -> Unit,
     enabled: Boolean,

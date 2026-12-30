@@ -237,13 +237,13 @@ fun HomeScreen(
         Spacer(Modifier.height(6.dp))
         LkCard(padding = 16.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                LkPill("2026-12-29", PillTone.Gold)
+                LkPill("2026-12-30", PillTone.Gold)
                 Spacer(Modifier.width(8.dp))
-                LkPill("Android v1.0.0", PillTone.Neutral)
+                LkPill("Android v1.0.1", PillTone.Neutral)
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "옵시디언 블랙 + GOLD SHIELD 디자인 전면 개편",
+                "보안 점수 항목 바로가기 · 인라인 계정 탈퇴",
                 color = LkColors.Ink,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -251,7 +251,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "로그인·OAuth 동의 화면을 다시 만들고 계정 설정을 5개 영역으로 정리했습니다. QR 로그인, 동기화 허브, 앱별 권한 스코프 토글과 LK 계정 소개 페이지를 추가했고, 이번에 안드로이드 앱 v1.0.0이 Velo Store에 공개되었습니다.",
+                "GOLD SHIELD 보안 점수의 7개 항목을 누르면 해당 설정 화면으로 바로 이동합니다. 보안 탭 하단에 2단계 확인을 거치는 인라인 계정 탈퇴를 추가했고, 매트 3D 클레이 일러스트를 로그인·보안·안내 화면에 넣었습니다.",
                 color = LkColors.Ink3,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp

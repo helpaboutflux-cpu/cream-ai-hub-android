@@ -134,6 +134,7 @@ fun LkApp(vm: AccountViewModel) {
 
     var route by rememberSaveable { mutableStateOf("main") } // main | pair | info
     var tab by rememberSaveable { mutableStateOf("home") }
+    var securitySub by rememberSaveable { mutableStateOf<String?>(null) }
     var handledOpen by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(state.pair.openRequested) {
@@ -145,9 +146,16 @@ fun LkApp(vm: AccountViewModel) {
 
     val loggedIn = state.session != null
 
-    BackHandler(enabled = route != "main") {
+    LaunchedEffect(loggedIn) {
+        if (!loggedIn) securitySub = null
+    }
+
+    BackHandler(enabled = route != "main" || (tab == "security" && securitySub != null)) {
         if (route == "pair") vm.resetPair()
-        route = "main"
+        when {
+            route != "main" -> route = "main"
+            tab == "security" && securitySub != null -> securitySub = null
+        }
     }
 
     when {
@@ -184,7 +192,16 @@ fun LkApp(vm: AccountViewModel) {
             state = state,
             vm = vm,
             tab = tab,
-            onTab = { tab = it },
+            securitySub = securitySub,
+            onTab = { newTab ->
+                tab = newTab
+                if (newTab != "security") securitySub = null
+            },
+            onOpenSub = { key ->
+                tab = "security"
+                securitySub = key
+            },
+            onCloseSub = { securitySub = null },
             onOpenPair = {
                 vm.requestOpenPair()
                 route = "pair"
@@ -198,7 +215,10 @@ private fun MainTabs(
     state: LkUiState,
     vm: AccountViewModel,
     tab: String,
+    securitySub: String?,
     onTab: (String) -> Unit,
+    onOpenSub: (String) -> Unit,
+    onCloseSub: () -> Unit,
     onOpenPair: () -> Unit
 ) {
     Scaffold(
@@ -216,7 +236,13 @@ private fun MainTabs(
                 when (current) {
                     "home" -> HomeScreen(state = state, vm = vm, onTab = onTab, onOpenPair = onOpenPair)
                     "services" -> ServicesScreen(state = state, vm = vm)
-                    "security" -> SecurityScreen(state = state, vm = vm)
+                    "security" -> SecurityScreen(
+                        state = state,
+                        vm = vm,
+                        subKey = securitySub,
+                        onOpenSub = onOpenSub,
+                        onCloseSub = onCloseSub
+                    )
                     else -> InfoScreen(state = state, onBack = null)
                 }
             }

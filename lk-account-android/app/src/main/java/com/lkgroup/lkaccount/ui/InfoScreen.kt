@@ -2,6 +2,7 @@ package com.lkgroup.lkaccount.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,12 +42,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lkgroup.lkaccount.BuildConfig
 import com.lkgroup.lkaccount.LkUiState
+import com.lkgroup.lkaccount.R
 import com.lkgroup.lkaccount.data.LkConfig
 import com.lkgroup.lkaccount.ui.theme.LkColors
 
@@ -102,6 +106,11 @@ private val FEATURES = listOf(
 )
 
 private val NEWS = listOf(
+    News(
+        "2026-12-30", "LK 계정 Android v1.0.1 — 보안 항목 바로가기 · 인라인 계정 탈퇴",
+        "GOLD SHIELD 보안 점수의 각 항목을 누르면 이메일 인증, 비밀번호 변경, 이메일 6자리 코드, 인증 앱(TOTP), 패스키, 기기 세션, 외부 앱 권한 설정으로 바로 이동합니다. 보안 탭 하단에 본인 이메일 입력과 2단계 확인을 거치는 인라인 계정 탈퇴를 추가했고, 로그인·보안·안내 화면에 매트 3D 클레이 일러스트를 넣었습니다.",
+        "Android v1.0.1 · GOLD SHIELD"
+    ),
     News(
         "2026-12-30", "LK 계정 안드로이드 앱 v1.0.0 공개",
         "이메일 6자리 코드 로그인, GOLD SHIELD 보안 센터, 연결된 서비스 동기화 상태, 기기 세션 원격 로그아웃, Creamy Browser QR 기기 페어링, 소개·FAQ를 담은 첫 안드로이드 앱입니다. Velo Store에서 설치할 수 있습니다.",
@@ -200,7 +209,14 @@ fun InfoScreen(state: LkUiState, onBack: (() -> Unit)?) {
                 fontSize = 13.sp,
                 lineHeight = 19.sp
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Image(
+                painter = painterResource(R.drawable.lk_clay_ecosystem),
+                contentDescription = "기기 생태계 클레이 일러스트",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().height(126.dp)
+            )
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LkPill("GOLD SHIELD 인증 보안", PillTone.Gold, Icons.Outlined.Shield)
                 LkPill("v${BuildConfig.VERSION_NAME}", PillTone.Neutral)

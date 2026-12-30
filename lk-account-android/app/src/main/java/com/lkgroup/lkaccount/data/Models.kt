@@ -31,6 +31,13 @@ data class Factor(
     val friendlyName: String
 )
 
+/** POST /auth/v1/factors 응답 — TOTP 등록에 필요한 factor id 와 수동 입력용 비밀 키. */
+data class TotpEnroll(
+    val id: String,
+    val secret: String,
+    val uri: String
+)
+
 data class DeviceSession(
     val deviceId: String,
     val deviceType: String,

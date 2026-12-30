@@ -1,10 +1,9 @@
 package com.lkgroup.lkaccount.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,54 +16,80 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lkgroup.lkaccount.AccountViewModel
 import com.lkgroup.lkaccount.LkUiState
-import com.lkgroup.lkaccount.data.DeviceSession
+import com.lkgroup.lkaccount.R
+import com.lkgroup.lkaccount.data.AccountDeletion
 import com.lkgroup.lkaccount.data.ErrorText
 import com.lkgroup.lkaccount.data.GoldShield
 import com.lkgroup.lkaccount.data.ScoreItem
+import com.lkgroup.lkaccount.data.SecurityRouteMap
 import com.lkgroup.lkaccount.data.SessionViewBuilder
-import com.lkgroup.lkaccount.data.TimeText
 import com.lkgroup.lkaccount.ui.theme.LkColors
 import kotlinx.coroutines.launch
 
 @Composable
-fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
+fun SecurityScreen(
+    state: LkUiState,
+    vm: AccountViewModel,
+    subKey: String?,
+    onOpenSub: (String) -> Unit,
+    onCloseSub: () -> Unit
+) {
+    if (state.session == null) return
+
+    val destination = subKey?.let { SecurityRouteMap.destinationFor(it) }
+    if (destination != null) {
+        SecurityDetailScreen(
+            state = state,
+            vm = vm,
+            destination = destination,
+            onBack = onCloseSub,
+            onOpenSub = onOpenSub
+        )
+        return
+    }
+
     val scope = rememberCoroutineScope()
     val session = state.session ?: return
     val myDeviceId = state.identity?.deviceId ?: ""
 
-    var confirmOne by remember { mutableStateOf<String?>(null) }
-    var confirmOthers by remember { mutableStateOf(false) }
-    var confirmLogout by remember { mutableStateOf(false) }
     var confirmFactor by remember { mutableStateOf<String?>(null) }
+    var confirmLogout by remember { mutableStateOf(false) }
     var recoverBusy by remember { mutableStateOf(false) }
     var recoverMsg by remember { mutableStateOf("") }
     var recoverTone by remember { mutableStateOf("") }
@@ -117,7 +142,14 @@ fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
                 Spacer(Modifier.weight(1f))
                 LkPill(score.label, tone = pillToneOf(score.tone))
             }
-            Spacer(Modifier.height(8.dp))
+            // 매트 3D 클레이 보안 일러스트 (흰 배경 → 카드와 자연스럽게 이어짐)
+            Image(
+                painter = painterResource(R.drawable.lk_clay_shield),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().height(126.dp)
+            )
+            Spacer(Modifier.height(2.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ScoreRing(score = score.total, size = 170.dp, stroke = 12.dp)
             }
@@ -152,95 +184,33 @@ fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
             Spacer(Modifier.height(10.dp))
             DividerLine()
             Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "항목 ${score.items.size}개 합계 = ${score.items.sumOf { it.pts }} / 100",
+                    color = LkColors.Muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "항목을 누르면 설정으로 이동",
+                    color = LkColors.Muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             score.items.forEach { item ->
-                ScoreRow(item)
+                ScoreRow(item = item, onClick = { onOpenSub(item.key) })
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // 기기 세션
-        LkCard(padding = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("연결된 기기 세션", color = LkColors.Ink, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.width(8.dp))
-                LkPill("${sessionsView.size}대", PillTone.Gold)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { vm.loadSessions() }, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "기기 목록 새로 고침", tint = LkColors.Muted, modifier = Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = when {
-                    state.sessionsError != null -> "계정 서버의 기기 목록을 불러오지 못했습니다. (${state.sessionsError}) 이 기기의 기록만 보여 줍니다."
-                    state.sessions == null -> "계정 서버에서 기기 목록을 읽는 중입니다…"
-                    else -> "계정 서버와 동기화됨 · ${TimeText.whenShort(state.sessionsAt)}"
-                },
-                color = if (state.sessionsError != null) LkColors.Warn else LkColors.Muted,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            )
-            Spacer(Modifier.height(8.dp))
-            if (sessionsView.isEmpty()) {
-                Text("로그인한 기기가 아직 기록되지 않았습니다.", color = LkColors.Muted, fontSize = 12.5.sp)
-            } else {
-                sessionsView.forEachIndexed { index, row ->
-                    if (index > 0) DividerLine()
-                    val isMe = row.deviceId == myDeviceId
-                    val pending = confirmOne == row.deviceId
-                    DeviceRow(
-                        row = row,
-                        isMe = isMe,
-                        pending = pending,
-                        onAsk = {
-                            confirmOne = row.deviceId
-                            confirmOthers = false
-                        },
-                        onCancel = { confirmOne = null },
-                        onConfirm = {
-                            confirmOne = null
-                            vm.revokeDevice(row.deviceId)
-                        }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            SecondaryButton(
-                text = if (others > 0) "다른 기기 모두 로그아웃 (${others}대)" else "다른 기기 모두 로그아웃",
-                onClick = {
-                    confirmOthers = true
-                    confirmOne = null
-                },
-                enabled = others > 0 && !confirmOthers,
-                icon = Icons.Outlined.Logout
-            )
-            if (confirmOthers) {
-                Spacer(Modifier.height(10.dp))
-                InlineConfirm(
-                    question = "다른 기기의 LK 로그인 세션을 모두 만료시킬까요? 이 기기의 로그인은 그대로 유지되고, 다른 기기에서는 다시 로그인해야 합니다.",
-                    confirmLabel = "모두 로그아웃",
-                    onConfirm = {
-                        confirmOthers = false
-                        vm.revokeOtherDevices()
-                    },
-                    onCancel = { confirmOthers = false }
-                )
-            }
-            if (state.securityMsg.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                InlineNotice(
-                    text = state.securityMsg,
-                    tone = when (state.securityMsgTone) {
-                        "ok" -> PillTone.Ok
-                        "err" -> PillTone.Err
-                        else -> PillTone.Neutral
-                    },
-                    icon = if (state.securityMsgTone == "err") Icons.Outlined.WarningAmber else Icons.Outlined.Shield
-                )
-            }
-        }
+        // 기기 세션 (점수 항목 '기기 세션 관리' 상세와 같은 섹션)
+        DeviceSessionsSection(state = state, vm = vm)
 
         Spacer(Modifier.height(14.dp))
 
@@ -278,12 +248,14 @@ fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
                 text = when {
                     state.authSettings == null -> "계정 서버의 패스키 설정 상태를 확인하는 중입니다."
                     !passkeysOn -> "계정 서버의 WebAuthn(RP) 설정이 아직 꺼져 있어(passkeys_enabled=false) 지금은 패스키를 만들 수 없습니다. 서버 설정이 켜지면 등록할 수 있습니다."
-                    else -> "계정 서버 패스키가 켜져 있습니다. 앱에서의 패스키 등록 화면은 다음 버전에서 연결됩니다."
+                    else -> "계정 서버 패스키가 켜져 있습니다. 앱 안의 패스키 등록 화면은 서버 WebAuthn(RP)·앱 Asset Links 연결 후 제공됩니다."
                 },
                 color = LkColors.Ink3,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
             )
+            Spacer(Modifier.height(8.dp))
+            TextAction("패스키 설정 · 안내 열기", onClick = { onOpenSub("passkey") })
         }
 
         Spacer(Modifier.height(14.dp))
@@ -348,6 +320,8 @@ fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
                 fontSize = 12.sp,
                 lineHeight = 17.sp
             )
+            Spacer(Modifier.height(8.dp))
+            TextAction("인증 앱 (TOTP) 설정 · 안내 열기", onClick = { onOpenSub("totp") })
         }
 
         Spacer(Modifier.height(14.dp))
@@ -364,12 +338,12 @@ fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
             RecoveryItem(
                 number = "02",
                 title = "코드가 오지 않을 때",
-                body = "스팸함을 먼저 확인하고, 로그인 코드 화면의 [코드 다시 보내기]를 눌러 주세요. 너무 자주 요청하면 1분 정도 기다려야 합니다. 계속 안 오면 비밀번호 로그인을 쓸 수 있습니다."
+                body = "스팸함을 먼저 확인하고, 이메일 6자리 코드 설정 화면의 [테스트 코드 다시 보내기]를 눌러 주세요. 너무 자주 요청하면 1분 정도 기다려야 합니다. 계속 안 오면 비밀번호 로그인을 쓸 수 있습니다."
             )
             RecoveryItem(
                 number = "03",
                 title = "비밀번호를 잊었을 때",
-                body = "가입된 이메일로 재설정 메일을 보내 드립니다. 메일함의 링크에서 새 비밀번호를 정할 수 있습니다.",
+                body = "로그인 보호 화면에서 가입된 이메일로 재설정 메일을 보내 드립니다. 메일함의 링크에서 새 비밀번호를 정할 수 있습니다.",
                 last = true
             )
             Spacer(Modifier.height(4.dp))
@@ -437,19 +411,28 @@ fun SecurityScreen(state: LkUiState, vm: AccountViewModel) {
             }
         }
 
+        Spacer(Modifier.height(14.dp))
+
+        // 위험 구역 — 인라인 계정 탈퇴 (팝업 없음 · 이메일 확인 + 2차 확인)
+        DangerZoneCard(email = session.email, vm = vm)
+
         Spacer(Modifier.height(28.dp))
     }
 }
 
 @Composable
-private fun ScoreRow(item: ScoreItem) {
+private fun ScoreRow(item: ScoreItem, onClick: () -> Unit) {
     val tint = when {
         item.ok -> LkColors.Ok
         item.pts > 0 -> LkColors.Warn
         else -> LkColors.Muted
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = "${item.label} 설정으로 이동", onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.Top
     ) {
         Icon(
@@ -463,64 +446,141 @@ private fun ScoreRow(item: ScoreItem) {
             Text(item.label, color = LkColors.Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(item.note, color = LkColors.Muted, fontSize = 11.5.sp, lineHeight = 16.sp)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             "${item.pts} / ${item.max}",
             color = tint,
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold
         )
+        Spacer(Modifier.width(2.dp))
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = LkColors.Muted,
+            modifier = Modifier.padding(top = 1.dp).size(18.dp)
+        )
     }
 }
 
 @Composable
-private fun DeviceRow(
-    row: DeviceSession,
-    isMe: Boolean,
-    pending: Boolean,
-    onAsk: () -> Unit,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit
-) {
-    val head = listOf(row.os, row.deviceType, row.appName).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "기기" }
-    val sub = buildList {
-        if (row.browser.isNotBlank()) add(row.browser)
-        if (row.screen.isNotBlank()) add(row.screen)
-        add("마지막 확인 " + TimeText.whenFull(row.lastSeenAt))
-    }.joinToString(" · ")
+private fun DangerZoneCard(email: String, vm: AccountViewModel) {
+    val scope = rememberCoroutineScope()
+    var emailInput by rememberSaveable { mutableStateOf("") }
+    var step by rememberSaveable { mutableStateOf(0) } // 0: 이메일 입력, 1: 영구 삭제 확인
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
 
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconBox(
-                icon = if (row.os.contains("Android", true) || row.deviceType.contains("모바일", true) || row.deviceType.contains("태블릿", true))
-                    Icons.Outlined.PhoneAndroid else Icons.Outlined.Computer,
-                size = 38.dp,
-                iconSize = 19.dp
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(head, color = LkColors.Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
-                Spacer(Modifier.height(2.dp))
-                Text(sub, color = LkColors.Muted, fontSize = 11.5.sp, lineHeight = 16.sp)
-            }
-            Spacer(Modifier.width(8.dp))
-            if (isMe) {
-                LkPill("이 기기", PillTone.Ok)
-            } else if (!pending) {
-                SmallLineButton("원격 로그아웃", onClick = onAsk)
-            }
+    val shape = RoundedCornerShape(18.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(LkColors.ErrSoft.copy(alpha = 0.55f))
+            .border(1.dp, LkColors.Err.copy(alpha = 0.35f), shape)
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = LkColors.Err, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("위험 구역 · 계정 탈퇴", color = LkColors.Err, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
         }
-        if (pending) {
-            InlineConfirm(
-                question = "[$head]의 로그인 세션을 끝낼까요? 그 기기는 다음 확인 때 자동으로 로그아웃되고, 이 기기의 로그인은 그대로 유지됩니다.",
-                confirmLabel = "로그아웃",
-                onConfirm = onConfirm,
-                onCancel = onCancel
+        Spacer(Modifier.height(6.dp))
+        Text("계정 탈퇴", color = LkColors.Ink, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = AccountDeletion.WARNING,
+            color = LkColors.Ink2,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "탈퇴하려면 본인 이메일을 정확히 입력한 뒤, 이어서 표시되는 빨간 [영구 삭제 확인] 버튼을 한 번 더 눌러야 합니다.",
+            color = LkColors.Ink3,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        Spacer(Modifier.height(12.dp))
+
+        if (step == 0) {
+            FieldLabel("본인 이메일 주소 (${email})")
+            OutlinedTextField(
+                value = emailInput,
+                onValueChange = { emailInput = it.trim() },
+                placeholder = { Text("계정 이메일을 정확히 입력", color = LkColors.Muted, fontSize = 14.sp) },
+                singleLine = true,
+                enabled = !busy,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (AccountDeletion.confirmMatches(email, emailInput)) {
+                        error = ""
+                        step = 1
+                    } else {
+                        error = "입력한 이메일이 현재 계정($email)과 다릅니다. 정확히 입력해 주세요."
+                    }
+                }),
+                colors = lkFieldColors(),
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = "탈퇴 진행",
+                onClick = {
+                    if (AccountDeletion.confirmMatches(email, emailInput)) {
+                        error = ""
+                        step = 1
+                    } else {
+                        error = "입력한 이메일이 현재 계정($email)과 다릅니다. 정확히 입력해 주세요."
+                    }
+                },
+                enabled = emailInput.isNotBlank() && !busy,
+                contentColor = LkColors.Err
+            )
+        } else {
+            InlineConfirm(
+                question = "정말 LK 계정을 영구 삭제할까요? 계정과 연동된 서비스 데이터(user_sync_data 등), 기기 세션, 외부 앱 권한 기록이 모두 삭제되며 되돌릴 수 없습니다.",
+                confirmLabel = "영구 삭제 확인",
+                busy = busy,
+                onConfirm = {
+                    if (busy) return@InlineConfirm
+                    busy = true
+                    error = ""
+                    scope.launch {
+                        val r = vm.deleteAccount(email)
+                        if (!r.ok) {
+                            busy = false
+                            error = AccountDeletion.failureMessage(r.error)
+                        }
+                        // 200 이면 ViewModel 이 로컬 세션·토큰을 비우고 로그인 화면으로 전환한다.
+                    }
+                },
+                onCancel = {
+                    if (!busy) {
+                        step = 0
+                        error = ""
+                    }
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "삭제 요청은 계정 서버의 delete-account 함수로 전송됩니다. 200 응답을 받은 경우에만 이 기기의 로그인 정보를 모두 비웁니다.",
+                color = LkColors.Ink3,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp
+            )
+        }
+
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            InlineNotice(
+                text = error,
+                tone = PillTone.Err,
+                icon = Icons.Outlined.WarningAmber,
+                title = "계정을 삭제하지 않았습니다"
+            )
         }
     }
 }

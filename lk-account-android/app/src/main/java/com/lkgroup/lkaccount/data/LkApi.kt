@@ -230,6 +230,66 @@ class LkApi(
         return toResult(exec("DELETE", "/auth/v1/factors/" + enc(factorId), accessToken, null)) { }
     }
 
+    // ---------------- Auth: 비밀번호 변경 · TOTP 등록 ----------------
+
+    /** PUT /auth/v1/user { password } — 로그인한 사용자의 비밀번호를 바꾼다. */
+    suspend fun updatePassword(accessToken: String, newPassword: String): ApiResult<Unit> {
+        val body = JSONObject().put("password", newPassword).toString()
+        return toResult(exec("PUT", "/auth/v1/user", accessToken, body)) { }
+    }
+
+    /** POST /auth/v1/factors — 인증 앱(TOTP) 등록을 시작한다. 서버 MFA가 꺼져 있으면 403/404/422 가 온다. */
+    suspend fun createTotpFactor(accessToken: String): ApiResult<TotpEnroll> {
+        val body = JSONObject()
+            .put("factor_type", "totp")
+            .put("friendly_name", "LK 계정 인증 앱")
+            .put("issuer", "LK Group")
+            .toString()
+        return toResult(exec("POST", "/auth/v1/factors", accessToken, body)) { o ->
+            val totp = o.optJSONObject("totp") ?: JSONObject()
+            TotpEnroll(
+                id = o.str("id"),
+                secret = totp.str("secret"),
+                uri = totp.str("uri")
+            )
+        }
+    }
+
+    /** POST /auth/v1/factors/{id}/challenge — 등록 확인용 challenge id 를 받는다. */
+    suspend fun challengeFactor(accessToken: String, factorId: String): ApiResult<String> {
+        return toResult(
+            exec("POST", "/auth/v1/factors/" + enc(factorId) + "/challenge", accessToken, "{}")
+        ) { o -> o.str("id") }
+    }
+
+    /** POST /auth/v1/factors/{id}/verify { challenge_id, code } — 인증 앱 6자리 코드로 등록을 확정한다. */
+    suspend fun verifyFactor(
+        accessToken: String,
+        factorId: String,
+        challengeId: String,
+        code: String
+    ): ApiResult<Unit> {
+        val body = JSONObject()
+            .put("challenge_id", challengeId)
+            .put("code", code)
+            .toString()
+        return toResult(
+            exec("POST", "/auth/v1/factors/" + enc(factorId) + "/verify", accessToken, body)
+        ) { }
+    }
+
+    // ---------------- Edge Function: 계정 탈퇴 ----------------
+
+    /**
+     * POST /functions/v1/delete-account { confirmEmail }
+     * 사용자 access token 으로만 호출한다. service_role 키는 앱에 절대 넣지 않는다.
+     * 200 이면 서버가 계정과 user_sync_data 를 삭제한 것이다. 404 등이면 미배포·미연결로 정직하게 안내한다.
+     */
+    suspend fun deleteAccount(accessToken: String, confirmEmail: String): ApiResult<Unit> {
+        val body = JSONObject().put("confirmEmail", confirmEmail).toString()
+        return toResult(exec("POST", "/functions/v1/delete-account", accessToken, body)) { }
+    }
+
     // ---------------- REST: user_sessions ----------------
 
     suspend fun syncSession(
@@ -419,6 +479,21 @@ class LkApi(
         } catch (e: Exception) {
             ApiResult.err(500, "parse", "응답을 해석하지 못했습니다.")
         }
+    }
+
+    /** PATCH /rest/v1/oauth_grants { revoked_at } — 웹 lemon-cloud.js oauthRevokeGrant 와 같은 경로. */
+    suspend fun revokeGrant(accessToken: String, userId: String, clientId: String): ApiResult<Unit> {
+        val body = JSONObject().put("revoked_at", Instant.now().toString()).toString()
+        val r = exec(
+            "PATCH",
+            "/rest/v1/oauth_grants?user_id=eq.$userId&client_id=eq." + enc(clientId),
+            accessToken,
+            body,
+            mapOf("Prefer" to "return=minimal")
+        )
+        if (r.status in 200..299) return ApiResult.ok(Unit)
+        val e = errOf(r)
+        return ApiResult.err(e.status, e.code, e.message)
     }
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
