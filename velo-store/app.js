@@ -133,7 +133,7 @@
 
   /* Real artwork shipped in velo-store/art for the spotlight card; the first real
      screenshot is used when an app has one, otherwise its own icon. */
-  var ART = { 'hello-city': 'art/hello-city-hero.webp' };
+  var ART = { 'hello-city': 'art/hello-city-hero.webp', 'isle-survival': 'art/isle-survival-hero.webp' };
 
   var DEMO_INSTALLED = [
     { packageName: 'com.velomusic.app', versionName: '2.14.8', versionCode: 53, label: 'VeloMusic' },
