@@ -573,29 +573,32 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- 보안 항목 바로가기: 설정 동작 ----------------
 
-    /** 로그인한 계정의 비밀번호를 바꾼다(PUT /auth/v1/user). */
-    suspend fun updatePassword(newPassword: String): ApiResult<Unit> {
-        if (newPassword.length < 6) {
-            return ApiResult.err(400, "weak_password", "비밀번호는 6자 이상이어야 합니다.")
+    /** 로그인한 계정의 비밀번호를 바꾼다(PUT /auth/v1/user · 현재 비밀번호와 함께). */
+    suspend fun updatePassword(currentPassword: String, newPassword: String): ApiResult<Unit> {
+        if (currentPassword.isEmpty()) {
+            return ApiResult.err(400, "current_password_required", "현재 비밀번호를 입력해 주세요.")
         }
-        return authed { api.updatePassword(it, newPassword) }
+        if (!com.lkgroup.lkaccount.data.AuthRules.newPasswordOk(newPassword)) {
+            return ApiResult.err(400, "weak_password", "비밀번호는 8자 이상이어야 합니다.")
+        }
+        return authed { api.updatePassword(it, newPassword, currentPassword) }
     }
 
-    /** 가입 확인 메일(6자리 코드)을 다시 보낸다. */
+    /** 가입 확인 메일(8자리 코드)을 다시 보낸다. */
     suspend fun resendVerificationEmail(): ApiResult<Unit> {
         val email = _state.value.session?.email.orEmpty()
         if (email.isBlank()) return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
         return api.resendSignup(email)
     }
 
-    /** 현재 계정의 이메일로 6자리 코드 테스트 발송(POST /auth/v1/otp). */
+    /** 현재 계정의 이메일로 8자리 코드 테스트 발송(POST /auth/v1/otp). */
     suspend fun sendEmailCodeTest(): ApiResult<Unit> {
         val email = _state.value.session?.email.orEmpty()
         if (email.isBlank()) return ApiResult.err(401, "no-session", "로그인이 필요합니다.")
         return api.sendOtp(email)
     }
 
-    /** 테스트로 받은 6자리 코드를 확인한다. 성공하면 같은 계정의 새 세션으로 교체된다. */
+    /** 테스트로 받은 8자리 코드를 확인한다. 성공하면 같은 계정의 새 세션으로 교체된다. */
     suspend fun verifyEmailCodeTest(code: String): ApiResult<Session> {
         val email = _state.value.session?.email.orEmpty()
         if (email.isBlank()) return ApiResult.err(401, "no-session", "로그인이 필요합니다.")

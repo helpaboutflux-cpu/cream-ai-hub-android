@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.lkgroup.lkaccount.AccountViewModel
 import com.lkgroup.lkaccount.LkUiState
 import com.lkgroup.lkaccount.data.DeviceSession
+import com.lkgroup.lkaccount.data.AuthRules
 import com.lkgroup.lkaccount.data.ErrorText
 import com.lkgroup.lkaccount.data.LkConfig
 import com.lkgroup.lkaccount.data.SecurityDestination
@@ -165,7 +166,7 @@ private fun EmailVerifyDetail(state: LkUiState, vm: AccountViewModel, onOpenSub:
             text = if (session.emailConfirmed) {
                 "이 이메일은 인증을 마쳤습니다. 가입 확인과 코드 로그인 모두 같은 이메일 주소를 사용합니다."
             } else {
-                "아직 이메일 인증이 남아 있습니다. 가입 확인 메일로 받은 6자리 코드를 입력하거나, 인증 메일을 다시 보내 확인할 수 있습니다."
+                "아직 이메일 인증이 남아 있습니다. 가입 확인 메일로 받은 8자리 코드를 입력하거나, 인증 메일을 다시 보내 확인할 수 있습니다."
             },
             color = LkColors.Ink3,
             fontSize = 12.5.sp,
@@ -196,7 +197,7 @@ private fun EmailVerifyDetail(state: LkUiState, vm: AccountViewModel, onOpenSub:
                         if (r.ok) {
                             countdown = 60
                             tone = "ok"
-                            msg = "인증 메일을 다시 보냈습니다. 메일함(또는 스팸함)에서 6자리 코드를 확인해 주세요."
+                            msg = "인증 메일을 다시 보냈습니다. 메일함(또는 스팸함)에서 8자리 코드를 확인해 주세요."
                         } else {
                             tone = "err"
                             msg = ErrorText.auth(r.error, "인증 메일을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.")
@@ -209,11 +210,11 @@ private fun EmailVerifyDetail(state: LkUiState, vm: AccountViewModel, onOpenSub:
             )
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextAction("6자리 코드 입력하러 가기", onClick = { onOpenSub("emailcode") })
+                TextAction("8자리 코드 입력하러 가기", onClick = { onOpenSub("emailcode") })
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "메일함(또는 스팸함)에서 6자리 코드를 확인해 주세요. 코드는 한 번 쓰면 만료됩니다.",
+                text = "메일함(또는 스팸함)에서 8자리 코드를 확인해 주세요. 코드는 한 번 쓰면 만료됩니다.",
                 color = LkColors.Muted,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp
@@ -247,6 +248,7 @@ private fun EmailVerifyDetail(state: LkUiState, vm: AccountViewModel, onOpenSub:
 private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
     val session = state.session ?: return
     val scope = rememberCoroutineScope()
+    var cur by remember { mutableStateOf("") }
     var pw1 by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -256,9 +258,14 @@ private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
 
     fun submitPassword() {
         if (busy) return
-        if (pw1.length < 6) {
+        if (cur.isBlank()) {
             tone = "err"
-            msg = "비밀번호는 6자 이상이어야 합니다."
+            msg = "현재 비밀번호를 입력해 주세요."
+            return
+        }
+        if (!AuthRules.newPasswordOk(pw1)) {
+            tone = "err"
+            msg = "비밀번호는 8자 이상이어야 합니다."
             return
         }
         if (pw1 != pw2) {
@@ -269,11 +276,12 @@ private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
         busy = true
         msg = ""
         scope.launch {
-            val r = vm.updatePassword(pw1)
+            val r = vm.updatePassword(cur, pw1)
             busy = false
             if (r.ok) {
                 tone = "ok"
                 msg = "비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 사용하세요. 이 기기의 로그인은 그대로 유지됩니다."
+                cur = ""
                 pw1 = ""
                 pw2 = ""
             } else {
@@ -295,7 +303,7 @@ private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
             Column(Modifier.weight(1f)) {
                 Text("로그인 보호", color = LkColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    if (session.provider == "google") "Google 계정 보안으로 로그인합니다." else "비밀번호(6자 이상)로 로그인합니다.",
+                    if (session.provider == "google") "Google 계정 보안으로 로그인합니다." else "비밀번호(8자 이상)로 로그인합니다.",
                     color = LkColors.Muted,
                     fontSize = 11.5.sp
                 )
@@ -310,13 +318,27 @@ private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
         KvRow("계정 이메일", session.email)
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "비밀번호를 바꾸면 이 기기의 로그인은 유지되고 다음 로그인부터 새 비밀번호를 사용합니다. 비밀번호는 6자 이상이어야 합니다.",
+            text = "비밀번호를 바꾸려면 현재 비밀번호가 필요합니다. 비밀번호를 바꾸면 이 기기의 로그인은 유지되고 다음 로그인부터 새 비밀번호를 사용합니다. 새 비밀번호는 8자 이상이어야 합니다.",
             color = LkColors.Ink3,
             fontSize = 12.sp,
             lineHeight = 17.sp
         )
         Spacer(Modifier.height(12.dp))
-        FieldLabel("새 비밀번호 (6자 이상)")
+        FieldLabel("현재 비밀번호")
+        OutlinedTextField(
+            value = cur,
+            onValueChange = { cur = it },
+            placeholder = { Text("현재 비밀번호", color = LkColors.Muted, fontSize = 14.sp) },
+            singleLine = true,
+            enabled = !busy,
+            visualTransformation = PasswordVisualTransformation(),
+            shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+            colors = lkFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+        FieldLabel("새 비밀번호 (8자 이상)")
         OutlinedTextField(
             value = pw1,
             onValueChange = { pw1 = it },
@@ -357,7 +379,7 @@ private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
             text = if (busy) "비밀번호를 바꾸는 중…" else "비밀번호 변경",
             onClick = { submitPassword() },
             loading = busy,
-            enabled = pw1.length >= 6 && pw2.isNotEmpty()
+            enabled = cur.isNotBlank() && AuthRules.newPasswordOk(pw1) && pw2.isNotEmpty()
         )
         Spacer(Modifier.height(8.dp))
         SecondaryButton(
@@ -384,7 +406,7 @@ private fun PasswordDetail(state: LkUiState, vm: AccountViewModel) {
     }
 }
 
-// ---------------- 이메일 6자리 코드 ----------------
+// ---------------- 이메일 8자리 코드 ----------------
 
 @Composable
 private fun EmailCodeDetail(state: LkUiState, vm: AccountViewModel) {
@@ -418,7 +440,7 @@ private fun EmailCodeDetail(state: LkUiState, vm: AccountViewModel) {
                 code = ""
                 countdown = 60
                 tone = "ok"
-                msg = "테스트용 6자리 코드를 ${session.email} 로 보냈습니다. 메일함(또는 스팸함)에서 확인해 주세요."
+                msg = "테스트용 8자리 코드를 ${session.email} 로 보냈습니다. 메일함(또는 스팸함)에서 확인해 주세요."
             } else {
                 tone = "err"
                 msg = ErrorText.auth(r.error, "테스트 코드를 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.")
@@ -429,9 +451,9 @@ private fun EmailCodeDetail(state: LkUiState, vm: AccountViewModel) {
     fun verifyTest() {
         if (busy) return
         val digits = code.filter { it.isDigit() }
-        if (digits.length < LkConfig.OTP_MIN_LEN) {
+        if (!AuthRules.emailOtpComplete(digits)) {
             tone = "err"
-            msg = "6자리 코드를 모두 넣어 주세요."
+            msg = "8자리 코드를 모두 넣어 주세요."
             return
         }
         busy = true
@@ -444,7 +466,7 @@ private fun EmailCodeDetail(state: LkUiState, vm: AccountViewModel) {
                 sent = false
                 code = ""
                 tone = "ok"
-                msg = "코드 확인 완료 — 이메일 6자리 코드가 로그인과 가입 확인에 정상으로 동작합니다."
+                msg = "코드 확인 완료 — 이메일 8자리 코드가 로그인과 가입 확인에 정상으로 동작합니다."
             } else {
                 tone = "err"
                 msg = ErrorText.auth(r.error, "코드가 맞지 않거나 만료되었습니다. 코드를 다시 받아 주세요.")
@@ -457,14 +479,14 @@ private fun EmailCodeDetail(state: LkUiState, vm: AccountViewModel) {
             IconBox(icon = Icons.Outlined.Pin, size = 38.dp, iconSize = 19.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("이메일 6자리 코드", color = LkColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                Text("이메일 8자리 코드", color = LkColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 Text("가입 확인과 코드 로그인에 실제로 쓰입니다.", color = LkColors.Muted, fontSize = 11.5.sp)
             }
             LkPill("15 / 15", PillTone.Ok)
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "이메일 6자리 코드는 LK 계정의 기본 인증 수단입니다. 아래에서 현재 계정 이메일로 테스트 코드를 보내 6자리 코드가 정상으로 동작하는지 바로 확인할 수 있습니다.",
+            text = "이메일 8자리 코드는 LK 계정의 기본 인증 수단입니다. 아래에서 현재 계정 이메일로 테스트 코드를 보내 8자리 코드가 정상으로 동작하는지 바로 확인할 수 있습니다.",
             color = LkColors.Ink3,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -483,14 +505,14 @@ private fun EmailCodeDetail(state: LkUiState, vm: AccountViewModel) {
         )
         if (sent) {
             Spacer(Modifier.height(12.dp))
-            FieldLabel("받은 6자리 코드")
+            FieldLabel("받은 8자리 코드")
             OtpField(value = code, onChange = { code = it }, enabled = !busy, onDone = { verifyTest() })
             Spacer(Modifier.height(10.dp))
             PrimaryButton(
                 text = if (busy && sent) "코드를 확인하는 중…" else "테스트 코드 확인",
                 onClick = { verifyTest() },
                 loading = busy && sent,
-                enabled = code.filter { it.isDigit() }.length >= LkConfig.OTP_MIN_LEN
+                enabled = AuthRules.emailOtpComplete(code)
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -538,7 +560,7 @@ private fun TotpDetail(state: LkUiState, vm: AccountViewModel) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("2단계 인증 (인증 앱 · TOTP)", color = LkColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                Text("이메일 6자리 코드에 더해 인증 앱 코드", color = LkColors.Muted, fontSize = 11.5.sp)
+                Text("이메일 8자리 코드에 더해 인증 앱 코드", color = LkColors.Muted, fontSize = 11.5.sp)
             }
             LkPill(
                 text = when {
@@ -570,7 +592,7 @@ private fun TotpDetail(state: LkUiState, vm: AccountViewModel) {
                 if (confirmFactor == f.id) {
                     Spacer(Modifier.height(6.dp))
                     InlineConfirm(
-                        question = "인증 앱(TOTP) 2단계 인증을 해제할까요? 해제하면 이메일 6자리 코드만으로 로그인합니다.",
+                        question = "인증 앱(TOTP) 2단계 인증을 해제할까요? 해제하면 이메일 8자리 코드만으로 로그인합니다.",
                         confirmLabel = "해제",
                         onConfirm = {
                             confirmFactor = null
@@ -583,14 +605,14 @@ private fun TotpDetail(state: LkUiState, vm: AccountViewModel) {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "인증 앱 2단계 인증이 켜져 있습니다. 다음 로그인부터 이메일 6자리 코드에 더해 인증 앱의 6자리 코드를 확인합니다.",
+                text = "인증 앱 2단계 인증이 켜져 있습니다. 다음 로그인부터 이메일 8자리 코드에 더해 인증 앱의 6자리 코드를 확인합니다.",
                 color = LkColors.Ink3,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
             )
         } else {
             Text(
-                text = "이메일 6자리 코드가 로그인과 가입 확인에 실제로 쓰입니다. 인증 앱(TOTP) 2단계 인증은 계정 서버의 MFA 설정이 켜져 있을 때 등록할 수 있습니다.",
+                text = "이메일 8자리 코드가 로그인과 가입 확인에 실제로 쓰입니다. 인증 앱(TOTP) 2단계 인증은 계정 서버의 MFA 설정이 켜져 있을 때 등록할 수 있습니다.",
                 color = LkColors.Ink3,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
@@ -704,7 +726,7 @@ private fun TotpDetail(state: LkUiState, vm: AccountViewModel) {
                 }
                 Spacer(Modifier.height(10.dp))
                 FieldLabel("인증 앱에 표시된 6자리 코드")
-                OtpField(value = code, onChange = { code = it }, enabled = !busy, onDone = { /* button */ })
+                OtpField(value = code, onChange = { code = it }, enabled = !busy, onDone = { /* button */ }, maxLen = AuthRules.TOTP_LEN)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     TextAction("취소", onClick = {
@@ -714,7 +736,7 @@ private fun TotpDetail(state: LkUiState, vm: AccountViewModel) {
                             msg = ""
                         }
                     }, enabled = !busy)
-                    val codeOk = code.filter { it.isDigit() }.length >= 6 && !busy
+                    val codeOk = AuthRules.totpComplete(code) && !busy
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))

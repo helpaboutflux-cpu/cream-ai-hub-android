@@ -232,9 +232,15 @@ class LkApi(
 
     // ---------------- Auth: 비밀번호 변경 · TOTP 등록 ----------------
 
-    /** PUT /auth/v1/user { password } — 로그인한 사용자의 비밀번호를 바꾼다. */
-    suspend fun updatePassword(accessToken: String, newPassword: String): ApiResult<Unit> {
-        val body = JSONObject().put("password", newPassword).toString()
+    /**
+     * PUT /auth/v1/user { password, current_password } — 로그인한 사용자의 비밀번호를 바꾼다.
+     * 계정 서버가 "비밀번호 변경 시 현재 비밀번호 요구"를 켜 두었으므로 current_password 를 함께 보낸다.
+     */
+    suspend fun updatePassword(accessToken: String, newPassword: String, currentPassword: String): ApiResult<Unit> {
+        val body = JSONObject()
+            .put("password", newPassword)
+            .put("current_password", currentPassword)
+            .toString()
         return toResult(exec("PUT", "/auth/v1/user", accessToken, body)) { }
     }
 

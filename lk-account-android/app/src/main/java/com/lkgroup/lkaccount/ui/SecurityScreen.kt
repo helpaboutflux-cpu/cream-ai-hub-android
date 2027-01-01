@@ -267,7 +267,7 @@ fun SecurityScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("2단계 인증 (인증 앱 · TOTP)", color = LkColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("이메일 6자리 코드에 더해 인증 앱 코드", color = LkColors.Muted, fontSize = 11.5.sp)
+                    Text("이메일 8자리 코드에 더해 인증 앱 코드", color = LkColors.Muted, fontSize = 11.5.sp)
                 }
                 LkPill(
                     text = when {
@@ -302,7 +302,7 @@ fun SecurityScreen(
                     if (confirmFactor == f.id) {
                         Spacer(Modifier.height(6.dp))
                         InlineConfirm(
-                            question = "인증 앱(TOTP) 2단계 인증을 해제할까요? 해제하면 이메일 6자리 코드만으로 로그인합니다.",
+                            question = "인증 앱(TOTP) 2단계 인증을 해제할까요? 해제하면 이메일 8자리 코드만으로 로그인합니다.",
                             confirmLabel = "해제",
                             onConfirm = {
                                 confirmFactor = null
@@ -315,7 +315,7 @@ fun SecurityScreen(
                 Spacer(Modifier.height(6.dp))
             }
             Text(
-                text = "이메일 6자리 코드가 로그인과 가입 확인에 실제로 쓰입니다. 인증 앱(TOTP) 2단계 인증은 계정 서버의 MFA 설정을 켜면 등록할 수 있으며, 지금은 서버 상태를 그대로 보여 줍니다.",
+                text = "이메일 8자리 코드가 로그인과 가입 확인에 실제로 쓰입니다. 인증 앱(TOTP) 2단계 인증은 계정 서버의 MFA 설정을 켜면 등록할 수 있으며, 지금은 서버 상태를 그대로 보여 줍니다.",
                 color = LkColors.Ink3,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
@@ -338,7 +338,7 @@ fun SecurityScreen(
             RecoveryItem(
                 number = "02",
                 title = "코드가 오지 않을 때",
-                body = "스팸함을 먼저 확인하고, 이메일 6자리 코드 설정 화면의 [테스트 코드 다시 보내기]를 눌러 주세요. 너무 자주 요청하면 1분 정도 기다려야 합니다. 계속 안 오면 비밀번호 로그인을 쓸 수 있습니다."
+                body = "스팸함을 먼저 확인하고, 이메일 8자리 코드 설정 화면의 [테스트 코드 다시 보내기]를 눌러 주세요. 너무 자주 요청하면 1분 정도 기다려야 합니다. 계속 안 오면 비밀번호 로그인을 쓸 수 있습니다."
             )
             RecoveryItem(
                 number = "03",

@@ -62,7 +62,7 @@ private data class Faq(val q: String, val a: String)
 private val STEPS = listOf(
     Step(
         "01", "가입 · 로그인",
-        "이메일 6자리 코드, 비밀번호, Google 계정 중 편한 방법으로 LK 계정에 로그인합니다. 이메일 6자리 코드는 가입 확인과 코드 로그인에 실제로 쓰입니다.",
+        "이메일 8자리 코드, 비밀번호, Google 계정 중 편한 방법으로 LK 계정에 로그인합니다. 이메일 8자리 코드는 가입 확인과 코드 로그인에 실제로 쓰입니다.",
         "이메일 코드 · Google OAuth · 비밀번호"
     ),
     Step(
@@ -107,13 +107,18 @@ private val FEATURES = listOf(
 
 private val NEWS = listOf(
     News(
+        "2027-01-02", "LK 계정 Android v1.0.2 — 이메일 코드 8자리 · 비밀번호 8자 · 현재 비밀번호 확인",
+        "계정 서버 보안 강화에 맞춰 이메일 인증 코드를 8자리로, 신규 가입과 비밀번호 변경을 8자 이상으로 통일했습니다. 비밀번호를 바꿀 때는 현재 비밀번호를 함께 확인하며, 기존 6~7자 비밀번호 계정의 로그인은 그대로 됩니다. 인증 앱(TOTP) 코드는 8자리를 유지합니다.",
+        "Android v1.0.2 · 8자리 코드 · 8자 비밀번호"
+    ),
+    News(
         "2026-12-30", "LK 계정 Android v1.0.1 — 보안 항목 바로가기 · 인라인 계정 탈퇴",
-        "GOLD SHIELD 보안 점수의 각 항목을 누르면 이메일 인증, 비밀번호 변경, 이메일 6자리 코드, 인증 앱(TOTP), 패스키, 기기 세션, 외부 앱 권한 설정으로 바로 이동합니다. 보안 탭 하단에 본인 이메일 입력과 2단계 확인을 거치는 인라인 계정 탈퇴를 추가했고, 로그인·보안·안내 화면에 매트 3D 클레이 일러스트를 넣었습니다.",
+        "GOLD SHIELD 보안 점수의 각 항목을 누르면 이메일 인증, 비밀번호 변경, 이메일 8자리 코드, 인증 앱(TOTP), 패스키, 기기 세션, 외부 앱 권한 설정으로 바로 이동합니다. 보안 탭 하단에 본인 이메일 입력과 2단계 확인을 거치는 인라인 계정 탈퇴를 추가했고, 로그인·보안·안내 화면에 매트 3D 클레이 일러스트를 넣었습니다.",
         "Android v1.0.1 · GOLD SHIELD"
     ),
     News(
         "2026-12-30", "LK 계정 안드로이드 앱 v1.0.0 공개",
-        "이메일 6자리 코드 로그인, GOLD SHIELD 보안 센터, 연결된 서비스 동기화 상태, 기기 세션 원격 로그아웃, Creamy Browser QR 기기 페어링, 소개·FAQ를 담은 첫 안드로이드 앱입니다. Velo Store에서 설치할 수 있습니다.",
+        "이메일 8자리 코드 로그인, GOLD SHIELD 보안 센터, 연결된 서비스 동기화 상태, 기기 세션 원격 로그아웃, Creamy Browser QR 기기 페어링, 소개·FAQ를 담은 첫 안드로이드 앱입니다. Velo Store에서 설치할 수 있습니다.",
         "Android · Velo Store"
     ),
     News(
@@ -122,9 +127,9 @@ private val NEWS = listOf(
         "auth.html · oauth.html · lk-account.html"
     ),
     News(
-        "2026-12-19", "이메일 6자리 인증 코드 HTML 카드 통일",
-        "가입 확인과 로그인용 인증 메일을 한국어 6자리 코드 카드로 통일했습니다. oauth.html의 디자인 토큰에 맞춰 메일 템플릿을 정리했습니다.",
-        "Gmail Custom SMTP · 6자리 코드"
+        "2026-12-19", "이메일 8자리 인증 코드 HTML 카드 통일",
+        "가입 확인과 로그인용 인증 메일을 한국어 8자리 코드 카드로 통일했습니다. oauth.html의 디자인 토큰에 맞춰 메일 템플릿을 정리했습니다.",
+        "Gmail Custom SMTP · 8자리 코드"
     ),
     News(
         "2026-11-21", "실시간 기기 세션 · 원격 로그아웃 · Google OAuth drive.file 연결",
@@ -135,8 +140,8 @@ private val NEWS = listOf(
 
 private val FAQS = listOf(
     Faq(
-        "이메일 6자리 코드가 오지 않을 때는?",
-        "스팸함을 먼저 확인하고, 코드 화면의 [코드 다시 보내기]를 눌러 주세요. 너무 자주 요청하면 1분 정도 기다려야 합니다. LK 계정은 Gmail Custom SMTP로 코드 메일을 보내며, Magic link or OTP와 Confirm sign up 템플릿 모두 한국어 6자리 코드 카드로 발송됩니다. 계속 안 오면 비밀번호 로그인이나 Google 계정을 쓸 수 있습니다."
+        "이메일 8자리 코드가 오지 않을 때는?",
+        "스팸함을 먼저 확인하고, 코드 화면의 [코드 다시 보내기]를 눌러 주세요. 너무 자주 요청하면 1분 정도 기다려야 합니다. LK 계정은 Gmail Custom SMTP로 코드 메일을 보내며, Magic link or OTP와 Confirm sign up 템플릿 모두 한국어 8자리 코드 카드로 발송됩니다. 계속 안 오면 비밀번호 로그인이나 Google 계정을 쓸 수 있습니다."
     ),
     Faq(
         "기기를 잃어버렸을 때 어떻게 하나요?",
@@ -148,7 +153,7 @@ private val FAQS = listOf(
     ),
     Faq(
         "패스키·2단계 인증은 지금 쓸 수 있나요?",
-        "이메일 6자리 코드는 가입 확인과 코드 로그인에 지금도 쓰입니다. 패스키(WebAuthn)는 계정 서버의 패스키 기능이 켜지면 등록할 수 있으며, 현재 서버 설정은 꺼짐(passkeys_enabled=false)으로 안내합니다. 인증 앱(TOTP) 2단계 인증도 계정 서버의 MFA 설정을 켜면 등록할 수 있습니다. 쓰지 못하는 기능을 쓸 수 있는 것처럼 표시하지 않습니다."
+        "이메일 8자리 코드는 가입 확인과 코드 로그인에 지금도 쓰입니다. 패스키(WebAuthn)는 계정 서버의 패스키 기능이 켜지면 등록할 수 있으며, 현재 서버 설정은 꺼짐(passkeys_enabled=false)으로 안내합니다. 인증 앱(TOTP) 2단계 인증도 계정 서버의 MFA 설정을 켜면 등록할 수 있습니다. 쓰지 못하는 기능을 쓸 수 있는 것처럼 표시하지 않습니다."
     ),
     Faq(
         "QR 기기 페어링은 어떻게 쓰나요?",
@@ -204,7 +209,7 @@ fun InfoScreen(state: LkUiState, onBack: (() -> Unit)?) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "LK Group의 모든 서비스가 같은 LK 계정으로 이어집니다. 이메일 6자리 코드 로그인, GOLD SHIELD 보안 점수, 연결된 서비스의 동기화 상태와 기기 세션을 한곳에서 관리하세요.",
+                "LK Group의 모든 서비스가 같은 LK 계정으로 이어집니다. 이메일 8자리 코드 로그인, GOLD SHIELD 보안 점수, 연결된 서비스의 동기화 상태와 기기 세션을 한곳에서 관리하세요.",
                 color = LkColors.Ink3,
                 fontSize = 13.sp,
                 lineHeight = 19.sp
@@ -358,7 +363,7 @@ fun InfoScreen(state: LkUiState, onBack: (() -> Unit)?) {
             KvRow("웹 QR(lkid://) 타기기 승인 채널", value = "서버 승인 채널 없음 · 로컬 검증만")
             Spacer(Modifier.height(6.dp))
             Text(
-                "이 앱은 위 기능을 쓸 수 있는 것처럼 표시하지 않습니다. 실제로 동작하는 것은 이메일 6자리 코드 로그인·가입 확인, 세션 자동 갱신, 기기 세션(user_sessions) 원격 로그아웃, 동기화 허브(user_sync_data), Creamy Browser QR(creamy-pair:#…) 기기 승인입니다.",
+                "이 앱은 위 기능을 쓸 수 있는 것처럼 표시하지 않습니다. 실제로 동작하는 것은 이메일 8자리 코드 로그인·가입 확인, 세션 자동 갱신, 기기 세션(user_sessions) 원격 로그아웃, 동기화 허브(user_sync_data), Creamy Browser QR(creamy-pair:#…) 기기 승인입니다.",
                 color = LkColors.Ink3,
                 fontSize = 12.sp,
                 lineHeight = 17.sp

@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.lkgroup.lkaccount.AccountViewModel
 import com.lkgroup.lkaccount.LkUiState
 import com.lkgroup.lkaccount.R
+import com.lkgroup.lkaccount.data.AuthRules
 import com.lkgroup.lkaccount.data.ErrorText
 import com.lkgroup.lkaccount.data.LkConfig
 import com.lkgroup.lkaccount.ui.theme.LkColors
@@ -120,6 +121,10 @@ fun LoginScreen(
     fun sendCode(signupFlow: Boolean) {
         if (busy) return
         if (!validMail()) return
+        if (signupFlow && !AuthRules.newPasswordOk(password)) {
+            error = "비밀번호는 8자 이상이어야 합니다."
+            return
+        }
         val mail = email.trim().lowercase()
         busy = true
         busyLabel = "코드를 보내는 중…"
@@ -136,7 +141,7 @@ fun LoginScreen(
                     step = "code"
                     code = ""
                     resendIn = 60
-                    info = "인증 메일을 보냈습니다. 메일함(또는 스팸함)에서 6자리 코드를 확인해 주세요."
+                    info = "인증 메일을 보냈습니다. 메일함(또는 스팸함)에서 8자리 코드를 확인해 주세요."
                     return@launch
                 }
                 val msg = r.error?.message.orEmpty()
@@ -154,7 +159,7 @@ fun LoginScreen(
                     step = "code"
                     code = ""
                     resendIn = 60
-                    info = "코드를 보냈습니다. 메일함(또는 스팸함)에서 6자리 코드를 확인해 주세요."
+                    info = "코드를 보냈습니다. 메일함(또는 스팸함)에서 8자리 코드를 확인해 주세요."
                 } else {
                     error = ErrorText.auth(r.error)
                 }
@@ -165,8 +170,8 @@ fun LoginScreen(
     fun verifyCode() {
         if (busy) return
         val c = code.filter { it.isDigit() }
-        if (c.length < LkConfig.OTP_MIN_LEN) {
-            error = "6자리 코드를 모두 넣어 주세요."
+        if (!AuthRules.emailOtpComplete(c)) {
+            error = "8자리 코드를 모두 넣어 주세요."
             return
         }
         busy = true
@@ -204,8 +209,9 @@ fun LoginScreen(
     fun passwordLogin() {
         if (busy) return
         if (!validMail()) return
-        if (password.length < 6) {
-            error = "비밀번호는 6자 이상이어야 합니다."
+        /* 기존 6~7자 비밀번호 계정도 로그인할 수 있도록 길이로 막지 않는다(서버가 판정). */
+        if (!AuthRules.loginPasswordUsable(password)) {
+            error = "비밀번호를 입력해 주세요."
             return
         }
         busy = true
@@ -294,7 +300,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(6.dp))
                 Text("LK 계정으로 로그인", color = LkColors.Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
                 Spacer(Modifier.height(4.dp))
-                Text("이메일 주소를 입력하면 6자리 코드를 보내 드립니다.", color = LkColors.Muted, fontSize = 12.5.sp, lineHeight = 18.sp)
+                Text("이메일 주소를 입력하면 8자리 코드를 보내 드립니다.", color = LkColors.Muted, fontSize = 12.5.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(14.dp))
                 FieldLabel("이메일 주소")
                 OutlinedTextField(
@@ -315,14 +321,14 @@ fun LoginScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 PrimaryButton(
-                    text = if (busy) busyLabel else "계속하기 (6자리 코드 발송)",
+                    text = if (busy) busyLabel else "계속하기 (8자리 코드 발송)",
                     onClick = { sendCode(false) },
                     loading = busy,
                     enabled = email.isNotBlank()
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "이메일 6자리 코드는 가입 확인과 코드 로그인에 실제로 쓰입니다.",
+                    text = "이메일 8자리 코드는 가입 확인과 코드 로그인에 실제로 쓰입니다.",
                     color = LkColors.Muted,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp
@@ -338,7 +344,7 @@ fun LoginScreen(
                 SectionLabel("이메일 인증")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (codeKind == "signup") "이메일 주소를 확인해 주세요" else "6자리 코드를 넣어 주세요",
+                    text = if (codeKind == "signup") "이메일 주소를 확인해 주세요" else "8자리 코드를 넣어 주세요",
                     color = LkColors.Ink,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -348,7 +354,7 @@ fun LoginScreen(
                 Text(email, color = LkColors.Ink2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 InlineNotice(
-                    text = "메일함(또는 스팸함)에서 6자리 코드를 확인해 아래에 넣어 주세요. 코드를 넣으면 바로 로그인됩니다.",
+                    text = "메일함(또는 스팸함)에서 8자리 코드를 확인해 아래에 넣어 주세요. 코드를 넣으면 바로 로그인됩니다.",
                     icon = Icons.Outlined.MailOutline
                 )
                 if (info.isNotBlank()) {
@@ -366,7 +372,7 @@ fun LoginScreen(
                     text = if (busy) busyLabel else if (codeKind == "signup") "인증 완료" else "로그인",
                     onClick = { verifyCode() },
                     loading = busy,
-                    enabled = code.filter { it.isDigit() }.length >= LkConfig.OTP_MIN_LEN
+                    enabled = AuthRules.emailOtpComplete(code)
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -418,7 +424,7 @@ fun LoginScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (pwSignup) "이메일과 6자 이상의 비밀번호로 계정을 만든 뒤, 메일로 받은 6자리 코드로 확인합니다."
+                    text = if (pwSignup) "이메일과 8자 이상의 비밀번호로 계정을 만든 뒤, 메일로 받은 8자리 코드로 확인합니다."
                     else "이메일과 비밀번호를 이미 쓰고 있다면 바로 로그인할 수 있습니다.",
                     color = LkColors.Muted,
                     fontSize = 12.5.sp,
@@ -438,7 +444,7 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(10.dp))
-                FieldLabel("비밀번호 (6자 이상)")
+                FieldLabel(if (pwSignup) "비밀번호 (8자 이상)" else "비밀번호")
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
@@ -461,7 +467,7 @@ fun LoginScreen(
                     text = if (busy) busyLabel else if (pwSignup) "계정 만들기 (인증 코드 발송)" else "비밀번호로 로그인",
                     onClick = { if (pwSignup) sendCode(true) else passwordLogin() },
                     loading = busy,
-                    enabled = email.isNotBlank() && password.length >= 6
+                    enabled = email.isNotBlank() && (if (pwSignup) AuthRules.newPasswordOk(password) else AuthRules.loginPasswordUsable(password))
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -569,12 +575,13 @@ fun OtpField(
     value: String,
     onChange: (String) -> Unit,
     enabled: Boolean,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    maxLen: Int = AuthRules.EMAIL_OTP_LEN
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val digits = value.filter { it.isDigit() }.take(LkConfig.OTP_MAX_LEN)
-    val cellCount = if (digits.length > 6) 8 else 6
+    val digits = value.filter { it.isDigit() }.take(maxLen)
+    val cellCount = maxLen
     val shape = RoundedCornerShape(12.dp)
 
     Box(Modifier.fillMaxWidth().clickable(enabled = enabled) { focusRequester.requestFocus() }) {
@@ -606,7 +613,7 @@ fun OtpField(
         }
         BasicTextField(
             value = digits,
-            onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(LkConfig.OTP_MAX_LEN)) },
+            onValueChange = { v -> onChange(v.filter { it.isDigit() }.take(maxLen)) },
             enabled = enabled,
             singleLine = true,
             textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),

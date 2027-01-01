@@ -23,7 +23,7 @@ data class ScoreResult(
  * 점수와 배지는 실제로 켜져 있는 기능만 반영하고, 서버 설정이 필요한 기능은 0점 처리한 채
  * 그대로 "추가 설정 필요" 로 안내한다.
  *
- * 항목은 7개이며 배점 합은 100점이다(이메일 20 · 로그인 15 · 6자리 코드 15 · TOTP 10 ·
+ * 항목은 7개이며 배점 합은 100점이다(이메일 20 · 로그인 15 · 8자리 코드 15 · TOTP 10 ·
  * 패스키 20 · 기기 세션 10 · 외부 앱 권한 10). 총점은 항상 items.sumOf { it.pts } 로 계산한다.
  * (스크린샷에서 6개 항목 합 60이 70점과 달라 보인 것은 화면 아래로 잘린 7번째
  *  "외부 앱 권한 10/10" 이 빠져서다.)
@@ -51,13 +51,13 @@ object GoldShield {
             ScoreItem(
                 key = "login",
                 label = "로그인 보호",
-                note = if (provider == "google") "Google 계정 보안으로 로그인합니다." else "비밀번호(6자 이상)로 로그인합니다.",
+                note = if (provider == "google") "Google 계정 보안으로 로그인합니다." else "비밀번호(8자 이상)로 로그인합니다.",
                 pts = if (loginOk) 15 else 0,
                 max = 15
             ),
             ScoreItem(
                 key = "emailcode",
-                label = "이메일 6자리 코드",
+                label = "이메일 8자리 코드",
                 note = "가입 확인과 코드 로그인에 실제로 쓰입니다.",
                 pts = 15,
                 max = 15
@@ -131,7 +131,7 @@ enum class SecurityDestination(
 ) {
     EMAIL("email", "이메일 인증", "이메일 인증 상태와 인증 메일 다시 보내기"),
     PASSWORD("login", "로그인 보호", "비밀번호 변경과 재설정"),
-    EMAIL_CODE("emailcode", "이메일 6자리 코드", "6자리 코드 테스트와 다시 보내기"),
+    EMAIL_CODE("emailcode", "이메일 8자리 코드", "8자리 코드 테스트와 다시 보내기"),
     TOTP("totp", "인증 앱 (TOTP) 2단계 인증", "인증 앱 등록과 해제"),
     PASSKEY("passkey", "패스키 (지문 · 얼굴)", "패스키 상태와 등록 안내"),
     DEVICES("devices", "기기 세션 관리", "연결된 기기 세션과 원격 로그아웃"),

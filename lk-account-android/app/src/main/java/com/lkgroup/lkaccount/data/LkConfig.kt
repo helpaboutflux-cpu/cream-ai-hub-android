@@ -21,7 +21,8 @@ object LkConfig {
     /** user_sessions.app_name 에 기록되는 이 앱의 이름. */
     const val APP_NAME = "LK 계정 앱"
 
-    /** OTP 코드는 6자리(과거 8자리 설정 시절 코드도 받도록 8자리까지 허용). */
+    /** 이메일 OTP 코드는 8자리(2027-01-02 서버 정책). 인증 앱(TOTP)은 별도로 6자리다. */
     const val OTP_MAX_LEN = 8
-    const val OTP_MIN_LEN = 6
+    const val OTP_MIN_LEN = 8
+    const val TOTP_LEN = 6
 }
