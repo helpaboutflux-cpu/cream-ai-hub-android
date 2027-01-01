@@ -221,7 +221,7 @@
     $('submitLabel').textContent = m === 'signin' ? '로그인' : '가입하기';
     $('forgotBtn').classList.toggle('hidden', m !== 'signin');
     $('pw').autocomplete = m === 'signin' ? 'current-password' : 'new-password';
-    $('pw').placeholder = m === 'signin' ? '비밀번호' : '비밀번호 (6자 이상)';
+    $('pw').placeholder = m === 'signin' ? '비밀번호' : '비밀번호 (8자 이상)';
     msg('');
   }
 
@@ -238,7 +238,7 @@
     }
   }
 
-  /* ---------------- 이메일 6자리 코드 ---------------- */
+  /* ---------------- 이메일 8자리 코드 ---------------- */
   var codeBusy = false;
   function codeMsg(text, kind) {
     var el = $('codeMsg');
@@ -257,11 +257,11 @@
     $('confirmMail').textContent = String(email || '').trim() || '입력한 이메일';
     if (codeKind === 'login') {
       $('confirmTitle').textContent = '이메일로 로그인 코드를 보냈습니다';
-      $('confirmDesc').innerHTML = '메일함(또는 스팸함)에서 <b>6자리 코드</b>를 확인해 아래에 넣어 주세요. 코드를 넣으면 바로 로그인됩니다.';
+      $('confirmDesc').innerHTML = '메일함(또는 스팸함)에서 <b>8자리 코드</b>를 확인해 아래에 넣어 주세요. 코드를 넣으면 바로 로그인됩니다.';
       $('resendLabel').textContent = '로그인 코드 다시 보내기';
     } else {
       $('confirmTitle').textContent = '이메일 주소를 확인해 주세요';
-      $('confirmDesc').innerHTML = '인증 메일을 보냈습니다. 메일함(또는 스팸함)에서 <b>6자리 코드</b>를 확인해 아래에 넣어 주세요.';
+      $('confirmDesc').innerHTML = '인증 메일을 보냈습니다. 메일함(또는 스팸함)에서 <b>8자리 코드</b>를 확인해 아래에 넣어 주세요.';
       $('resendLabel').textContent = '인증 메일 다시 보내기';
     }
     confirmMsg('');
@@ -815,8 +815,8 @@
     var pkOn = state.pk.server === true;
     var items = [
       { key: 'email', label: '이메일 인증', ok: emailOk, pts: emailOk ? 20 : 0, max: 20, note: emailOk ? '이메일 인증을 마쳤습니다.' : '이메일 인증이 아직 남아 있습니다.' },
-      { key: 'login', label: '로그인 보호', ok: loginOk, pts: loginOk ? 15 : 0, max: 15, note: p === 'google' ? 'Google 계정 보안으로 로그인합니다.' : '비밀번호(6자 이상)로 로그인합니다.' },
-      { key: 'emailcode', label: '이메일 6자리 코드', ok: true, pts: 15, max: 15, note: '가입 확인과 코드 로그인에 실제로 쓰입니다.' },
+      { key: 'login', label: '로그인 보호', ok: loginOk, pts: loginOk ? 15 : 0, max: 15, note: p === 'google' ? 'Google 계정 보안으로 로그인합니다.' : '비밀번호(8자 이상)로 로그인합니다.' },
+      { key: 'emailcode', label: '이메일 8자리 코드', ok: true, pts: 15, max: 15, note: '가입 확인과 코드 로그인에 실제로 쓰입니다.' },
       { key: 'totp', label: '인증 앱 (TOTP) 2단계 인증', ok: totp, pts: totp ? 10 : 0, max: 10, note: totp ? '인증 앱이 등록되어 있습니다.' : '계정 서버 MFA 설정 후 등록할 수 있습니다.' },
       { key: 'passkey', label: '패스키 (지문 · 얼굴)', ok: pkOn, pts: pkOn ? 20 : 0, max: 20, note: pkOn ? '계정 서버 패스키가 켜져 있습니다.' : '계정 서버 WebAuthn(RP) 설정 전이라 점수에 아직 넣지 않습니다.' },
       { key: 'devices', label: '기기 세션 관리', ok: others === 0, pts: others === 0 ? 10 : (others === 1 ? 6 : 3), max: 10, note: others === 0 ? '다른 기기에서 로그인된 세션이 없습니다.' : '다른 기기 세션 ' + others + '대가 로그인되어 있습니다.' },
@@ -1062,7 +1062,7 @@
     set('psIssued', !u ? '-' : (exp ? whenFull(exp - 3600000) : '확인할 수 없음'));
     set('psExp', !u ? '-' : (exp ? whenFull(exp) : '세션 토큰 유지 중'));
     var totpOn = !!(state.mfa.factors && state.mfa.factors.some(function (f) { return f && f.factor_type === 'totp' && f.status === 'verified'; }));
-    set('ps2fa', !u ? '-' : (totpOn ? '이메일 코드 + 인증 앱(TOTP)' : '이메일 6자리 코드 사용 중'));
+    set('ps2fa', !u ? '-' : (totpOn ? '이메일 코드 + 인증 앱(TOTP)' : '이메일 8자리 코드 사용 중'));
     var grants = (state.grants || []).filter(function (g) { return g && !g.revoked_at; });
     set('psGrants', !u ? '-' : (state.grantsErr ? '확인 불가' : grants.length + '개'));
     var pgn = $('psGuestNote'); if (pgn) pgn.classList.toggle('hidden', !!u);
@@ -1848,19 +1848,36 @@
     }
   }
   function changePw() {
+    var cur = $('pwCur') ? ($('pwCur').value || '') : '';
     var a = $('pwNew').value || '', b = $('pwNew2').value || '';
     if (!state.user) { note('pwState', '로그인 후 바꿀 수 있습니다.', 'err'); return; }
-    if (a.length < 6) { note('pwState', '새 비밀번호는 6자 이상이어야 합니다.', 'err'); return; }
+    if (!cur) { note('pwState', '현재 비밀번호를 입력해 주세요.', 'err'); return; }
+    if (a.length < 8) { note('pwState', '새 비밀번호는 8자 이상이어야 합니다.', 'err'); return; }
     if (a !== b) { note('pwState', '두 비밀번호가 서로 다릅니다.', 'err'); return; }
     if (!window.LemonCloud || !LemonCloud.updateUser) { note('pwState', '지금은 비밀번호를 바꿀 수 없습니다.', 'err'); return; }
     note('pwState', '바꾸는 중');
-    LemonCloud.updateUser({ password: a }).then(function () {
+    /* Supabase가 켜 둔 '현재 비밀번호 요구'와 '보안 비밀번호 변경(24시간 지난 세션은 재인증)'에 맞춰
+       current_password를 함께 보내고, 서버가 돌려주는 error_code를 안내로 바꾼다. */
+    LemonCloud.updateUser({ password: a, current_password: cur }).then(function () {
+      if ($('pwCur')) $('pwCur').value = '';
       $('pwNew').value = ''; $('pwNew2').value = '';
       note('pwState', '비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 씁니다.', 'ok');
       sMsg('비밀번호를 바꿨습니다.', 'ok');
     }, function (err) {
+      var d = (err && err.data) || {};
+      var code = String(d.error_code || '');
       var m = (err && err.message) || '바꾸지 못했습니다.';
-      if (/Password should be/i.test(m)) m = '비밀번호는 6자 이상이어야 합니다.';
+      if (code === 'reauthentication_needed' || /reauthentication/i.test(m)) {
+        m = '보안을 위해 최근 로그인 확인이 필요합니다. 로그아웃한 뒤 다시 로그인하고 비밀번호를 바꿔 주세요.';
+      } else if (code === 'current_password_required') {
+        m = '현재 비밀번호를 입력해 주세요.';
+      } else if (code === 'current_password_invalid' || /current password/i.test(m)) {
+        m = '현재 비밀번호가 올바르지 않습니다.';
+      } else if (code === 'same_password' || /should be different/i.test(m)) {
+        m = '새 비밀번호가 지금 쓰는 비밀번호와 같습니다. 다른 비밀번호를 입력해 주세요.';
+      } else if (code === 'weak_password' || /Password should be|at least|weak/i.test(m)) {
+        m = '새 비밀번호는 8자 이상이어야 합니다.';
+      }
       note('pwState', m, 'err');
     });
   }
@@ -2292,11 +2309,11 @@
       $('otpBtn').disabled = true; $('otpSpin').classList.remove('hidden'); $('otpLabel').textContent = '코드를 보내는 중…';
       msg('');
       sendOtp(email).then(function () {
-        busy = false; $('otpBtn').disabled = false; $('otpSpin').classList.add('hidden'); $('otpLabel').textContent = '계속하기 (6자리 코드 발송)';
+        busy = false; $('otpBtn').disabled = false; $('otpSpin').classList.add('hidden'); $('otpLabel').textContent = '계속하기 (8자리 코드 발송)';
         rememberSignupEmail(email);
         showConfirm(email, 'login');
       }, function (err) {
-        busy = false; $('otpBtn').disabled = false; $('otpSpin').classList.add('hidden'); $('otpLabel').textContent = '계속하기 (6자리 코드 발송)';
+        busy = false; $('otpBtn').disabled = false; $('otpSpin').classList.add('hidden'); $('otpLabel').textContent = '계속하기 (8자리 코드 발송)';
         msg(authErrText(err, '코드를 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.'), 'err');
       });
     });
@@ -2329,7 +2346,9 @@
       if (busy) return;
       if (!cloudOk()) { msg('클라우드 로그인이 아직 설정되지 않았습니다.', 'info'); return; }
       var email = $('email').value.trim(), pw = $('pw').value;
-      if (!email || pw.length < 6) { msg('이메일과 6자 이상의 비밀번호를 입력하세요.', 'err'); return; }
+      /* 새 비밀번호 최소 길이는 8자이지만, 기존에 6~7자 비밀번호를 쓰는 계정이 로그인하지 못하면 안 되므로
+         가입할 때만 8자를 요구합니다. */
+      if (!email || !pw || (mode === 'signup' && pw.length < 8)) { msg(mode === 'signup' ? '이메일과 8자 이상의 비밀번호를 입력하세요.' : '이메일과 비밀번호를 입력하세요.', 'err'); return; }
       msg('');
       busy = true; $('submitBtn').disabled = true; $('submitSpin').classList.remove('hidden'); $('submitLabel').textContent = mode === 'signin' ? '로그인 중…' : '가입 중…';
       var p = mode === 'signin' ? LemonCloud.signIn(email, pw) : LemonCloud.signUp(email, pw);
@@ -2346,8 +2365,8 @@
         var m = (err && err.message) || '오류가 발생했습니다.';
         if (/Invalid login credentials/i.test(m)) m = '이메일 또는 비밀번호가 올바르지 않습니다.';
         else if (/already registered/i.test(m)) m = '이미 가입된 이메일입니다. 로그인해 주세요.';
-        else if (/Email not confirmed/i.test(m)) m = '이메일 인증이 필요합니다. 받은 메일의 6자리 코드로 인증을 마친 뒤 로그인하세요.';
-        else if (/Password should be/i.test(m)) m = '비밀번호는 6자 이상이어야 합니다.';
+        else if (/Email not confirmed/i.test(m)) m = '이메일 인증이 필요합니다. 받은 메일의 8자리 코드로 인증을 마친 뒤 로그인하세요.';
+        else if (/Password should be/i.test(m)) m = '비밀번호는 8자 이상이어야 합니다.';
         msg(m, 'err');
       });
     });
@@ -2396,7 +2415,7 @@
       var btn = $('codeBtn');
       var mail = ($('confirmMail').textContent || '').trim();
       var code = String(($('codeInput') && $('codeInput').value) || '').replace(/\D/g, '').slice(0, 8);
-      if (!codeUsable(code.length)) { codeMsg('6자리 코드를 넣어 주세요.', 'err'); return; }
+      if (!codeUsable(code.length)) { codeMsg('8자리 코드를 넣어 주세요.', 'err'); return; }
       codeBusy = true; codeMsg(''); btn.disabled = true; btn.textContent = '확인 중…';
       var done = false;
       function restore() { codeBusy = false; btn.textContent = '인증 완료'; }
