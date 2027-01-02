@@ -26,8 +26,8 @@ android {
         applicationId = "com.lkgroup.lkaccount"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
 
         // Phone ABIs only — keeps the bundled ML Kit barcode native lib from shipping x86 emulator copies.
         ndk {

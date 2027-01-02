@@ -502,5 +502,38 @@ class LkApi(
         return ApiResult.err(e.status, e.code, e.message)
     }
 
+    // ---------------- RPC: LK 웹 QR 로그인 승인 (lk_qr_*) ----------------
+
+    /** POST /rest/v1/rpc/lk_qr_peek { p_code } — anon. 승인 전 코드 상태·요청 기기 라벨 확인. */
+    suspend fun qrPeek(code: String): ApiResult<QrPeek> {
+        val body = JSONObject().put("p_code", code).toString()
+        return toResult(exec("POST", "/rest/v1/rpc/lk_qr_peek", null, body)) { o ->
+            QrPeek(
+                statusRaw = o.str("status"),
+                state = LkQr.stateOf(o.str("status")),
+                expiresAtMs = parseIsoMs(o.str("expires_at")),
+                requesterLabel = o.str("requester_label")
+            )
+        }
+    }
+
+    /** POST /rest/v1/rpc/lk_qr_approve { p_code } — 로그인한 사용자의 access token 으로만 승인된다. */
+    suspend fun qrApprove(accessToken: String, code: String): ApiResult<QrApprove> {
+        val body = JSONObject().put("p_code", code).toString()
+        return toResult(exec("POST", "/rest/v1/rpc/lk_qr_approve", accessToken, body)) { o ->
+            QrApprove(
+                statusRaw = o.str("status"),
+                email = o.str("email"),
+                expiresAtMs = parseIsoMs(o.str("expires_at"))
+            )
+        }
+    }
+
+    private fun parseIsoMs(s: String): Long = try {
+        if (s.isBlank()) 0L else java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli()
+    } catch (e: Exception) {
+        0L
+    }
+
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 }

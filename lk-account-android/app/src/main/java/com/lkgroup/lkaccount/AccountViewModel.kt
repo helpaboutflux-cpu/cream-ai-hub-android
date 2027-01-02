@@ -15,8 +15,10 @@ import com.lkgroup.lkaccount.data.Factor
 import com.lkgroup.lkaccount.data.Grant
 import com.lkgroup.lkaccount.data.LkApi
 import com.lkgroup.lkaccount.data.LkConfig
+import com.lkgroup.lkaccount.data.LkQr
 import com.lkgroup.lkaccount.data.PairParse
 import com.lkgroup.lkaccount.data.PairParser
+import com.lkgroup.lkaccount.data.QrReqState
 import com.lkgroup.lkaccount.data.Session
 import com.lkgroup.lkaccount.data.SessionPayload
 import com.lkgroup.lkaccount.data.SessionStore
@@ -44,7 +46,20 @@ sealed interface PairOutcome {
         val refreshed: Boolean
     ) : PairOutcome
 
-    data class Lkid(val code: String) : PairOutcome
+    /**
+     * LK 계정 웹 QR 로그인(lkid://login?approve=CODE) 승인 요청.
+     * state 가 null 이면 서버에 코드 상태를 확인하는 중이다.
+     */
+    data class Lkid(
+        val code: String,
+        val state: QrReqState? = null,
+        val requesterLabel: String = "",
+        val expiresAtMs: Long = 0L,
+        val message: String = ""
+    ) : PairOutcome
+
+    /** PC 브라우저 로그인을 승인했다. email 은 승인한(로그인된) 계정. */
+    data class LkidApproved(val code: String, val email: String) : PairOutcome
     data class Invalid(val message: String) : PairOutcome
     data class Approved(val email: String) : PairOutcome
 }
@@ -701,8 +716,29 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(pair = it.pair.copy(checking = false, outcome = PairOutcome.Invalid(p.reason)))
             }
 
-            is PairParse.LkidApprove -> _state.update {
-                it.copy(pair = it.pair.copy(checking = false, outcome = PairOutcome.Lkid(p.code)))
+            is PairParse.LkidApprove -> {
+                _state.update {
+                    it.copy(pair = it.pair.copy(checking = false, outcome = PairOutcome.Lkid(code = p.code, state = null)))
+                }
+                val pk = api.qrPeek(p.code)
+                val v = pk.value
+                if (pk.ok && v != null) {
+                    _state.update {
+                        it.copy(pair = it.pair.copy(outcome = PairOutcome.Lkid(
+                            code = p.code,
+                            state = v.state,
+                            requesterLabel = v.requesterLabel,
+                            expiresAtMs = v.expiresAtMs,
+                            message = if (v.state == QrReqState.PENDING) "" else LkQr.stateMessage(v.state)
+                        )))
+                    }
+                } else {
+                    _state.update {
+                        it.copy(pair = it.pair.copy(outcome = PairOutcome.Lkid(
+                            code = p.code, state = QrReqState.ERROR, message = LkQr.approveErrorText(pk.error)
+                        )))
+                    }
+                }
             }
 
             is PairParse.CreamyPair -> {
@@ -797,6 +833,37 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
                         outcome = PairOutcome.Invalid("승인 직전에 토큰이 만료되었습니다. 다른 기기에서 QR을 새로 만들어 주세요.")
                     )
                 )
+            }
+        }
+    }
+
+    /** lkid:// 승인 — 로그인된 사용자의 JWT 로 lk_qr_approve 를 호출한다. 이 기기의 세션은 바꾸지 않는다. */
+    fun approveLkid() {
+        val o = _state.value.pair.outcome as? PairOutcome.Lkid ?: return
+        if (o.state != QrReqState.PENDING || _state.value.pair.approving) return
+        if (_state.value.session == null) {
+            _state.update {
+                it.copy(pair = it.pair.copy(outcome = o.copy(message = "승인하려면 먼저 이 기기에서 LK 계정으로 로그인해 주세요.")))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(pair = it.pair.copy(approving = true)) }
+            val r = authed { api.qrApprove(it, o.code) }
+            val v = r.value
+            if (r.ok && v != null && LkQr.approveSucceeded(v.statusRaw)) {
+                val mail = v.email.ifBlank { _state.value.session?.email ?: "" }
+                _state.update {
+                    it.copy(pair = it.pair.copy(approving = false, outcome = PairOutcome.LkidApproved(o.code, mail)))
+                }
+                return@launch
+            }
+            val err = r.error
+            val st = LkQr.failureState(err)
+            val msg = LkQr.approveErrorText(err)
+            _state.update {
+                val cur = it.pair.outcome as? PairOutcome.Lkid ?: o
+                it.copy(pair = it.pair.copy(approving = false, outcome = cur.copy(state = st, message = msg)))
             }
         }
     }

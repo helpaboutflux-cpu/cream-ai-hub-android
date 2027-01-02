@@ -1,14 +1,23 @@
-# LK 계정 — Android (v1.0.2)
+# LK 계정 — Android (v1.0.3)
 
 **하나의 LK 계정으로, 모든 서비스와 기기를 하나로.**
 
 LK Group 통합 계정 `LK 계정`의 안드로이드 앱입니다. `soft-hub` Supabase 프로젝트의 기존 LK 계정 인증 구조
 (`lk-account.html` · `auth.html` · `js/lk-account.js` · `lemon-cloud.js`)와 같은 엔드포인트를 네이티브 Kotlin / Jetpack Compose로 옮겼습니다.
 
-- 패키지 `com.lkgroup.lkaccount` · `versionName 1.0.2` · `versionCode 3` · minSdk 26 / targetSdk 35
+- 패키지 `com.lkgroup.lkaccount` · `versionName 1.0.3` · `versionCode 4` · minSdk 26 / targetSdk 35
 - 디자인: **옵시디언 블랙 `#111827`** + **GOLD SHIELD `#C9972C`** + 흰/밝은 표면(`#FFFFFF` / `#F5F7FA`)
 - 워드마크: 담백한 `LK 계정` 텍스트. 이모지 0건, 팝업/AlertDialog 0건(확인은 인라인 UI, 상세는 전용 화면)
 - 일러스트: 매트 3D 클레이 4종(`res/drawable/lk_clay_*.webp`, 원본 `downloads/lk-clay-*.png`) — 로그인 히어로 · 이메일 코드 · 보안 점수 · 안내 생태계
+
+## v1.0.3 변경 사항 (2027-01-02)
+
+- **LK 계정 웹 QR 로그인(`lkid://login?approve=XXXXXXXX`) 서버 승인 채널 연결**: `auth.html` 로그인 화면의 QR 코드를 [QR 기기 페어링]에서 카메라로 스캔하거나 붙여넣으면, 계정 서버(`soft-hub`)의 `lk_qr_peek`로 요청 기기 라벨·남은 시간을 확인하고 [이 PC 로그인 승인]으로 `lk_qr_approve`를 호출해 그 PC 브라우저 로그인을 실제로 승인합니다.
+  - 승인은 **로그인된 이 기기의 사용자 JWT(Authorization: Bearer)** 로만 가능합니다. 로그인 전에는 코드 형식·상태만 확인하고 "로그인이 필요합니다"를 안내합니다.
+  - 승인 후 PC 브라우저는 자기만의 비밀 열쇠(`poll_secret`)로 `lk_qr_consume`을 호출해 **1회용**으로 결과를 받아 새 Supabase 세션으로 교환합니다. 이 기기의 세션·토큰은 서버로 보내지 않고 그대로 유지됩니다.
+  - 서버 오류를 한국어로 안내: 만료(`expired`) · 이미 승인/취소(`not_pending`) · 없는 코드(`not_found`) · 속도 제한(`rate_limited`) · 로그인 필요 · 네트워크 오류.
+  - 단위 테스트 `LkQrTest` 7개 + `PairParserTest` 1개 추가 (총 42개 통과). `lkid://login?approve=abcd-2345` 처럼 소문자·하이픈이 섞여도 8자리 코드로 정규화합니다.
+  - 안내 화면·FAQ·보안 고지에서 "웹 QR 서버 승인 채널 없음" 문구를 실제 연결 상태로 갱신했습니다. `creamy-pair:#…` 페어링은 그대로입니다.
 
 ## v1.0.2 변경 사항 (2027-01-02)
 
@@ -39,7 +48,7 @@ LK Group 통합 계정 `LK 계정`의 안드로이드 앱입니다. `soft-hub` S
 | 서비스 | VeloMusic · Creamy Browser · Velo Store · Haze · Kite · Rainbow Class · 스톤 아레나 · Velo Maps · LK 계정 — `user_sync_data` 최근 기록으로 동기화 상태 표시, `열기`로 서비스 웹 화면 연결 |
 | 보안 센터 | GOLD SHIELD 점수(항목 7개 = 100점, 누르면 설정 화면으로 이동) · 연결된 기기 세션(`user_sessions`) · 원격 로그아웃 / 다른 기기 모두 로그아웃(인라인 확인) · 패스키 상태 · TOTP 상태 · 복구 안내 · 로그아웃 · 위험 구역(인라인 계정 탈퇴) |
 | 보안 설정 상세 | 이메일 인증 · 로그인 보호(비밀번호 변경) · 이메일 8자리 코드 · 인증 앱(TOTP) · 패스키 · 기기 세션 관리 · 외부 앱 권한 — 보안 탭 안의 서브 화면(뒤로 가기 = 보안 센터) |
-| QR 기기 페어링 | 카메라 QR 스캔(CameraX + ML Kit 번들) 또는 `creamy-pair:#access_token=…&refresh_token=…&expires_in=…&email=…` 붙여넣기 → 계정 서버에서 토큰 검증 → 인라인 승인 → 이 기기 로그인. `lkid://login?approve=…` 링크는 형식만 검증하고 서버 승인 채널이 없다는 점을 정직하게 안내 |
+| QR 기기 페어링 | 카메라 QR 스캔(CameraX + ML Kit 번들) 또는 붙여넣기. `creamy-pair:#access_token=…&refresh_token=…&expires_in=…&email=…` → 계정 서버에서 토큰 검증 → 인라인 승인 → 이 기기 로그인. `lkid://login?approve=…` (LK 계정 웹 QR 로그인) → `lk_qr_peek`로 상태·요청 기기 확인 → [이 PC 로그인 승인] `lk_qr_approve`(로그인된 JWT 필요) → PC 브라우저가 승인 결과를 받아 로그인 |
 | 안내 | 3단계 이용 안내 · 핵심 기능 5가지 · 2026-12-30 v1.0.1/v1.0.0 · 12-29 · 12-19 · 11-21 업데이트 소식 · 인라인 아코디언 FAQ 6문항 · 서버에서 아직 켜지지 않은 기능 고지 · 앱 정보/약관 링크 |
 
 ## 세션과 보안
@@ -79,12 +88,12 @@ LK Group 통합 계정 `LK 계정`의 안드로이드 앱입니다. `soft-hub` S
 | --- | --- | --- |
 | 패스키 (WebAuthn) | `passkeys_enabled = false` (2026-12-30 확인) | "추가 설정 필요 · 서버 꺼짐" 배지, 점수 0점 처리, 상세 화면에서 서버 설정 안내 + 웹 보안 설정 열기 |
 | 인증 앱 (TOTP) 2단계 인증 | `GET /auth/v1/factors` 결과/오류를 그대로 표시, 등록은 서버 MFA 설정 후 가능 | 등록 시작 시 403/404/422면 "서버 MFA 활성화 필요" 안내 + 웹 보안 설정 열기 |
-| 웹 QR (`lkid://login?approve=…`) 다른 기기 승인 | 서버 승인 채널 없음(웹에서도 기기 내 생성·만료만) | 8자리 코드 형식 검증까지 하고 승인 불가를 안내 |
 | 계정 탈퇴 서버 함수 (`delete-account`) | 소스만 작성, **미배포** | 404/네트워크 오류 시 미배포 안내, 로컬 데이터 유지 |
 
 실제로 동작하는 것: 이메일 8자리 코드 로그인·가입 확인, 비밀번호 로그인/가입·변경, 비밀번호 재설정 메일, 토큰 자동 갱신,
 `user_sessions` 기기 목록·원격 로그아웃·다른 기기 모두 로그아웃(`logout?scope=others` 포함), `user_sync_data` 동기화 상태,
-`oauth_grants` 권한 목록·해제(보안 점수 반영), Creamy Browser PC QR(`creamy-pair:#…`) 기기 승인.
+`oauth_grants` 권한 목록·해제(보안 점수 반영), Creamy Browser PC QR(`creamy-pair:#…`) 기기 승인,
+LK 계정 웹 QR(`lkid://login?approve=…`) 로그인 승인(`lk_qr_peek`·`lk_qr_approve`, 서버 SQL `lk_qr_*` RPC).
 
 ## 빌드
 
@@ -94,9 +103,9 @@ LK Group 통합 계정 `LK 계정`의 안드로이드 앱입니다. `soft-hub` S
   (2026-12-30 현재 Pickle GitHub 연결에 `workflows` 쓰기 권한이 없어 저장소 루트 `.github/workflows/` 로 옮기지 못했습니다.
   이 파일을 저장소 루트 `.github/workflows/build-lk-account.yml` 로 복사하면 push / workflow_dispatch 에서 바로 돕니다:
   단위 테스트 → `:app:assembleRelease` → `apksigner`/`aapt2` 검증 → `lk-account-release-apk` 아티팩트 업로드.)
-- v1.0.2 릴리스 APK도 같은 툴체인(Gradle 8.9 · JDK 17 Temurin · AGP 8.7.2 · Kotlin 2.0.21 · compileSdk 35)으로
+- v1.0.3 릴리스 APK도 같은 툴체인(Gradle 8.9 · JDK 17 Temurin · AGP 8.7.2 · Kotlin 2.0.21 · compileSdk 35)으로
   로컬에서 위와 동일한 단계(`:app:testDebugUnitTest` → `:app:assembleRelease` → `apksigner verify` → `aapt2 dump badging`)를
-  실행해 만들었고, `lk-account-v1.0.2` GitHub Release 에 올렸습니다.
+  실행해 만들었고, `lk-account-v1.0.3` GitHub Release 에 올렸습니다.
 
 ```bash
 cd lk-account-android
@@ -116,6 +125,7 @@ app/src/main/java/com/lkgroup/lkaccount/
   data/LkApi.kt                  Auth/REST/Edge Function 엔드포인트 (OkHttp)
   data/SessionStore.kt           EncryptedSharedPreferences
   data/PairParser.kt             creamy-pair:#… / lkid:// 해석 (순수 Kotlin)
+  data/LkQr.kt                   LK 웹 QR 승인 상태·오류 문구·남은 시간 (순수 Kotlin)
   data/GoldShield.kt             보안 점수 모델 + 항목→설정 화면 매핑 (순수 Kotlin)
   data/AccountDeletion.kt        인라인 계정 탈퇴 이메일 확인·실패 문구 (순수 Kotlin)
   data/ServiceCatalog.kt         서비스 목록과 동기화 상태 (순수 Kotlin)
@@ -123,5 +133,6 @@ app/src/main/java/com/lkgroup/lkaccount/
   ui/ …                          Compose 화면과 컴포넌트 (SecurityScreen · SecurityDetailScreens)
 app/src/main/res/drawable/lk_clay_*.webp   매트 3D 클레이 일러스트 4종
 supabase/functions/delete-account/index.ts 계정 탈퇴 Edge Function 소스 (미배포)
+supabase/lk_qr_logins.sql       LK 웹 QR 로그인 승인 채널 SQL (soft-hub 적용 완료 · 2027-01-02)
 app/src/test/…                   JVM 단위 테스트
 ```

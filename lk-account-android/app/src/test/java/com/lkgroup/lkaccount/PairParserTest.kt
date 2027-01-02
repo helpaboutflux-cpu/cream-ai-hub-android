@@ -55,6 +55,18 @@ class PairParserTest {
     fun rejectsLkidLinkWithoutValidCode() {
         val p = PairParser.parse("lkid://login?approve=XX")
         assertTrue(p is PairParse.Invalid)
+        assertTrue(PairParser.parse("lkid://login?approve=ABCD234O") is PairParse.Invalid)
+        assertTrue(PairParser.parse("lkid://login?approve=ABCD23450") is PairParse.Invalid)
+    }
+
+    @Test
+    fun parsesLowercaseAndHyphenatedLkidApproveCode() {
+        val lower = PairParser.parse("lkid://login?approve=abcd2345")
+        assertEquals("ABCD2345", (lower as PairParse.LkidApprove).code)
+        val hyphen = PairParser.parse("lkid://login?approve=ABCD-2345")
+        assertEquals("ABCD2345", (hyphen as PairParse.LkidApprove).code)
+        val upperScheme = PairParser.parse("LKID://LOGIN?approve=2MT94LQF")
+        assertEquals("2MT94LQF", (upperScheme as PairParse.LkidApprove).code)
     }
 
     @Test

@@ -107,6 +107,11 @@ private val FEATURES = listOf(
 
 private val NEWS = listOf(
     News(
+        "2027-01-02", "LK 계정 Android v1.0.3 — 웹 QR 로그인(lkid://) 서버 승인 채널 연결",
+        "LK 계정 웹(auth.html)의 QR 로그인 화면에서 나오는 lkid://login?approve=… 코드를 [QR 기기 페어링]에서 스캔하거나 붙여넣으면, 승인 전에 요청 기기와 승인 계정을 확인한 뒤 [이 PC 로그인 승인]으로 그 PC 브라우저 로그인을 실제로 승인합니다. 승인은 로그인된 계정의 JWT로만 가능하고, 코드는 3분 뒤 만료되며 한 번만 쓸 수 있습니다. 이 기기의 로그인은 그대로 유지됩니다.",
+        "Android v1.0.3 · lkid:// · 서버 승인"
+    ),
+    News(
         "2027-01-02", "LK 계정 Android v1.0.2 — 이메일 코드 8자리 · 비밀번호 8자 · 현재 비밀번호 확인",
         "계정 서버 보안 강화에 맞춰 이메일 인증 코드를 8자리로, 신규 가입과 비밀번호 변경을 8자 이상으로 통일했습니다. 비밀번호를 바꿀 때는 현재 비밀번호를 함께 확인하며, 기존 6~7자 비밀번호 계정의 로그인은 그대로 됩니다. 인증 앱(TOTP) 코드는 8자리를 유지합니다.",
         "Android v1.0.2 · 8자리 코드 · 8자 비밀번호"
@@ -157,11 +162,11 @@ private val FAQS = listOf(
     ),
     Faq(
         "QR 기기 페어링은 어떻게 쓰나요?",
-        "Creamy Browser PC의 설정 > 다른 기기로 로그인(QR 페어링) 화면에 나오는 QR 코드를 이 앱의 [카메라로 QR 스캔]으로 비추거나, [연결 문구 복사]로 복사한 creamy-pair:#… 문구를 붙여넣으면 됩니다. 이 앱이 계정 서버에서 세션을 확인한 뒤 [이 기기에서 로그인 승인]을 누르면 같은 LK 계정으로 로그인됩니다. QR에는 로그인 세션이 담기므로 타인에게 보여 주지 마세요."
+        "Creamy Browser PC의 설정 > 다른 기기로 로그인(QR 페어링) 화면에 나오는 QR 코드를 이 앱의 [카메라로 QR 스캔]으로 비추거나, [연결 문구 복사]로 복사한 creamy-pair:#… 문구를 붙여넣으면 됩니다. 이 앱이 계정 서버에서 세션을 확인한 뒤 [이 기기에서 로그인 승인]을 누르면 같은 LK 계정으로 로그인됩니다. LK 계정 웹(auth.html)의 QR 로그인 화면에서 나오는 lkid://login?approve=… 8자리 코드는 [카메라로 QR 스캔] 또는 붙여넣기로 확인한 뒤 [이 PC 로그인 승인]을 누르면 계정 서버(soft-hub)의 승인 채널을 거쳐 그 PC 브라우저가 같은 계정으로 로그인됩니다. QR과 연결 문구에는 로그인 세션·승인 코드가 담기므로 타인에게 보여 주지 마세요."
     ),
     Faq(
         "계정 서버에서 아직 켜지지 않은 기능이 있나요?",
-        "패스키(WebAuthn), 인증 앱(TOTP) 2단계 인증, 웹 QR(lkid://login?approve=…)의 다른 기기 승인 채널은 계정 서버 설정이 필요합니다. 이 앱은 해당 기능을 쓸 수 있는 것처럼 표시하지 않고, 보안 센터에 실제 서버 상태를 그대로 보여 줍니다."
+        "패스키(WebAuthn)와 인증 앱(TOTP) 2단계 인증은 계정 서버 설정이 필요합니다. 웹 QR(lkid://login?approve=…) 다른 기기 승인 채널은 soft-hub 서버(lk_qr_approve·lk_qr_consume)에 연결되어 실제로 동작합니다. 이 앱은 쓸 수 없는 기능을 쓸 수 있는 것처럼 표시하지 않고, 보안 센터에 실제 서버 상태를 그대로 보여 줍니다."
     )
 )
 
@@ -360,10 +365,10 @@ fun InfoScreen(state: LkUiState, onBack: (() -> Unit)?) {
                 valueTone = if (pk == true) LkColors.Ok else LkColors.Warn
             )
             KvRow("인증 앱 (TOTP) 2단계 인증", value = if (state.factors?.any { it.factorType.equals("totp", true) && it.status.equals("verified", true) } == true) "등록됨" else "계정 서버 MFA 설정 후 등록 가능")
-            KvRow("웹 QR(lkid://) 타기기 승인 채널", value = "서버 승인 채널 없음 · 로컬 검증만")
+            KvRow("웹 QR(lkid://) 타기기 승인 채널", value = "연결됨 · soft-hub 서버 승인(lk_qr_approve)", valueTone = LkColors.Ok)
             Spacer(Modifier.height(6.dp))
             Text(
-                "이 앱은 위 기능을 쓸 수 있는 것처럼 표시하지 않습니다. 실제로 동작하는 것은 이메일 8자리 코드 로그인·가입 확인, 세션 자동 갱신, 기기 세션(user_sessions) 원격 로그아웃, 동기화 허브(user_sync_data), Creamy Browser QR(creamy-pair:#…) 기기 승인입니다.",
+                "이 앱은 위 기능을 쓸 수 있는 것처럼 표시하지 않습니다. 실제로 동작하는 것은 이메일 8자리 코드 로그인·가입 확인, 세션 자동 갱신, 기기 세션(user_sessions) 원격 로그아웃, 동기화 허브(user_sync_data), Creamy Browser QR(creamy-pair:#…) 기기 승인, LK 계정 웹 QR(lkid://login?approve=…) 로그인 승인입니다.",
                 color = LkColors.Ink3,
                 fontSize = 12.sp,
                 lineHeight = 17.sp

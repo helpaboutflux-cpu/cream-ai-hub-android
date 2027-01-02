@@ -61,7 +61,7 @@ object PairParser {
 
     private fun extractApprove(url: String): String? {
         val query = url.substringAfter('?', "").substringBefore('#')
-        return parseQuery(query)["approve"]?.uppercase()
+        return parseQuery(query)["approve"]?.uppercase()?.filter { it.isLetterOrDigit() }
     }
 
     internal fun parseQuery(query: String): Map<String, String> {

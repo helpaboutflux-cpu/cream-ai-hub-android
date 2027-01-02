@@ -53,7 +53,9 @@ import androidx.compose.ui.unit.sp
 import com.lkgroup.lkaccount.AccountViewModel
 import com.lkgroup.lkaccount.LkUiState
 import com.lkgroup.lkaccount.PairOutcome
+import com.lkgroup.lkaccount.data.LkQr
 import com.lkgroup.lkaccount.data.PairParser
+import com.lkgroup.lkaccount.data.QrReqState
 import com.lkgroup.lkaccount.data.TimeText
 import com.lkgroup.lkaccount.ui.theme.LkColors
 
@@ -130,7 +132,7 @@ fun PairScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Creamy Browser PC의 설정 > 다른 기기로 로그인(QR 페어링) 화면에서 QR 코드를 스캔하거나 연결 문구를 붙여넣으면, 같은 LK 계정으로 이 기기의 로그인이 승인됩니다.",
+                    "LK 계정 웹(auth.html)의 QR 로그인 화면에서 나오는 lkid://login?approve=… 코드를 스캔하거나 붙여넣으면, 로그인된 이 계정으로 그 PC 브라우저 로그인을 승인합니다. Creamy Browser PC 페어링(creamy-pair:#…)도 그대로 쓸 수 있습니다.",
                     color = LkColors.Ink3,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -182,7 +184,7 @@ fun PairScreen(
                     onValueChange = { manual = it },
                     placeholder = {
                         Text(
-                            "creamy-pair:#access_token=…",
+                            "lkid://login?approve=XXXXXXXX 또는 creamy-pair:#…",
                             color = LkColors.Muted,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace
@@ -225,12 +227,105 @@ fun PairScreen(
                     title = "승인할 수 없음"
                 )
 
-                outcome is PairOutcome.Lkid -> InlineNotice(
-                    text = "LK 계정 웹의 기기 간편 로그인 코드(lkid://login?approve=${PairParser.formatCode(outcome.code)})입니다. 8자리 코드 형식은 확인했습니다. 다만 다른 기기의 실제 승인 채널은 아직 계정 서버에 연결되지 않아 이 앱에서는 승인할 수 없습니다. PC 브라우저의 auth.html#login QR 로그인 화면에서 코드를 확인해 주세요.",
-                    tone = PillTone.Warn,
-                    icon = Icons.Outlined.Info,
-                    title = "웹 QR 코드 · 서버 승인 채널 없음"
-                )
+                outcome is PairOutcome.Lkid -> when {
+                    outcome.state == null -> InlineNotice(
+                        text = "승인 코드를 계정 서버에서 확인하는 중입니다…",
+                        tone = PillTone.Neutral,
+                        icon = Icons.Outlined.Sync,
+                        title = "확인 중"
+                    )
+
+                    outcome.state == QrReqState.PENDING && currentEmail.isBlank() -> Column {
+                        InlineNotice(
+                            text = "LK 웹 로그인 승인(lkid://login?approve=${PairParser.formatCode(outcome.code)})은 이 기기에서 로그인된 계정의 승인으로만 동작합니다. 먼저 LK 계정으로 로그인한 뒤 QR 기기 페어링에서 다시 시도해 주세요. 코드 형식(8자리)과 상태는 확인했습니다.",
+                            tone = PillTone.Warn,
+                            icon = Icons.Outlined.Lock,
+                            title = "로그인이 필요합니다"
+                        )
+                        if (outcome.message.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            InlineNotice(text = outcome.message, tone = PillTone.Warn, icon = Icons.Outlined.WarningAmber)
+                        }
+                    }
+
+                    outcome.state == QrReqState.PENDING -> LkCard(padding = 18.dp, borderColor = LkColors.GoldLine) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconBox(icon = Icons.Outlined.VerifiedUser, tint = LkColors.Gold2, bg = LkColors.GoldSoft, border = LkColors.GoldLine)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                SectionLabel("LK 웹 로그인 승인")
+                                Spacer(Modifier.height(2.dp))
+                                Text("PC 브라우저 로그인 요청", color = LkColors.Ink, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            LkPill("승인 대기", PillTone.Gold, Icons.Outlined.Info)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        KvRow("승인 코드", PairParser.formatCode(outcome.code))
+                        KvRow("요청 기기", outcome.requesterLabel.ifBlank { "알 수 없음" })
+                        KvRow("남은 시간", LkQr.quotaText(LkQr.minutesLeft(outcome.expiresAtMs)))
+                        KvRow("승인할 LK 계정", currentEmail)
+                        Spacer(Modifier.height(8.dp))
+                        InlineNotice(
+                            text = "본인이 요청한 PC가 맞을 때만 승인해 주세요. 승인하면 그 PC 브라우저에 이 계정으로 로그인됩니다. 이 기기의 로그인은 그대로 유지됩니다.",
+                            tone = PillTone.Neutral,
+                            icon = Icons.Outlined.Lock
+                        )
+                        if (outcome.message.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            InlineNotice(text = outcome.message, tone = PillTone.Warn, icon = Icons.Outlined.WarningAmber, title = "확인해 주세요")
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        PrimaryButton(
+                            text = "이 PC 로그인 승인",
+                            onClick = { vm.approveLkid() },
+                            loading = state.pair.approving,
+                            icon = Icons.Outlined.VerifiedUser
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction(
+                                text = "취소",
+                                onClick = { vm.resetPair() },
+                                enabled = !state.pair.approving
+                            )
+                        }
+                    }
+
+                    else -> InlineNotice(
+                        text = outcome.message.ifBlank { LkQr.stateMessage(outcome.state) },
+                        tone = if (outcome.state == QrReqState.APPROVED) PillTone.Neutral else PillTone.Err,
+                        icon = if (outcome.state == QrReqState.APPROVED) Icons.Outlined.Info else Icons.Outlined.ErrorOutline,
+                        title = when (outcome.state) {
+                            QrReqState.APPROVED -> "이미 승인된 코드"
+                            QrReqState.USED -> "사용할 수 없는 코드"
+                            QrReqState.EXPIRED -> "승인 코드 만료"
+                            QrReqState.NOT_FOUND -> "승인 코드를 찾을 수 없음"
+                            else -> "승인할 수 없음"
+                        }
+                    )
+                }
+
+                outcome is PairOutcome.LkidApproved -> {
+                    LkCard(padding = 20.dp, borderColor = LkColors.GoldLine, color = LkColors.Surface) {
+                        Icon(
+                            Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = LkColors.Ok,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text("PC 로그인을 승인했습니다", color = LkColors.Ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "${outcome.email.ifBlank { "승인한 LK 계정" }} 계정으로 PC 브라우저가 로그인됩니다. PC 화면에서 LK 계정 설정이 열리는지 확인해 주세요. 이 기기의 로그인은 그대로 유지됩니다.",
+                            color = LkColors.Ink3,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        PrimaryButton(text = "홈으로 가기", onClick = onDone)
+                    }
+                }
 
                 outcome is PairOutcome.Ready -> {
                     val different = currentEmail.isNotBlank() && currentEmail != outcome.email
