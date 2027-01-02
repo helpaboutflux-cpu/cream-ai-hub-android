@@ -207,7 +207,7 @@
       if (sub) sub.classList.remove('hidden');
       if (eye) eye.classList.remove('hidden');
     }
-    if (which !== 'main') { var qb = $('qrBox'); if (qb) qb.classList.add('hidden'); var qbtn = $('qrLoginBtn'); if (qbtn) qbtn.setAttribute('aria-expanded', 'false'); }
+    if (which !== 'main') { try { qrCloseBox(); } catch (e) { var qb = $('qrBox'); if (qb) qb.classList.add('hidden'); var qbtn = $('qrLoginBtn'); if (qbtn) qbtn.setAttribute('aria-expanded', 'false'); } }
     if (which === 'pw') applyMode(mode);
     msg('');
   }
@@ -338,58 +338,217 @@
     return authPost('/auth/v1/verify', { type: 'email', email: email, token: code });
   }
 
-  /* ---------------- QR · 딥링크 기기 간편 로그인 ---------------- */
-  var QR = { code: '', exp: 0, timer: null };
-  function newQrCode() {
-    var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '', i;
-    try {
-      var arr = new Uint8Array(8);
-      crypto.getRandomValues(arr);
-      for (i = 0; i < 8; i++) s += abc[arr[i] % abc.length];
-    } catch (e) {
-      for (i = 0; i < 8; i++) s += abc[Math.floor(Math.random() * abc.length)];
-    }
-    QR.code = s.slice(0, 4) + '-' + s.slice(4);
-    QR.exp = Date.now() + 165000;
-    paintQr(true);
+  /* ---------------- QR · 딥링크 기기 간편 로그인 (서버 승인 채널) ---------------- */
+  /* PC auth.html 이 lk_qr_create 로 서버에 승인 코드를 만들고,
+     휴대폰 LK 계정 앱이 lkid://login?approve=<CODE> 를 읽어 lk_qr_approve 로 승인하면,
+     이 브라우저가 2.5초마다 lk_qr_consume(code, poll_secret) 으로 결과를 받아
+     Supabase 세션(refresh_token)으로 교환한다. poll_secret 은 이 브라우저 밖으로 나가지 않는다. */
+  var QR = { code: '', exp: 0, timer: null, pollSecret: '', status: 'idle', busy: false, polling: false, pollTimer: null, seq: 0, err: '' };
+
+  function qrApi(name, body) {
+    var c = cfg();
+    return fetch(c.url + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: { apikey: c.anonKey, Authorization: 'Bearer ' + c.anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { d = null; }
+        if (!r.ok) {
+          var err = new Error((d && (d.message || d.msg || d.error_description || d.error)) || ('HTTP ' + r.status));
+          err.status = r.status; err.data = d; throw err;
+        }
+        return d || {};
+      });
+    });
   }
-  function qrLink() { return 'lkid://login?approve=' + QR.code.replace('-', ''); }
+  function qrErrText(err) {
+    var m = String((err && (err.message || err.code)) || '');
+    if (/rate_limited|too many/i.test(m)) return '승인 코드를 너무 자주 만들었습니다. 잠시 뒤 다시 시도해 주세요.';
+    if (/network|failed to fetch|load failed|timeout/i.test(m) || (err && err.status === 0)) return '네트워크 오류로 승인 코드를 만들지 못했습니다. 연결을 확인해 주세요.';
+    return '승인 코드를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  }
+  function qrLabel() {
+    var ua = String(navigator.userAgent || '');
+    var os = /Windows NT|Windows/i.test(ua) ? 'Windows' : /iPhone|iPad|iOS/i.test(ua) ? 'iPhone' : /Android/i.test(ua) ? 'Android' : /Mac OS X|Macintosh/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : '';
+    var br = /Edg\//i.test(ua) ? 'Edge' : /OPR\//i.test(ua) ? 'Opera' : /Firefox\//i.test(ua) ? 'Firefox' : /Chrome\//i.test(ua) ? 'Chrome' : /Safari\//i.test(ua) ? 'Safari' : '브라우저';
+    return os ? (br + ' · ' + os) : br;
+  }
+  function qrCode8() { return String(QR.code || '').replace(/[^A-Z0-9]/gi, '').toUpperCase(); }
+  function qrLink() { return 'lkid://login?approve=' + (qrCode8() || '--------'); }
+  function qrVisible() {
+    try {
+      if (document.visibilityState === 'hidden') return false;
+      var qb = $('qrBox'), a = $('authShell');
+      if (qb && !qb.classList.contains('hidden') && a && !a.classList.contains('hidden')) return true;
+      if (state.opened && (state.route === 'home' || state.route === 'security' || state.route === 'devices')) return true;
+    } catch (e) { }
+    return false;
+  }
+  function stopQrPoll() { if (QR.pollTimer) { clearInterval(QR.pollTimer); QR.pollTimer = null; } }
+  function cancelQrCode() {
+    if (QR.status === 'pending' && qrCode8() && QR.pollSecret) {
+      var c8 = qrCode8(), sec = QR.pollSecret;
+      QR.pollSecret = '';
+      try { qrApi('lk_qr_cancel', { p_code: c8, p_poll_secret: sec }).catch(function () { }); } catch (e) { }
+    }
+  }
+  function qrCloseBox() {
+    var box = $('qrBox'), btn = $('qrLoginBtn');
+    if (box) box.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (QR.status === 'pending' || QR.status === 'approved' || QR.status === 'creating') {
+      cancelQrCode(); stopQrPoll(); QR.seq++; QR.busy = false; QR.polling = false;
+      QR.status = 'idle'; QR.code = ''; QR.exp = 0; QR.pollSecret = ''; QR.err = '';
+      paintQr(true);
+    }
+  }
+  function qrCountdown() {
+    var left = Math.max(0, Math.ceil(((QR.exp || 0) - Date.now()) / 1000));
+    return { left: left, mm: String(Math.floor(left / 60)).padStart(2, '0'), ss: String(left % 60).padStart(2, '0') };
+  }
+  function qrStatusText() {
+    if (QR.status === 'creating') return '승인 코드를 만드는 중…';
+    if (QR.status === 'pending') { var cd = qrCountdown(); return cd.left > 0 ? ('승인 대기 중 · 만료까지 ' + cd.mm + ':' + cd.ss) : '만료됨'; }
+    if (QR.status === 'approved' || QR.status === 'consumed') return '휴대폰에서 승인했습니다. 로그인하는 중…';
+    if (QR.status === 'expired') return '만료되었습니다. 새 코드를 만듭니다…';
+    if (QR.status === 'denied') return '취소된 코드입니다. 새 코드를 만들어 주세요.';
+    if (QR.status === 'error') return QR.err || '승인 코드를 만들지 못했습니다.';
+    return 'QR 코드로 모바일에서 승인';
+  }
   function paintQr(redraw) {
-    var codeTxt = QR.code || '---- ----';
-    var link = 'lkid://login?approve=' + (QR.code || '----').replace('-', '');
+    var c8 = qrCode8();
+    var hasCode = !!c8;
+    var codeTxt = hasCode ? (c8.slice(0, 4) + '-' + c8.slice(4)) : '---- ----';
     ['qrLoginCode', 'homeQrCode'].forEach(function (id) { var el = $(id); if (el) el.textContent = codeTxt; });
     var dl = $('devDeepLink');
-    if (dl) dl.textContent = link;
-    var left = Math.max(0, Math.ceil((QR.exp - Date.now()) / 1000));
-    var mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
-    var tt = left > 0 ? ('만료까지 ' + mm + ':' + ss) : '만료됨';
-    ['qrLoginTimer'].forEach(function (id) { var el = $(id); if (el) el.textContent = tt; });
-    ['homeQrTimer', 'devQrTimer'].forEach(function (id) { var el = $(id); if (el) el.textContent = mm + ':' + ss; });
-    if (redraw && window.QRCode) {
+    if (dl) dl.textContent = hasCode ? qrLink() : 'lkid://login?approve=--------';
+    var cd = qrCountdown();
+    var shortTxt = QR.status === 'pending' ? (cd.mm + ':' + cd.ss) : QR.status === 'approved' || QR.status === 'consumed' ? '승인됨' : QR.status === 'creating' ? '…' : QR.status === 'error' ? '오류' : QR.status === 'denied' ? '취소됨' : QR.status === 'expired' ? '만료됨' : '–';
+    var t1 = $('qrLoginTimer'); if (t1) t1.textContent = qrStatusText();
+    ['homeQrTimer', 'devQrTimer'].forEach(function (id) { var el = $(id); if (el) el.textContent = shortTxt; });
+    var bt = QR.status === 'pending' ? '승인 대기' : (QR.status === 'approved' || QR.status === 'consumed') ? '승인됨' : QR.status === 'creating' ? '준비 중' : QR.status === 'error' ? '오류' : QR.status === 'denied' ? '취소됨' : QR.status === 'expired' ? '만료됨' : '준비됨';
+    var tone = QR.status === 'pending' ? 'gold' : (QR.status === 'approved' || QR.status === 'consumed') ? 'ok' : QR.status === 'error' ? 'err' : QR.status === 'creating' ? '' : QR.status === 'idle' ? '' : 'warn';
+    badge('homeQrBadge', bt, tone);
+    if (QR.status === 'idle') badge('devQrBadge', '서버 승인 연결됨', 'ok');
+    else if (QR.status === 'pending') badge('devQrBadge', '서버 승인 연결됨 · 대기', 'gold');
+    else badge('devQrBadge', bt, tone);
+    if (redraw) {
       [['qrLoginFrame', 118], ['homeQrFrame', 126], ['devQrFrame', 134]].forEach(function (pair) {
         var host = $(pair[0]);
         if (!host) return;
         var box = host.closest ? host.closest('.hidden') : null;
         if (box) return;
-        try {
-          host.innerHTML = '';
-          new QRCode(host, { text: qrLink(), width: pair[1], height: pair[1], colorDark: '#111827', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
-        } catch (e) { host.textContent = codeTxt; }
+        if (!hasCode || (QR.status !== 'pending' && QR.status !== 'approved')) { host.innerHTML = ''; return; }
+        if (window.QRCode) {
+          try {
+            host.innerHTML = '';
+            new QRCode(host, { text: qrLink(), width: pair[1], height: pair[1], colorDark: '#111827', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+          } catch (e) { host.textContent = codeTxt; }
+        } else { host.textContent = codeTxt; }
       });
     }
+  }
+  function newQrCode() {
+    if (QR.busy) return;
+    cancelQrCode();
+    stopQrPoll();
+    var seq = ++QR.seq;
+    QR.busy = true; QR.polling = false;
+    QR.status = 'creating'; QR.code = ''; QR.exp = 0; QR.pollSecret = ''; QR.err = '';
+    paintQr(true);
+    qrApi('lk_qr_create', { p_label: qrLabel(), p_ua: String(navigator.userAgent || '').slice(0, 200) }).then(function (d) {
+      if (seq !== QR.seq) return;
+      QR.busy = false;
+      if (!d || !d.code || !d.poll_secret) { QR.status = 'error'; QR.err = '승인 코드를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; paintQr(false); return; }
+      QR.code = String(d.code).toUpperCase();
+      QR.pollSecret = String(d.poll_secret);
+      var exp = Date.parse(String(d.expires_at || '').replace(/(\.\d{3})\d+/, '$1'));
+      QR.exp = (isFinite(exp) && exp > Date.now()) ? exp : (Date.now() + 180000);
+      QR.status = 'pending';
+      paintQr(true);
+      startQrPoll();
+    }, function (err) {
+      if (seq !== QR.seq) return;
+      QR.busy = false;
+      QR.status = 'error'; QR.err = qrErrText(err);
+      paintQr(false);
+    });
+  }
+  function startQrPoll() {
+    stopQrPoll();
+    if (!QR.pollSecret) return;
+    QR.pollTimer = setInterval(qrPollTick, 2500);
+  }
+  function qrPollTick() {
+    if (!QR.pollSecret || !QR.code) { stopQrPoll(); return; }
+    if (QR.status !== 'pending' && QR.status !== 'approved') return;
+    if (document.visibilityState && document.visibilityState === 'hidden') return;
+    if (QR.polling) return;
+    QR.polling = true;
+    var seq = QR.seq, code8 = qrCode8(), sec = QR.pollSecret;
+    qrApi('lk_qr_consume', { p_code: code8, p_poll_secret: sec }).then(function (d) {
+      QR.polling = false;
+      if (seq !== QR.seq) return;
+      onQrConsume(d);
+    }, function () {
+      QR.polling = false; /* 네트워크가 잠시 끊겨도 만료까지 계속 시도한다. */
+    });
+  }
+  function onQrConsume(d) {
+    var st = d && d.status;
+    if (st === 'pending') { if (QR.status !== 'pending') { QR.status = 'pending'; paintQr(false); } return; }
+    if (st === 'approved') { if (QR.status !== 'approved') { QR.status = 'approved'; paintQr(false); } return; }
+    if (st === 'consumed') {
+      stopQrPoll();
+      QR.pollSecret = '';
+      if (d && d.refresh_token) { QR.status = 'consumed'; QR.busy = true; paintQr(false); finishQrLogin(String(d.refresh_token)); }
+      else { QR.busy = false; QR.status = 'error'; QR.err = '이미 사용된 승인 코드입니다. 새 코드를 만들어 주세요.'; paintQr(false); }
+      return;
+    }
+    if (st === 'expired') { stopQrPoll(); QR.pollSecret = ''; QR.status = 'expired'; QR.exp = 0; paintQr(true); return; }
+    if (st === 'denied') { stopQrPoll(); QR.pollSecret = ''; QR.status = 'denied'; paintQr(true); return; }
+    stopQrPoll(); QR.pollSecret = ''; QR.status = 'error'; QR.err = '승인 코드를 확인하지 못했습니다. 새 코드를 만들어 주세요.'; paintQr(true);
+  }
+  function finishQrLogin(refreshToken) {
+    var c = cfg();
+    fetch(c.url + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: c.anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken })
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) { }
+        if (!r.ok || !d || !d.access_token) throw new Error((d && (d.msg || d.error_description || d.error || d.message)) || ('HTTP ' + r.status));
+        return d;
+      });
+    }).then(function (d) {
+      QR.busy = false;
+      if (!adoptSession(d)) { QR.status = 'error'; QR.err = '로그인 세션을 받지 못했습니다. 다시 시도해 주세요.'; paintQr(false); return; }
+      QR.status = 'consumed';
+      paintQr(false);
+      reloadAfterLogin();
+    }, function () {
+      QR.busy = false;
+      QR.status = 'error'; QR.err = '승인되었지만 로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; paintQr(false);
+    });
   }
   function startQrTimer() {
     if (QR.timer) return;
     QR.timer = setInterval(function () {
-      if (!QR.exp) { paintQr(); return; }
-      if (Date.now() > QR.exp) { newQrCode(); return; }
-      paintQr(false);
+      if (QR.status === 'pending' && QR.exp && Date.now() > QR.exp) {
+        stopQrPoll(); QR.pollSecret = ''; QR.status = 'expired'; QR.exp = 0; paintQr(true);
+      } else if (QR.status === 'expired' && qrVisible() && !QR.busy && !QR.polling) {
+        newQrCode(); return;
+      }
+      if (QR.status !== 'idle') paintQr(false);
     }, 1000);
   }
   function refreshQrEverywhere() {
-    if (!QR.exp) newQrCode();
+    if (QR.status === 'pending' || QR.status === 'approved' || QR.status === 'consumed' || QR.status === 'creating') { paintQr(true); return; }
+    if (!qrVisible()) return;
+    if (QR.status === 'idle' || QR.status === 'expired' || QR.status === 'denied' || QR.status === 'error') newQrCode();
     else paintQr(true);
-    paintQr(true);
   }
 
   /* ---------------- 테마 색(라이트 전용) / 계정 정보 ---------------- */
@@ -2189,7 +2348,7 @@
     'export-sync': function () { exportSync(); },
     'import-sync': function () { var f = $('importFile'); if (f) { f.value = ''; f.click(); } },
     'sso-save': function () { saveSsoPrefs(true); },
-    'qr-new': function () { newQrCode(); note('devQrMsg', '새 승인 코드를 만들었습니다. 2분 45초 뒤 만료됩니다.'); }
+    'qr-new': function () { newQrCode(); note('devQrMsg', '새 승인 코드를 서버에 요청했습니다. 만들어지면 3분 뒤 만료됩니다.', 'ok'); }
   };
 
   document.addEventListener('click', function (e) {
@@ -2332,9 +2491,12 @@
     if (qrBtn) qrBtn.addEventListener('click', function () {
       var box = $('qrBox');
       var open = box.classList.contains('hidden');
-      box.classList.toggle('hidden', !open);
-      qrBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) { if (!QR.exp) newQrCode(); else paintQr(true); startQrTimer(); paintQr(true); }
+      if (!open) { qrCloseBox(); return; }
+      box.classList.remove('hidden');
+      qrBtn.setAttribute('aria-expanded', 'true');
+      startQrTimer();
+      if (QR.status === 'idle' || QR.status === 'expired' || QR.status === 'denied' || QR.status === 'error' || (!QR.pollSecret && QR.status !== 'creating' && QR.status !== 'approved')) newQrCode();
+      else paintQr(true);
     });
     var pwToggle = $('pwToggleBtn');
     if (pwToggle) pwToggle.addEventListener('click', function () {
@@ -2479,7 +2641,6 @@
   function boot() {
     probePasskey();
     startQrTimer();
-    newQrCode();
     renderNav();
     if (!window.LemonCloud) { showAuth(); wireLogin(); return; }
     var wantsSettings = settingsIntent || VIEWS.indexOf(String(location.hash || '').replace(/^#/, '')) >= 0;
@@ -2514,6 +2675,7 @@
     var tc = $('totpCancelBtn'); if (tc) tc.addEventListener('click', function () { state.mfa.enroll = null; var p = $('totpPanel'); if (p) p.classList.add('hidden'); totpMsg(''); });
     var mr = $('mfaRefreshBtn'); if (mr) mr.addEventListener('click', function () { mfaMsg(''); loadMfa(true); });
     var dc = $('devDeepCopy'); if (dc) dc.addEventListener('click', function () {
+      if (QR.status !== 'pending' || !qrCode8()) { note('devQrMsg', '승인 대기 중인 코드가 있을 때만 딥링크를 복사할 수 있습니다.', 'err'); return; }
       var link = qrLink();
       var done = function (ok) { note('devQrMsg', ok ? '딥링크를 복사했습니다: ' + link : '복사가 막혀 있습니다. 링크를 길게 눌러 복사해 주세요.', ok ? 'ok' : 'err'); };
       try {
