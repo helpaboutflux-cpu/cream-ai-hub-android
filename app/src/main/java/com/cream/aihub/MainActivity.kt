@@ -20,6 +20,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -369,6 +370,18 @@ class MainActivity : AppCompatActivity() {
     private var currentSidebarTab = "ai"
     private var customBgDataUrlCache: String? = null
 
+    // ===== v2.6.0: Relay(relay:v1) · 두 손가락 스와이프 · Liquid Glass =====
+    private lateinit var btnRelaySend: ImageView
+    private var relayClient: RelayClient? = null
+    private var relayConnected = false
+    private var relayDevices: List<RelayPresence.OnlineDevice> = emptyList()
+    private var relayStateDetail = ""
+    private var relayOverlay: View? = null
+    private var relayOverlayDismiss: (() -> Unit)? = null
+    private var relaySheetRefresh: (() -> Unit)? = null
+    private var relayWaveView: RelayWaveView? = null
+    private var relaySwipeDetector: TwoFingerSwipeUpDetector? = null
+
     // 태블릿 크롬형 상단 탭 스트립
     private lateinit var layoutTabletTabStrip: HorizontalScrollView
     private lateinit var layoutTabletTabsContainer: LinearLayout
@@ -439,6 +452,7 @@ class MainActivity : AppCompatActivity() {
         showPersistentQuickNotification()
         BriefingReceiver.scheduleDailyMorningBriefing(this)
         initCloudState()
+        initRelay()
         scheduleCloudSync("start", 1400)
     }
 
@@ -497,6 +511,7 @@ class MainActivity : AppCompatActivity() {
         btnMobileReload = findViewById(R.id.btnMobileReload)
         btnTopMenu = findViewById(R.id.btnTopMenu)
         btnTopHome = findViewById(R.id.btnTopHome)
+        btnRelaySend = findViewById(R.id.btnRelaySend)
         btnToggleSidebar = findViewById(R.id.btnToggleSidebar)
         tvSidebarBtnText = findViewById(R.id.tvSidebarBtnText)
 
@@ -1054,6 +1069,19 @@ class MainActivity : AppCompatActivity() {
             btnNavHome.imageTintList = ColorStateList.valueOf(Color.WHITE)
             tvNavTabCount.setBackgroundResource(R.drawable.bg_tab_counter_dark)
             tvNavTabCount.setTextColor(Color.WHITE)
+            // v2.6.0: 보안 탭 모드도 같은 Liquid Glass 재질
+            val boost = relayGlassAlphaBoost()
+            val linePx = veloLinePx()
+            layoutTopBar.backgroundTintList = null
+            layoutTopBar.background = GlassKit.glassBar(Color.parseColor("#090B0F"), true, GlassKit.EDGE_BOTTOM, 0f, Color.WHITE, linePx, 0, boost)
+            layoutAddressBar.backgroundTintList = null
+            layoutAddressBar.background = GlassKit.glassPill(
+                Color.parseColor("#1E2129"), true, dpToPx(20).toFloat(),
+                stroke = GlassKit.withAlpha(Color.WHITE, 0.22f), strokePx = 1, alpha = 0.62f, alphaBoost = boost
+            )
+            layoutBottomBar.backgroundTintList = null
+            layoutBottomBar.background = GlassKit.glassBar(Color.parseColor("#0D0F12"), true, GlassKit.EDGE_TOP, 0f, Color.WHITE, linePx, 0, boost)
+            btnRelaySend.imageTintList = ColorStateList.valueOf(Color.WHITE)
         } else {
             tvTopSecurityBadge.visibility = View.GONE
             applyThemeToViews(getAppThemeMode())
@@ -1110,6 +1138,9 @@ class MainActivity : AppCompatActivity() {
         btnTopMenu.setOnClickListener {
             showMenuDialog()
         }
+
+        // v2.6.0: 주소창 옆 Relay로 보내기 버튼
+        btnRelaySend.setOnClickListener { showRelayTargetBar() }
 
         // 상단 내비게이션
         btnTopBack.setOnClickListener { if (getCurrentWebView().canGoBack()) getCurrentWebView().goBack() }
@@ -1194,14 +1225,15 @@ class MainActivity : AppCompatActivity() {
             layoutSearchSuggestions.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(190)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .setDuration(260)
+                .setInterpolator(GlassKit.ease())
                 .start()
             layoutAddressBar.animate()
-                .scaleX(1.03f)
-                .setDuration(130)
+                .scaleX(1.025f)
+                .setDuration(170)
+                .setInterpolator(GlassKit.ease())
                 .withEndAction {
-                    layoutAddressBar.animate().scaleX(1f).setDuration(130).start()
+                    layoutAddressBar.animate().scaleX(1f).setDuration(220).setInterpolator(GlassKit.ease()).start()
                 }
                 .start()
         } else {
@@ -1219,7 +1251,8 @@ class MainActivity : AppCompatActivity() {
             layoutSearchSuggestions.animate()
                 .alpha(0f)
                 .translationY(-dpToPx(10).toFloat())
-                .setDuration(140)
+                .setDuration(180)
+                .setInterpolator(GlassKit.ease())
                 .withEndAction {
                     layoutSearchSuggestions.visibility = View.GONE
                     layoutSearchSuggestions.alpha = 1f
@@ -1522,36 +1555,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun tabSheetBackground(p: TabSheetPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            // v2.4.2: 반투명 글래스 (라이트 75% / 다크 78%) 로 뒷배경 블러가 시트 전면에 비친다
-            setColor(withAlpha(p.sheet, if (p.isDarkSheet) 0.78f else 0.75f))
-            setStroke(dpToPx(1), p.stroke)
-            cornerRadii = floatArrayOf(
-                dpToPx(28).toFloat(), dpToPx(28).toFloat(),
-                dpToPx(28).toFloat(), dpToPx(28).toFloat(),
-                0f, 0f, 0f, 0f
-            )
-        }
+    private fun tabSheetBackground(p: TabSheetPalette): Drawable {
+        // v2.6.0: Liquid Glass 시트 — 상단 30dp 라운드, 3단 그라데이션 + 1px 유리 테두리, 뒷배경 블러가 비친다
+        val r = dpToPx(30).toFloat()
+        val hair = if (p.isDarkSheet) Color.WHITE else Color.parseColor("#0F172A")
+        val boost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0f else 0.10f
+        return GlassKit.glassCardRadii(
+            p.sheet, p.isDarkSheet,
+            floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f),
+            GlassKit.withAlpha(hair, if (p.isDarkSheet) 0.20f else 0.08f),
+            1,
+            (if (p.isDarkSheet) 0.76f else 0.78f) + boost
+        )
     }
 
-    private fun tabCardBackground(p: TabSheetPalette, active: Boolean): GradientDrawable {
-        return GradientDrawable().apply {
-            cornerRadius = dpToPx(24).toFloat()
-            setColor(if (active) p.cardActive else p.card)
-            setStroke(dpToPx(if (active) 2 else 1), if (active) p.accent else p.stroke)
-        }
+    private fun tabCardBackground(p: TabSheetPalette, active: Boolean): Drawable {
+        // v2.6.0: 유리 탭 카드 — 선택된 카드는 액세트 유리 테두리와 높은 투명도, 기본은 0.66 유리
+        val hair = if (p.isDarkSheet) Color.WHITE else Color.parseColor("#0F172A")
+        val boost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0f else 0.10f
+        val stroke = if (active) GlassKit.withAlpha(p.accent, if (p.isDarkSheet) 0.70f else 0.60f)
+        else GlassKit.withAlpha(hair, if (p.isDarkSheet) 0.16f else 0.08f)
+        return GlassKit.glassCard(
+            if (active) p.cardActive else p.card,
+            p.isDarkSheet,
+            dpToPx(24).toFloat(),
+            stroke,
+            if (active) 2 else 1,
+            (if (active) 0.86f else 0.66f) + boost
+        )
     }
 
     private fun tabPillBackground(p: TabSheetPalette, filled: Boolean): GradientDrawable {
-        return GradientDrawable().apply {
-            cornerRadius = dpToPx(999).toFloat()
-            if (filled) {
-                setColor(p.accent)
-            } else {
-                setColor(p.chip)
-                setStroke(dpToPx(1), p.stroke)
-            }
+        return if (filled) {
+            GlassKit.glassPill(p.accent, p.isDarkSheet, dpToPx(999).toFloat(), stroke = null, alpha = 1f)
+        } else {
+            val hair = if (p.isDarkSheet) Color.WHITE else Color.parseColor("#0F172A")
+            GlassKit.glassPill(
+                p.chip, p.isDarkSheet, dpToPx(999).toFloat(),
+                stroke = GlassKit.withAlpha(hair, if (p.isDarkSheet) 0.18f else 0.08f),
+                strokePx = 1,
+                alpha = if (p.isDarkSheet) 0.66f else 0.74f,
+                alphaBoost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0f else 0.10f
+            )
         }
     }
 
@@ -1591,8 +1636,8 @@ class MainActivity : AppCompatActivity() {
             .scaleY(1f)
             .translationY(0f)
             .setStartDelay((order * 26L).coerceAtMost(200L))
-            .setDuration(220)
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .setDuration(320)
+            .setInterpolator(GlassKit.ease())
             .start()
     }
 
@@ -1601,8 +1646,8 @@ class MainActivity : AppCompatActivity() {
             .alpha(0f)
             .scaleX(0.86f)
             .scaleY(0.86f)
-            .setDuration(160)
-            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .setDuration(200)
+            .setInterpolator(GlassKit.ease())
             .withEndAction { onEnd() }
             .start()
     }
@@ -1900,8 +1945,8 @@ class MainActivity : AppCompatActivity() {
                 searchRow.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(180)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .setDuration(240)
+                    .setInterpolator(GlassKit.ease())
                     .start()
                 etSearch.requestFocus()
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -2667,8 +2712,9 @@ class MainActivity : AppCompatActivity() {
 
     // v2.4.1: One UI에서 시스템 창 블러가 꺼져 있어도 뒷배경이 흐려지도록 본문 뷰에 직접 블러를 건다
     // v2.4.2: 18f(약 6dp)는 시트가 반투명해진 뒤로 너무 얕아서 dp 기준 16dp 가우시안으로 넓힌다
+    // v2.6.0: Liquid Glass — 더 깊고 부드러운 20dp 블러
     private fun mainContentBlurRadiusPx(): Float {
-        return dpToPx(16).toFloat()
+        return dpToPx(20).toFloat()
     }
 
     private fun applyMainContentBlur(enabled: Boolean) {
@@ -2683,33 +2729,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // v2.4.2: 공용 시트용 반투명 글래스 서피스 (상단 라운드, 라이트 75% / 다크 78% 불투명)
-    private fun glassSheetBackground(dark: Boolean = false): GradientDrawable {
-        return GradientDrawable().apply {
-            cornerRadii = floatArrayOf(
-                dpToPx(28).toFloat(), dpToPx(28).toFloat(),
-                dpToPx(28).toFloat(), dpToPx(28).toFloat(),
-                0f, 0f, 0f, 0f
-            )
-            if (dark) {
-                setColor(withAlpha(Color.parseColor("#16181D"), 0.78f))
-                setStroke(dpToPx(1), Color.parseColor("#333842"))
-            } else {
-                setColor(withAlpha(Color.WHITE, 0.75f))
-                setStroke(dpToPx(1), Color.parseColor("#E4E4E7"))
-            }
-        }
+    // v2.6.0: 공용 시트용 반투명 Liquid Glass 서피스 (상단 라운드 30dp, 그라데이션 + 1px 유리 테두리)
+    private fun glassSheetBackground(dark: Boolean = false): Drawable {
+        val hair = if (dark) Color.WHITE else Color.parseColor("#0F172A")
+        val r = dpToPx(30).toFloat()
+        return GlassKit.glassCardRadii(
+            if (dark) Color.parseColor("#14161B") else Color.WHITE,
+            dark,
+            floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f),
+            GlassKit.withAlpha(hair, if (dark) 0.20f else 0.08f),
+            1,
+            if (dark) 0.78f else 0.78f
+        )
     }
 
-    // 플로팅 창 뒤 배경을 약하게 블러 처리해 글래스모피즘 느낌을 준다
+    // 플로팅 창 뒤 배경을 블러 처리해 글래스모피즘 느낌을 준다 (API 31+ 실제 블러, 이하 반투명 대체)
     private fun applyFloatingBlur(dialog: Dialog?) {
         val window = dialog?.window ?: return
         try {
-            window.setDimAmount(0.18f)
+            window.setDimAmount(0.16f)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 val attrs = window.attributes
-                attrs.blurBehindRadius = dpToPx(18)
+                attrs.blurBehindRadius = dpToPx(26)
                 window.attributes = attrs
             }
         } catch (e: Exception) {
@@ -3238,6 +3280,12 @@ class MainActivity : AppCompatActivity() {
             sendCurrentPageToDevice()
         }
 
+        // v2.6.0: Relay(relay:v1) 실시간 보내기
+        view.findViewById<LinearLayout>(R.id.menuItemRelay)?.setOnClickListener {
+            dialog.dismiss()
+            showRelayTargetBar()
+        }
+
         menuItemBookmarksList.setOnClickListener {
             dialog.dismiss()
             showBookmarksDialog()
@@ -3487,28 +3535,29 @@ class MainActivity : AppCompatActivity() {
     private fun hexColor(color: Int): String = String.format("#%06X", 0xFFFFFF and color)
 
     private fun tabStripColors(theme: String): TabStripColors {
+        // v2.6.0: Liquid Glass 탭 스트립 — 반투명 유리 알약(ARGB)으로 바탕과 겹쳐 보인다
         if (theme.startsWith("theme-custom")) {
             val accent = getCustomAccentColor()
             val dark = theme.endsWith("-dark")
             return if (dark) TabStripColors(
-                hexColor(mixColor(accent, Color.BLACK, 0.96f)),
-                hexColor(mixColor(accent, Color.BLACK, 0.80f)),
-                hexColor(mixColor(accent, Color.BLACK, 0.90f)),
+                hexColor(mixColor(accent, Color.BLACK, 0.93f)),
+                hexColorA(mixColor(accent, Color.WHITE, 0.22f), 0.30f),
+                hexColorA(Color.WHITE, 0.06f),
                 "#FFFFFF",
                 hexColor(mixColor(accent, Color.WHITE, 0.55f))
             ) else TabStripColors(
                 hexColor(mixColor(accent, Color.WHITE, 0.72f)),
-                hexColor(mixColor(accent, Color.WHITE, 0.86f)),
-                hexColor(mixColor(accent, Color.WHITE, 0.94f)),
+                hexColorA(Color.WHITE, 0.92f),
+                hexColorA(Color.WHITE, 0.42f),
                 "#111111",
                 "#52525B"
             )
         }
         return when (theme) {
-            "theme-default-light" -> TabStripColors("#DCDFE4", "#E5E7EB", "#F2F3F5", "#111111", "#52525B")
-            "theme-pink-dark" -> TabStripColors("#1B0D10", "#261316", "#301A1F", "#FFFFFF", "#D9A5AF")
-            "theme-pink-light" -> TabStripColors("#F0BFC8", "#FAD2D9", "#FFF0F3", "#6E343D", "#8E4C56")
-            else -> TabStripColors("#0B0C0E", "#000000", "#15181C", "#FFFFFF", "#A1A1AA")
+            "theme-default-light" -> TabStripColors("#E9EDF3", hexColorA(Color.WHITE, 0.92f), hexColorA(Color.WHITE, 0.42f), "#111111", "#52525B")
+            "theme-pink-dark" -> TabStripColors("#241116", hexColorA(Color.parseColor("#F4B8C4"), 0.26f), hexColorA(Color.WHITE, 0.07f), "#FFFFFF", "#D9A5AF")
+            "theme-pink-light" -> TabStripColors("#FBE3E9", hexColorA(Color.WHITE, 0.95f), hexColorA(Color.WHITE, 0.45f), "#6E343D", "#8E4C56")
+            else -> TabStripColors("#0B0C0F", hexColorA(Color.WHITE, 0.14f), hexColorA(Color.WHITE, 0.05f), "#FFFFFF", "#A1A1AA")
         }
     }
 
@@ -3533,7 +3582,10 @@ class MainActivity : AppCompatActivity() {
         val activeText = Color.parseColor(colors.activeText)
         val inactiveText = Color.parseColor(colors.inactiveText)
 
-        layoutTabletTabStrip.setBackgroundColor(Color.parseColor(colors.stripBg))
+        layoutTabletTabStrip.background = GlassKit.glassBar(
+            Color.parseColor(colors.stripBg), theme.endsWith("-dark"), GlassKit.EDGE_BOTTOM, 0f,
+            veloHairline(theme.endsWith("-dark")), veloLinePx(), 0, relayGlassAlphaBoost()
+        )
         layoutTabletTabsContainer.removeAllViews()
 
         // [+ 그룹] 버튼은 탭들의 가장 앞(왼쪽)에 배치합니다
@@ -3838,14 +3890,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun aiSheetBackground(p: AiSurfacePalette): android.graphics.drawable.Drawable {
-        val r = dpToPx(28).toFloat()
+        val r = dpToPx(30).toFloat()
         val radii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        val base = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            // v2.4.2: 반투명 글래스 (라이트 75% / 다크 78%) 로 뒷배경 블러가 시트 전면에 비친다
-            setColor(withAlpha(p.sheetBg, if (p.isDark) 0.78f else 0.75f))
-            cornerRadii = radii
-        }
+        val hair = if (p.isDark) Color.WHITE else Color.parseColor("#0F172A")
+        val boost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0f else 0.10f
+        // v2.6.0: Liquid Glass — 3단 그라데이션 + 1px 유리 테두리, 뒷배경 블러가 시트 전면에 비친다
+        val base = GlassKit.glassCardRadii(
+            p.sheetBg, p.isDark, radii,
+            GlassKit.withAlpha(hair, if (p.isDark) 0.20f else 0.08f),
+            1,
+            (if (p.isDark) 0.78f else 0.78f) + boost
+        )
         val tint = p.gradientTint ?: return base
         val wash = aiAccentGradient(tint, p.isDark).apply { cornerRadii = radii }
         return android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(base, wash))
@@ -6170,8 +6225,8 @@ class MainActivity : AppCompatActivity() {
             layoutSidebar.animate()
                 .translationX(0f)
                 .alpha(1f)
-                .setDuration(240)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .setDuration(340)
+                .setInterpolator(GlassKit.ease())
                 .start()
             isSidebarOpen = true
             switchSidebarTab(tab)
@@ -6732,11 +6787,13 @@ class MainActivity : AppCompatActivity() {
         updateDesktopMenuLabels()
         scheduleCloudSync("resume", 900)
         pollInboxAndShow()
+        relayEnsureConnected()
     }
 
     override fun onPause() {
         super.onPause()
         isAppInForeground = false
+        relayDisconnectForBackground()
         saveTabsToPrefs()
         // 백그라운드 미디어 재생이 꾀져 있으면 웹뷰 오디오를 멈준다
         if (!isBackgroundAudioEnabled()) {
@@ -6745,6 +6802,20 @@ class MainActivity : AppCompatActivity() {
             }
             getCurrentWebView().pauseTimers()
         }
+    }
+
+    override fun onDestroy() {
+        relayOverlayDismiss = null
+        relaySheetRefresh = null
+        relayClient?.destroy()
+        relayClient = null
+        super.onDestroy()
+    }
+
+    /** 두 손가락 위로 스와이프를 관찰만 하고 터치는 그대로 흘려보낸다(1손가락 스크롤·핀치와 충돌 없음). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        feedRelayGesture(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -6762,6 +6833,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        if (relayOverlay != null) {
+            dismissRelayTargetBar()
+            return
+        }
         if (::layoutResearchCanvas.isInitialized && layoutResearchCanvas.visibility == View.VISIBLE) {
             closeResearchCanvas()
             return
@@ -7121,6 +7196,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyThemeToViews(theme: String) {
         if (theme.startsWith("theme-custom")) {
             applyCustomThemeToViews(theme.endsWith("-dark"))
+            applyLiquidGlassTheme(theme)
         } else when (theme) {
             "theme-default-dark" -> {
                 layoutTopBar.backgroundTintList = glassTint(Color.parseColor("#000000"))
@@ -7256,6 +7332,7 @@ class MainActivity : AppCompatActivity() {
                 else -> Color.parseColor("#101114")
             }
         )
+        applyLiquidGlassTheme(theme)
         applySidebarTheme(theme)
         applyWebDarkModeToAllTabs()
         updateDesktopMenuLabels()
@@ -10095,6 +10172,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     cloudSheetMessage = "${s.email.ifBlank { mail }} 계정으로 로그인했습니다" to false
                     cloudSheetRefresh?.invoke()
+                    relayEnsureConnected()
                     runCloudSync("login")
                 }
             } catch (e: Exception) {
@@ -10114,6 +10192,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     cloudSheetMessage = "${s.email.ifBlank { email }} 계정으로 로그인했습니다" to false
                     cloudSheetRefresh?.invoke()
+                    relayEnsureConnected()
                     runCloudSync("login")
                 }
             } catch (e: Exception) {
@@ -10135,6 +10214,7 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         cloudSheetMessage = "${s.email.ifBlank { "LK 계정" }} 로 연결했습니다" to false
                         cloudSheetRefresh?.invoke()
+                        relayEnsureConnected()
                         runCloudSync("pair-login")
                     }
                 } catch (e: Exception) {
@@ -10504,6 +10584,7 @@ class MainActivity : AppCompatActivity() {
                             cloudSheetMessage = "로그아웃했습니다. 이 기기의 금고와 기록은 그대로 남습니다." to false
                             cloudSheetRefresh?.invoke()
                         }
+                        relayEnsureConnected()
                     }
                 }
             }
@@ -10908,6 +10989,599 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<Button>(R.id.btnSaveQrGallery).visibility = View.GONE
         view.findViewById<Button>(R.id.btnCloseQr).setOnClickListener { dialog.dismiss() }
         dialog.show()
+    }
+
+    // ==================== v2.6.0: Relay(relay:v1) · 두 손가락 스와이프 · Liquid Glass ====================
+
+    private fun relayGlassAlphaBoost(): Float = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0f else 0.12f
+
+    private fun veloHairline(dark: Boolean): Int = if (dark) Color.WHITE else Color.parseColor("#0F172A")
+
+    private fun veloLinePx(): Int = maxOf(1, (resources.displayMetrics.density * 0.5f).toInt())
+
+    private fun hexColorA(color: Int, alpha: Float): String {
+        val a = (alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+        return String.format("#%02X%06X", a, 0xFFFFFF and color)
+    }
+
+    private fun relayWaveColor(): Int {
+        val theme = getAppThemeMode()
+        if (theme.startsWith("theme-custom")) return getCustomAccentColor()
+        return when (theme) {
+            "theme-default-light" -> Color.parseColor("#4F46E5")
+            "theme-pink-dark" -> Color.parseColor("#F4B8C4")
+            "theme-pink-light" -> Color.parseColor("#C86B7A")
+            else -> Color.WHITE
+        }
+    }
+
+    private fun initRelay() {
+        val density = resources.displayMetrics.density
+        relaySwipeDetector = TwoFingerSwipeUpDetector(
+            minDistancePx = 92f * density,
+            maxDurationMs = 900L,
+            minVelocityPxPerMs = 0.20f * density
+        )
+        relayClient = RelayClient(this, object : RelayClient.Listener {
+            override fun onRelayState(state: String, detail: String) {
+                relayConnected = state == "connected"
+                relayStateDetail = detail
+                relaySheetRefresh?.invoke()
+            }
+
+            override fun onRelayDevices(devices: List<RelayPresence.OnlineDevice>) {
+                relayDevices = devices
+                relaySheetRefresh?.invoke()
+            }
+
+            override fun onRelayPayload(payload: RelayProtocol.RelayPayload) {
+                handleIncomingRelayPayload(payload)
+            }
+        })
+    }
+
+    private fun relayEnsureConnected() {
+        val client = relayClient ?: return
+        if (!isAppInForeground) return
+        val s = LkCloud.session(this)
+        if (s == null) {
+            if (client.currentUserId().isNotBlank() || client.isConnected()) client.disconnect()
+            relayConnected = false
+            relayDevices = emptyList()
+            return
+        }
+        val uid = s.userId
+        if (uid.isBlank()) {
+            cloudExecutor.execute {
+                try {
+                    val userId = LkCloud.ensureUserId(applicationContext)
+                    if (userId.isNotBlank()) runOnUiThread { if (isAppInForeground) relayConnectNow(userId) }
+                } catch (e: Exception) { }
+            }
+            return
+        }
+        relayConnectNow(uid)
+    }
+
+    private fun relayConnectNow(userId: String) {
+        val client = relayClient ?: return
+        val model = Build.MODEL ?: "Android"
+        client.connect(
+            userId,
+            LkCloud.deviceId(this),
+            RelayDeviceNames.friendly(model),
+            RelayDeviceNames.platformFor(model)
+        )
+    }
+
+    private fun relayDisconnectForBackground() {
+        relayClient?.disconnect()
+        relayConnected = false
+        relayDevices = emptyList()
+        dismissRelayTargetBar(animated = false)
+    }
+
+    /* ---------------- 두 손가락 위로 스와이프 ---------------- */
+
+    private fun isRelayGestureAllowed(): Boolean {
+        val onboarding = findViewById<View?>(R.id.layoutOnboarding)
+        if (onboarding != null && onboarding.visibility == View.VISIBLE) return false
+        if (::layoutResearchCanvas.isInitialized && layoutResearchCanvas.visibility == View.VISIBLE) return false
+        if (customView != null) return false
+        if (relayOverlay != null) return false
+        return true
+    }
+
+    private fun feedRelayGesture(ev: MotionEvent) {
+        val d = relaySwipeDetector ?: return
+        if (!isRelayGestureAllowed()) {
+            d.reset()
+            return
+        }
+        val action = when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> TwoFingerSwipeUpDetector.ACT_DOWN
+            MotionEvent.ACTION_POINTER_DOWN -> TwoFingerSwipeUpDetector.ACT_POINTER_DOWN
+            MotionEvent.ACTION_MOVE -> TwoFingerSwipeUpDetector.ACT_MOVE
+            MotionEvent.ACTION_POINTER_UP -> TwoFingerSwipeUpDetector.ACT_POINTER_UP
+            MotionEvent.ACTION_UP -> TwoFingerSwipeUpDetector.ACT_UP
+            MotionEvent.ACTION_CANCEL -> TwoFingerSwipeUpDetector.ACT_CANCEL
+            else -> return
+        }
+        val n = ev.pointerCount
+        if (n <= 0) return
+        val xs = FloatArray(n)
+        val ys = FloatArray(n)
+        for (i in 0 until n) {
+            xs[i] = ev.getX(i)
+            ys[i] = ev.getY(i)
+        }
+        if (d.onTouch(action, xs, ys, ev.eventTime)) {
+            performRelayHaptic(null)
+            showRelayTargetBar()
+        }
+    }
+
+    private fun performRelayHaptic(anchor: View?) {
+        try {
+            (anchor ?: rootLayout).performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+        } catch (e: Exception) { }
+    }
+
+    /* ---------------- 글래스 파동 ---------------- */
+
+    private fun ensureRelayWaveView(): RelayWaveView {
+        val existing = relayWaveView
+        if (existing != null && existing.parent != null) return existing
+        val v = RelayWaveView(this)
+        val cl = rootLayout as? ConstraintLayout
+        if (cl != null) {
+            val lp = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_PARENT,
+                ConstraintLayout.LayoutParams.MATCH_PARENT
+            )
+            lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            cl.addView(v, lp)
+        } else {
+            rootLayout.addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        v.elevation = dpToPx(80).toFloat()
+        relayWaveView = v
+        return v
+    }
+
+    private fun removeRelayWave(v: RelayWaveView) {
+        (v.parent as? ViewGroup)?.removeView(v)
+        if (relayWaveView === v) relayWaveView = null
+    }
+
+    private fun playRelayWaveOutgoing(anchorX: Float, anchorY: Float) {
+        val v = ensureRelayWaveView()
+        v.post {
+            if (v.parent == null || isFinishing || isDestroyed) return@post
+            v.elevation = dpToPx(80).toFloat()
+            v.playOutgoing(anchorX, anchorY, relayWaveColor()) { removeRelayWave(v) }
+        }
+    }
+
+    private fun playRelayWaveIncoming() {
+        val v = ensureRelayWaveView()
+        v.post {
+            if (v.parent == null || isFinishing || isDestroyed) return@post
+            v.elevation = dpToPx(80).toFloat()
+            v.playIncoming(relayWaveColor()) { removeRelayWave(v) }
+        }
+    }
+
+    /* ---------------- Relay 대상 알약 바 ---------------- */
+
+    private fun dismissRelayTargetBar(animated: Boolean = true) {
+        val overlay = relayOverlay ?: return
+        relayOverlay = null
+        relaySheetRefresh = null
+        relayOverlayDismiss = null
+        if (animated && isTouchAnimationEnabled()) {
+            overlay.animate().alpha(0f).setDuration(170).setInterpolator(GlassKit.ease()).withEndAction {
+                (overlay.parent as? ViewGroup)?.removeView(overlay)
+            }.start()
+        } else {
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+    }
+
+    private fun buildRelayPill(label: String, sub: String?, primary: Boolean, dark: Boolean, p: AiSurfacePalette, onClick: (View) -> Unit): LinearLayout {
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dpToPx(15), dpToPx(8), dpToPx(15), dpToPx(8))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dpToPx(8)
+            }
+            isClickable = true
+            isFocusable = true
+            if (primary) {
+                background = GlassKit.glassPill(p.accent, dark, dpToPx(22).toFloat(), stroke = null, alpha = 1f)
+            } else {
+                background = GlassKit.glassPill(
+                    if (dark) p.cardBg else Color.WHITE,
+                    dark,
+                    dpToPx(22).toFloat(),
+                    stroke = GlassKit.withAlpha(p.textPrimary, if (dark) 0.22f else 0.12f),
+                    strokePx = 1,
+                    alpha = if (dark) 0.62f else 0.72f,
+                    alphaBoost = relayGlassAlphaBoost()
+                )
+            }
+            elevation = dpToPx(if (primary) 3 else 2).toFloat()
+            contentDescription = if (sub.isNullOrBlank()) label else "$label $sub"
+            setOnClickListener { v -> onClick(v) }
+        }
+        val tv = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(if (primary) p.accentFg else p.textPrimary)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        pill.addView(tv)
+        if (!sub.isNullOrBlank()) {
+            val tvSub = TextView(this).apply {
+                text = sub
+                textSize = 9.5f
+                setTextColor(if (primary) GlassKit.withAlpha(p.accentFg, 0.82f) else p.textSecondary)
+                maxLines = 1
+            }
+            pill.addView(tvSub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dpToPx(1)
+            })
+        }
+        return pill
+    }
+
+    private fun showRelayTargetBar() {
+        if (relayOverlay != null) return
+        val tab = getCurrentTab()
+        val wv = tab.webView
+        val rawUrl = (wv.url ?: tab.url ?: "").trim()
+        if (!RelayProtocol.isHttpUrl(rawUrl)) {
+            showInlineBanner(
+                InlineBanner(
+                    title = "Relay로 보낼 수 없는 페이지",
+                    message = "시작 페이지나 내부 페이지는 다른 기기로 보낼 수 없어요. 웹페이지를 연 뒤에 다시 시도해 주세요.",
+                    onClose = {}
+                )
+            )
+            return
+        }
+        val pageTitle = (wv.title?.takeIf { it.isNotBlank() } ?: tab.title?.takeIf { it.isNotBlank() } ?: "현재 페이지").take(80)
+        val host = try { Uri.parse(rawUrl).host ?: rawUrl } catch (e: Exception) { rawUrl }
+        val p = aiSurface(getAppThemeMode())
+        val dark = p.isDark
+        val hairline = p.textPrimary
+        val signedIn = LkCloud.isSignedIn(this)
+
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(GlassKit.withAlpha(if (dark) Color.BLACK else Color.parseColor("#0B1220"), if (dark) 0.42f else 0.24f))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dismissRelayTargetBar() }
+        }
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpToPx(18), dpToPx(14), dpToPx(18), dpToPx(16))
+            background = GlassKit.glassCard(
+                p.sheetBg, dark, dpToPx(28).toFloat(),
+                GlassKit.withAlpha(hairline, if (dark) 0.20f else 0.08f), 1,
+                if (dark) 0.80f else 0.84f
+            )
+            elevation = dpToPx(18).toFloat()
+            isClickable = true
+        }
+
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_relay)
+            imageTintList = ColorStateList.valueOf(p.textPrimary)
+            layoutParams = LinearLayout.LayoutParams(dpToPx(18), dpToPx(18))
+        }
+        titleRow.addView(icon)
+        val tvTitle = TextView(this).apply {
+            text = "Relay로 보내기"
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(p.textPrimary)
+            letterSpacing = -0.02f
+        }
+        titleRow.addView(tvTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpToPx(8) })
+        val btnClose = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(p.textSecondary)
+            setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4))
+            layoutParams = LinearLayout.LayoutParams(dpToPx(28), dpToPx(28))
+            setOnClickListener { dismissRelayTargetBar() }
+        }
+        titleRow.addView(btnClose)
+        bar.addView(titleRow)
+
+        val tvPage = TextView(this).apply {
+            text = "$pageTitle · $host"
+            textSize = 11.5f
+            setTextColor(p.textSecondary)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        bar.addView(tvPage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dpToPx(4)
+            bottomMargin = dpToPx(12)
+        })
+
+        val devicesScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val devicesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        devicesScroll.addView(devicesRow)
+        bar.addView(devicesScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val tvState = TextView(this).apply {
+            textSize = 11f
+            setTextColor(p.textSecondary)
+            setPadding(0, dpToPx(10), 0, 0)
+        }
+
+        fun renderDevices() {
+            devicesRow.removeAllViews()
+            if (!signedIn) {
+                devicesRow.addView(buildRelayPill("LK 계정 연결", null, true, dark, p) {
+                    dismissRelayTargetBar()
+                    showCloudSyncSheet()
+                })
+            } else {
+                devicesRow.addView(buildRelayPill("모든 기기", "켜져 있는 모든 기기", true, dark, p) { anchor ->
+                    sendViaRelay(RelayProtocol.BROADCAST_ALL, anchor)
+                })
+                for (d in relayDevices) {
+                    devicesRow.addView(buildRelayPill(d.name, RelayPresence.platformLabel(d.platform), false, dark, p) { anchor ->
+                        sendViaRelay(d.deviceId, anchor)
+                    })
+                }
+            }
+            tvState.text = when {
+                !signedIn -> "LK 계정으로 로그인하면 Relay에 연결된 기기로 바로 보낼 수 있어요."
+                relayConnected && relayDevices.isEmpty() -> "연결됨 · 켜져 있는 다른 Relay 기기는 없어요. 모든 기기로 보내면 그 기기가 켜져 있을 때 받아요."
+                relayConnected -> "연결됨 · 온라인 기기 ${relayDevices.size}대"
+                relayStateDetail == "error" -> "Relay 연결에 문제가 있어요. 잠시 뒤 다시 연결합니다."
+                else -> "Relay 연결 중…"
+            }
+        }
+        renderDevices()
+        bar.addView(tvState, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        relaySheetRefresh = { if (relayOverlay != null) renderDevices() }
+
+        bar.setOnClickListener { /* 바 안쪽 탭은 닫지 않음 */ }
+        val barLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = if (isTabletLayout()) dpToPx(18) else dpToPx(68)
+            marginStart = dpToPx(12)
+            marginEnd = dpToPx(12)
+        }
+        overlay.addView(bar, barLp)
+
+        val cl = rootLayout as? ConstraintLayout
+        if (cl != null) {
+            val lp = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_PARENT,
+                ConstraintLayout.LayoutParams.MATCH_PARENT
+            )
+            lp.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            cl.addView(overlay, lp)
+        } else {
+            rootLayout.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        overlay.elevation = dpToPx(60).toFloat()
+        relayOverlay = overlay
+        relayOverlayDismiss = { dismissRelayTargetBar() }
+
+        if (isTouchAnimationEnabled()) {
+            overlay.alpha = 0f
+            overlay.animate().alpha(1f).setDuration(240).setInterpolator(GlassKit.ease()).start()
+            bar.alpha = 0f
+            bar.translationY = dpToPx(30).toFloat()
+            bar.animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(GlassKit.ease()).start()
+        }
+    }
+
+    private fun sendViaRelay(toDeviceId: String, anchor: View) {
+        val client = relayClient
+        if (client == null || !client.isConnected()) {
+            dismissRelayTargetBar()
+            showInlineBanner(InlineBanner(title = "Relay 연결 대기 중", message = "LK 계정 실시간 채널에 연결되면 다시 시도해 주세요.", onClose = {}))
+            return
+        }
+        val tab = getCurrentTab()
+        val wv = tab.webView
+        val url = (wv.url ?: tab.url ?: "").trim()
+        if (!RelayProtocol.isHttpUrl(url)) {
+            dismissRelayTargetBar()
+            return
+        }
+        val title = RelayProtocol.clampTitle(wv.title?.takeIf { it.isNotBlank() } ?: tab.title?.takeIf { it.isNotBlank() } ?: "페이지")
+        val model = Build.MODEL ?: "Android"
+        val payload = RelayProtocol.RelayPayload(
+            id = RelayProtocol.newId(),
+            fromDeviceId = LkCloud.deviceId(this),
+            fromName = RelayDeviceNames.friendly(model),
+            toDeviceId = toDeviceId,
+            kind = "url",
+            title = title,
+            body = "",
+            url = RelayProtocol.clampUrl(url),
+            app = if (isTabletLayout()) RelayProtocol.APP_MOBILE_TABLET else RelayProtocol.APP_MOBILE,
+            ts = System.currentTimeMillis()
+        )
+        if (!RelayProtocol.isValid(payload)) {
+            dismissRelayTargetBar()
+            return
+        }
+        var ax = rootLayout.width / 2f
+        var ay = rootLayout.height * 0.75f
+        if (anchor.width > 0) {
+            val loc = IntArray(2)
+            anchor.getLocationInWindow(loc)
+            val rootLoc = IntArray(2)
+            rootLayout.getLocationInWindow(rootLoc)
+            ax = (loc[0] - rootLoc[0]) + anchor.width / 2f
+            ay = (loc[1] - rootLoc[1]) + anchor.height / 2f
+        }
+        performRelayHaptic(anchor)
+        val ok = client.send(payload)
+        dismissRelayTargetBar()
+        if (ok) {
+            playRelayWaveOutgoing(ax, ay)
+        } else {
+            showInlineBanner(InlineBanner(title = "Relay로 보내지 못했어요", message = "연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.", onClose = {}))
+        }
+    }
+
+    private fun handleIncomingRelayPayload(p: RelayProtocol.RelayPayload) {
+        if (!isAppInForeground) return
+        val from = p.fromName.ifBlank { "Relay 기기" }
+        when (p.kind) {
+            "url" -> {
+                if (!RelayProtocol.isHttpUrl(p.url)) return
+                addNewTab(p.url, makeActive = true, isSecurity = false)
+                performRelayHaptic(null)
+                playRelayWaveIncoming()
+                val label = p.title.ifBlank {
+                    try { Uri.parse(p.url).host ?: p.url } catch (e: Exception) { p.url }
+                }
+                showInlineBanner(InlineBanner(title = "Relay에서 받은 페이지", message = "$from · $label", onClose = {}))
+            }
+            "text", "context" -> {
+                val body = p.body.trim()
+                if (body.isEmpty()) return
+                performRelayHaptic(null)
+                playRelayWaveIncoming()
+                showInlineBanner(
+                    InlineBanner(
+                        title = "Relay · $from",
+                        message = body.take(180),
+                        primaryLabel = "복사",
+                        onPrimary = {
+                            try {
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Relay", body))
+                                Toast.makeText(this, "복사했습니다", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) { }
+                        },
+                        onClose = {}
+                    )
+                )
+            }
+            "file_meta" -> {
+                showInlineBanner(
+                    InlineBanner(
+                        title = "Relay 파일 안내",
+                        message = "$from 님이 파일 '" + p.title.take(60) + "'을(를) 보냈어요. 파일은 같은 Wi-Fi의 Relay 앱에서 받을 수 있어요.",
+                        onClose = {}
+                    )
+                )
+            }
+        }
+    }
+
+    /* ---------------- v2.6.0 Liquid Glass 테마 ---------------- */
+
+    private fun applyLiquidGlassTheme(theme: String) {
+        val custom = theme.startsWith("theme-custom")
+        val dark = theme.endsWith("-dark")
+        val accent = if (custom) getCustomAccentColor() else Color.BLACK
+        val hairline = veloHairline(dark)
+        val linePx = veloLinePx()
+        val boost = relayGlassAlphaBoost()
+
+        val topBase = when {
+            custom -> if (dark) mixColor(accent, Color.BLACK, 0.90f) else mixColor(accent, Color.WHITE, 0.86f)
+            theme == "theme-default-light" -> Color.parseColor("#EEF1F6")
+            theme == "theme-pink-dark" -> Color.parseColor("#2A1419")
+            theme == "theme-pink-light" -> Color.parseColor("#FFF0F3")
+            else -> Color.parseColor("#0B0C0F")
+        }
+        val navBase = when {
+            custom -> if (dark) mixColor(accent, Color.BLACK, 0.92f) else mixColor(accent, Color.WHITE, 0.90f)
+            theme == "theme-default-light" -> Color.parseColor("#F7F9FC")
+            theme == "theme-pink-dark" -> Color.parseColor("#301A1F")
+            theme == "theme-pink-light" -> Color.parseColor("#FFF7F9")
+            else -> Color.parseColor("#0E1014")
+        }
+        val pillBase = when {
+            custom -> if (dark) mixColor(accent, Color.BLACK, 0.72f) else mixColor(accent, Color.WHITE, 0.78f)
+            theme == "theme-default-light" -> Color.WHITE
+            theme == "theme-pink-dark" -> Color.parseColor("#3A2026")
+            theme == "theme-pink-light" -> Color.WHITE
+            else -> Color.parseColor("#191C22")
+        }
+        val chipBase = when {
+            custom -> if (dark) mixColor(accent, Color.BLACK, 0.68f) else mixColor(accent, Color.WHITE, 0.86f)
+            theme == "theme-default-light" -> Color.WHITE
+            theme == "theme-pink-dark" -> Color.parseColor("#3D2228")
+            theme == "theme-pink-light" -> Color.parseColor("#FCE7EC")
+            else -> Color.parseColor("#22262E")
+        }
+        val textColor = when {
+            custom -> if (dark) Color.WHITE else Color.parseColor("#111111")
+            dark -> if (theme == "theme-pink-dark") Color.parseColor("#FBEEF1") else Color.WHITE
+            theme == "theme-pink-light" -> Color.parseColor("#6E343D")
+            else -> Color.parseColor("#111111")
+        }
+
+        layoutTopBar.backgroundTintList = null
+        layoutTopBar.background = GlassKit.glassBar(topBase, dark, GlassKit.EDGE_BOTTOM, 0f, hairline, linePx, 0, boost)
+        layoutTopBar.elevation = dpToPx(6).toFloat()
+
+        layoutBottomBar.backgroundTintList = null
+        layoutBottomBar.background = GlassKit.glassBar(navBase, dark, GlassKit.EDGE_TOP, 0f, hairline, linePx, 0, boost)
+        layoutBottomBar.elevation = dpToPx(10).toFloat()
+
+        layoutAddressBar.backgroundTintList = null
+        layoutAddressBar.background = GlassKit.glassPill(
+            pillBase, dark, dpToPx(20).toFloat(),
+            stroke = GlassKit.withAlpha(hairline, if (dark) 0.22f else 0.10f),
+            strokePx = 1,
+            alpha = if (dark) 0.62f else 0.70f,
+            alphaBoost = boost
+        )
+
+        btnQuickTranslateChip.backgroundTintList = null
+        btnQuickTranslateChip.background = GlassKit.glassPill(
+            chipBase, dark, dpToPx(999).toFloat(),
+            stroke = GlassKit.withAlpha(hairline, if (dark) 0.22f else 0.10f),
+            strokePx = 1,
+            alpha = if (dark) 0.68f else 0.74f,
+            alphaBoost = boost
+        )
+
+        layoutSearchSuggestions.background = GlassKit.glassCard(
+            if (dark) Color.parseColor("#121419") else Color.WHITE, dark,
+            dpToPx(22).toFloat(), GlassKit.withAlpha(hairline, if (dark) 0.18f else 0.08f), 1,
+            if (dark) 0.88f else 0.92f
+        )
+
+        btnRelaySend.imageTintList = ColorStateList.valueOf(textColor)
+        layoutTranslateProgress.setBackgroundColor(if (dark) Color.parseColor("#16181D") else Color.WHITE)
     }
 
     inner class WebAppInterface(private val activity: MainActivity, private val webView: WebView? = null) {

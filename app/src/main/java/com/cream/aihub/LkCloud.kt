@@ -123,6 +123,19 @@ object LkCloud {
         prefs(ctx).edit().remove(K_SESSION).apply()
     }
 
+    /** 세션에 userId 가 비어 있으면 auth/v1/user 로 채워 저장하고 돌려준다(Relay 채널 토픽에 필요). */
+    fun ensureUserId(ctx: Context): String {
+        val s = session(ctx) ?: return ""
+        if (s.userId.isNotBlank()) return s.userId
+        val u = try { fetchUser(ctx, s.accessToken) } catch (e: Exception) { null } ?: return ""
+        val id = u.optString("id", "")
+        if (id.isBlank()) return ""
+        s.userId = id
+        if (s.email.isBlank()) s.email = u.optString("email", "")
+        saveSession(ctx, s)
+        return id
+    }
+
     fun isSignedIn(ctx: Context): Boolean = session(ctx) != null
 
     fun deviceId(ctx: Context): String {
