@@ -28,7 +28,7 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 - `sync.js`: LK 계정 · 클라우드 동기화 엔진. lkSession 토큰 자동 갱신(만료 5분 전·401 single-flight), LK(soft-hub Supabase `user_sync_data`) `creamy:*` 기본 동기화(북마크·방문기록·Bag·열린 탭·설정·Send to Device·Lemon Pass 금고 암호문), 127.0.0.1 1회성 인증 브리지(랜덤 포트·1회성 state·5분 제한), Google Drive REST v3(drive.file) 선택 백업, 상태 파일 `userData/creamy-sync.json`(0600)
 - `sync-merge.js`: 북마크·방문기록·Bag·설정·Lemon Pass 금고 병합 규칙(네트워크 없는 순수 함수)
 - `relay.js`: Relay(relay:v1) 클라이언트. 같은 LK 계정의 Supabase Realtime 계정 토픽 `realtime:relay:v1:<사용자 id>` 에 Presence·Broadcast 로 붙어 온라인 기기를 찾고, 현재 탭 주소·제목을 보내고 받는다(Relay 앱과 같은 토픽·프레임, 거부 시 같은 토픽을 private + access_token 으로 한 번 더 시도, 외부 라이브러리 없이 내장 WebSocket만 사용).
-- `tests/`: `node --test tests/*.test.js` (가짜 Supabase·Drive 서버로 sync.js·main.js 검증, FakeWebSocket 으로 relay.js 검증), `tests/renderer/run_renderer_v132.py` · `run_renderer_v140.py` (headless Chromium 렌더러 QA)
+- `tests/`: `node --test tests/*.test.js` (가짜 Supabase·Drive 서버로 sync.js·main.js 검증, FakeWebSocket 으로 relay.js 검증, 실제 내장 WebSocket ↔ 미니 Phoenix 서버로 relay.js·main.js 왕복 검증), `tests/renderer/run_renderer_v132.py` · `run_renderer_v140.py` (headless Chromium 렌더러 QA)
 - `adblock.js`: 광고/트래커 도메인 차단 목록과 onBeforeRequest 필터
 - `translate.js`: 구글 gtx 번역 엔진 클라이언트(동시 8건, 캐시 포함)
 - `preload.js`: 컨텍스트 브리지. 셸 페이지와 시작 페이지(file://)에만 노출 (잠금 API는 셸 페이지에서만)
