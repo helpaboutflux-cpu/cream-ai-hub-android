@@ -214,3 +214,14 @@ app/src/main/java/io/lk/relay/
   ui/       Theme · Icons · Glass · RelayWave · UiHelpers · RelayIntents
             MainActivity · SetupSection · QuickSendActivity · ReceiveActivity
 ```
+
+## 배포 정보 (v1.0.0, 2027-01-02)
+
+- **로컬 소스**: `/workspace/work/relay` (git `ea4e0e7`, `keys/`·`signing.properties`·`local.properties`는 커밋 제외)
+- **GitHub 소스**: `helpaboutflux-cpu/cream-ai-hub-android` `main` → `relay-android/` (commit `c2e436e`).
+  - `gh repo create helpaboutflux-cpu/relay`는 GitHub App 권한 거부(`createRepository`)로 실패하여, LK 계정 앱과 같은 방식으로 기존 `cream-ai-hub-android` 저장소의 `relay-android/` 폴더에 두었습니다.
+  - 루트 `.github/workflows/relay-android.yml` 추가는 GitHub App에 `workflows` 권한이 없어 거부되었습니다. CI 워크플로 파일은 `relay-android/.github/workflows/build-apk.yml`에 들어 있으며, 저장소 루트 `.github/workflows/`로 옮겨 커밋하면 그대로 동작합니다(단위 테스트 → assembleRelease → apkigner/aapt2 검증 → 아티팩트 업로드).
+- **GitHub Release**: `relay-v1.0.0` — `https://github.com/helpaboutflux-cpu/cream-ai-hub-android/releases/download/relay-v1.0.0/Relay-v1.0.0.apk`
+- **다운로드 사본**: `/workspace/downloads/Relay-v1.0.0.apk` (12,012,589 B, SHA-256 `05b0c4808972297f581e32577b47415cbd9f83f1ecc753bf884451a201b923bd`)
+- **서명 인증서**: `CN=Relay, OU=LK Group, O=LK Group, L=Seoul, C=KR`, RSA 4096, SHA-256 `82a1127753dffe35bc7e3beadbceb1bb7ef32167709634068de406a1c3796f91`
+- **Velo Store**: `gh-pages` commit `7cd9d09` — `velo-store/apps.json` · `velo-store/data/apps.json`(바이트 동일)에 `relay` 항목 추가, `velo-store/icons/relay.png` 추가. 라이브 카탈로그 13종 확인.
