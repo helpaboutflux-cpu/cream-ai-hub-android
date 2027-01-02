@@ -74,6 +74,7 @@
     update: null,
     updateBannerDismissed: '',
     profileOpen: false,
+    relay: { open: false, connected: false, snap: null, devices: [] },
     pairPayload: '',
     authTab: { id: null, returnTabId: null },
     activePanel: null,
@@ -292,6 +293,7 @@
     u.searchParams.set('theme', preset + '-' + mode);
     u.searchParams.set('user', state.settings.userName || '');
     u.searchParams.set('engine', state.settings.searchEngine || 'google');
+    if (state.settings.accent) u.searchParams.set('accent', state.settings.accent);
     return u.href;
   }
 
@@ -2146,16 +2148,34 @@
 
   /* ---------- Settings panel ---------- */
 
+  function accentLuminance(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
   function applyTheme() {
     var themeClass = state.settings.themePreset + '-' + state.settings.themeMode;
     document.documentElement.setAttribute('data-theme', themeClass);
     document.body.setAttribute('data-theme', themeClass);
-    if (state.settings.accent) {
-      document.documentElement.style.setProperty('--accent', state.settings.accent);
-      document.body.style.setProperty('--accent', state.settings.accent);
+    var accent = String(state.settings.accent || '').trim();
+    if (accent) {
+      document.documentElement.style.setProperty('--accent', accent);
+      document.body.style.setProperty('--accent', accent);
+      /* 커스텀 포인트 컬러 위의 글자색은 밝기에 따라 검정/흰색으로 고른다. */
+      var lum = accentLuminance(accent);
+      if (lum !== null) {
+        var accentText = lum > 0.62 ? '#070b14' : '#ffffff';
+        document.documentElement.style.setProperty('--accent-text', accentText);
+        document.body.style.setProperty('--accent-text', accentText);
+      }
     } else {
       document.documentElement.style.removeProperty('--accent');
       document.body.style.removeProperty('--accent');
+      document.documentElement.style.removeProperty('--accent-text');
+      document.body.style.removeProperty('--accent-text');
     }
   }
 
@@ -3602,6 +3622,293 @@
     refreshProfileButton();
   }
 
+  /* ---------- Relay (relay:v1) — 같은 LK 계정 기기로 지금 탭 보내기 ---------- */
+
+  var relayWaveTimer = null;
+
+  function relaySvg(size) {
+    var s = size || 18;
+    return '<svg viewBox="0 0 20 20" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="10" cy="10" r="1.9" fill="currentColor" stroke="none"/>' +
+      '<path d="M6.6 6.6a4.8 4.8 0 0 0 0 6.8M13.4 6.6a4.8 4.8 0 0 1 0 6.8" stroke-width="1.5"/>' +
+      '<path d="M4 4.2a8.2 8.2 0 0 0 0 11.6M16 4.2a8.2 8.2 0 0 1 0 11.6" stroke-width="1.4" opacity=".5"/></svg>';
+  }
+
+  function relayPlatformIcon(platform) {
+    var p = String(platform || '').toLowerCase();
+    if (p === 'tablet') {
+      return '<svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="16" height="14" rx="2.4"/><path d="M8.5 15.2h5"/></svg>';
+    }
+    if (p === 'windows' || p === 'pc' || p === 'mac' || p === 'macos') {
+      return '<svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.6" y="4" width="16.8" height="11" rx="2.2"/><path d="M8 18.2h6M11 15v3.2"/></svg>';
+    }
+    if (p === 'tv') {
+      return '<svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.6" y="4.5" width="16.8" height="11" rx="2.2"/><path d="M8 18.5h6M11 15.5v3"/></svg>';
+    }
+    if (p === 'web') {
+      return '<svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.4"/><ellipse cx="11" cy="11" rx="7.4" ry="3.1"/><path d="M11 3.6v14.8"/></svg>';
+    }
+    return '<svg viewBox="0 0 22 22" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.2" y="2.8" width="9.6" height="16.4" rx="2.6"/><path d="M9.8 16.4h2.4"/></svg>';
+  }
+
+  function relayPlatformLabel(platform) {
+    var p = String(platform || '').toLowerCase();
+    if (p === 'android') return 'Android';
+    if (p === 'tablet') return '태블릿';
+    if (p === 'windows' || p === 'pc') return 'Windows PC';
+    if (p === 'mac' || p === 'macos') return 'Mac';
+    if (p === 'web') return '웹';
+    if (p === 'tv') return 'TV';
+    return platform ? String(platform) : '기기';
+  }
+
+  function relayStatusText(r) {
+    if (!r || !r.status || r.status === 'idle') return 'Relay 연결을 준비하는 중입니다.';
+    if (r.status === 'disabled') return 'Relay가 꺼져 있습니다.';
+    if (r.status === 'signedout') return 'LK 계정으로 로그인하면 Relay를 쓸 수 있습니다.';
+    if (r.status === 'connecting') return 'Relay 연결 중...';
+    if (r.connected) {
+      var n = Array.isArray(r.devices) ? r.devices.length : 0;
+      return n ? ('온라인 기기 ' + n + '대') : '온라인 기기 없음';
+    }
+    if (r.status === 'error') return 'Relay에 연결하지 못했습니다.';
+    if (r.status === 'offline') return '연결이 끊겨 다시 연결하는 중입니다.';
+    return 'Relay 연결을 준비하는 중입니다.';
+  }
+
+  function relaySendableTab() {
+    var tab = activeTab();
+    if (!tab) return null;
+    var url = String(tab.url || '');
+    if (url.indexOf('start_page.html') !== -1) return null;
+    if (!/^https?:\/\//i.test(url)) return null;
+    var title = tab.title && tab.title !== '새 탭' ? tab.title : (hostOf(url) || url);
+    return { url: url, title: title };
+  }
+
+  function relayButtonCenter() {
+    var btn = $('#btn-relay');
+    if (!btn) return { x: window.innerWidth - 190, y: 104 };
+    var rect = btn.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }
+
+  function playRelayWave(direction, x, y) {
+    var wave = $('#relay-wave');
+    if (!wave) return;
+    wave.classList.remove('outgoing', 'incoming');
+    if (typeof x === 'number' && typeof y === 'number') {
+      wave.style.setProperty('--wave-x', Math.round(x) + 'px');
+      wave.style.setProperty('--wave-y', Math.round(y) + 'px');
+    } else {
+      wave.style.removeProperty('--wave-x');
+      wave.style.removeProperty('--wave-y');
+    }
+    void wave.offsetWidth; /* 애니메이션을 처음부터 다시 시작한다. */
+    wave.classList.add(direction === 'incoming' ? 'incoming' : 'outgoing');
+    if (relayWaveTimer) clearTimeout(relayWaveTimer);
+    relayWaveTimer = setTimeout(function () {
+      wave.classList.remove('outgoing', 'incoming');
+      relayWaveTimer = null;
+    }, 1250);
+  }
+
+  function closeRelayPopover() {
+    state.relay.open = false;
+    var pop = $('#relay-popover');
+    if (pop) pop.classList.add('hidden');
+    var btn = $('#btn-relay');
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+      btn.classList.remove('open');
+    }
+  }
+
+  function applyRelaySnapshot(snap) {
+    if (!snap) return;
+    state.relay.snap = snap;
+    state.relay.connected = snap.connected === true;
+    state.relay.devices = Array.isArray(snap.devices) ? snap.devices : [];
+    var btn = $('#btn-relay');
+    if (btn) btn.classList.toggle('connected', snap.connected === true);
+    if (state.relay.open) renderRelayPopover();
+  }
+
+  function renderRelayPopover() {
+    var pop = $('#relay-popover');
+    if (!pop) return;
+    var r = state.relay.snap || { status: 'idle', devices: [] };
+    var devices = Array.isArray(r.devices) ? r.devices : [];
+    var sendable = relaySendableTab();
+    var html = '';
+    html += '<div class="relay-head">' +
+      '<span class="relay-head-mark">' + relaySvg(18) + '</span>' +
+      '<div class="relay-head-text"><div class="relay-head-title">Relay</div>' +
+      '<div class="relay-head-sub">' + escapeHtml(relayStatusText(r)) + '</div></div>' +
+      '</div>';
+
+    if (r.connected && devices.length) {
+      html += '<div class="relay-list">';
+      devices.forEach(function (d) {
+        var id = escapeHtml(String(d.deviceId || ''));
+        var name = escapeHtml(String(d.name || '기기'));
+        var sub = escapeHtml(d.platformLabel || relayPlatformLabel(d.platform));
+        html += '<button type="button" class="relay-device" data-device-id="' + id + '"' + (sendable ? '' : ' disabled') + '>' +
+          '<span class="relay-device-icon">' + relayPlatformIcon(d.platform) + '</span>' +
+          '<span class="relay-device-main"><span class="relay-device-name">' + name + '</span>' +
+          '<span class="relay-device-sub">' + sub + '</span></span>' +
+          '<span class="relay-device-go"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11.5M11 5.2L15.8 10 11 14.8"/></svg></span>' +
+          '</button>';
+      });
+      html += '</div>';
+      if (!sendable) {
+        html += '<div class="relay-note warn">이 페이지는 주소를 보낼 수 없습니다. 웹 페이지에서 사용하세요.</div>';
+      }
+    } else if (r.connected) {
+      html += '<div class="relay-empty">지금 온라인인 기기가 없습니다.<br>같은 LK 계정으로 로그인한 Relay 앱이나<br>크리미 브라우저를 켜 두면 여기에 나타납니다.</div>';
+    } else if (r.status === 'signedout') {
+      html += '<div class="relay-note">LK 계정으로 로그인하면 같은 계정의 기기로 지금 탭을 바로 보낼 수 있습니다.</div>';
+    } else if (r.status === 'disabled') {
+      html += '<div class="relay-note">Relay 사용이 꺼져 있습니다.</div>';
+    } else if (r.status === 'error') {
+      html += '<div class="relay-note warn">Relay 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.</div>';
+    } else if (r.status === 'connecting' || r.status === 'offline') {
+      html += '<div class="relay-note">Relay 서버와 연결하는 중입니다. 잠시만 기다려 주세요.</div>';
+    }
+
+    html += '<div class="relay-foot"><span>같은 LK 계정 기기로 지금 탭 보내기</span>' +
+      '<span class="relay-kbd"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>R</kbd></span></div>';
+    pop.innerHTML = html;
+
+    var rows = pop.querySelectorAll('.relay-device');
+    for (var i = 0; i < rows.length; i++) {
+      (function (el) {
+        el.addEventListener('click', function (event) {
+          event.stopPropagation();
+          var id = el.getAttribute('data-device-id');
+          var dev = null;
+          for (var j = 0; j < devices.length; j++) {
+            if (String(devices[j].deviceId) === String(id)) { dev = devices[j]; break; }
+          }
+          if (dev) sendTabViaRelay(dev, el);
+        });
+      })(rows[i]);
+    }
+  }
+
+  function sendTabViaRelay(device, el) {
+    var tab = relaySendableTab();
+    if (!tab) {
+      showToast('이 페이지는 보낼 수 없습니다. 웹 페이지에서 사용하세요.');
+      return;
+    }
+    var api = bridgeGroup('relay', ['send']);
+    if (!api) {
+      showToast('Relay를 사용할 수 없습니다.');
+      return;
+    }
+    if (el) el.classList.add('sending');
+    var center = relayButtonCenter();
+    playRelayWave('outgoing', center.x, center.y);
+    var deviceName = device.name || '기기';
+    Promise.resolve(api.send({ toDeviceId: device.deviceId, kind: 'url', url: tab.url, title: tab.title })).then(function (res) {
+      if (res && res.ok) {
+        showToast('Relay · ' + deviceName + '로 보냄');
+        closeRelayPopover();
+        return;
+      }
+      var code = res && res.error;
+      if (code === 'offline') showToast('Relay가 아직 연결되지 않았습니다. 잠시 뒤 다시 시도하세요.');
+      else if (code === 'not-linked') showToast('Relay를 쓰려면 LK 계정으로 로그인하세요.');
+      else if (code === 'url:required') showToast('이 페이지는 보낼 수 없습니다.');
+      else showToast('Relay로 보내지 못했습니다.');
+      if (state.relay.open) renderRelayPopover();
+    }, function () {
+      showToast('Relay로 보내지 못했습니다.');
+    });
+  }
+
+  /* 받은 Relay 항목: URL 은 새 탭으로, 텍스트는 이미 복사된 상태 + 글래스 토스트. */
+  function handleRelayReceive(msg) {
+    if (!msg || !msg.payload) return;
+    var p = msg.payload;
+    var from = p.fromName || 'Relay 기기';
+    if (msg.action === 'open' && p.url) {
+      var title = p.title || hostOf(p.url) || 'Relay';
+      createTab(p.url, { title: title });
+      renderTabs();
+      playRelayWave('incoming');
+      showToast(from + '에서 받은 탭을 열었습니다');
+      return;
+    }
+    if (msg.action === 'copied') {
+      playRelayWave('incoming');
+      showToast('Relay · ' + from + '에서 보낸 텍스트를 복사했습니다');
+      return;
+    }
+    if (msg.action === 'unsupported') {
+      playRelayWave('incoming');
+      showToast('Relay · ' + from + '에서 보낸 항목은 아직 PC에서 열 수 없습니다');
+    }
+  }
+
+  function openRelayPopover() {
+    state.relay.open = true;
+    renderRelayPopover();
+    var pop = $('#relay-popover');
+    if (pop) pop.classList.remove('hidden');
+    var btn = $('#btn-relay');
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'true');
+      btn.classList.add('open');
+    }
+    var api = bridgeGroup('relay', ['getState']);
+    if (api) {
+      Promise.resolve(api.getState()).then(function (snap) {
+        if (snap) applyRelaySnapshot(snap);
+      }, function () { /* ignore */ });
+    }
+  }
+
+  function toggleRelayPopover() {
+    if (state.relay.open) closeRelayPopover();
+    else openRelayPopover();
+  }
+
+  function initRelay() {
+    var btn = $('#btn-relay');
+    if (btn) {
+      btn.addEventListener('click', function (event) {
+        event.stopPropagation();
+        toggleRelayPopover();
+      });
+    }
+    var pop = $('#relay-popover');
+    if (pop) {
+      pop.addEventListener('click', function (event) { event.stopPropagation(); });
+    }
+    document.addEventListener('click', function (event) {
+      if (!state.relay.open) return;
+      if (pop && pop.contains(event.target)) return;
+      if (btn && (event.target === btn || btn.contains(event.target))) return;
+      closeRelayPopover();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (state.relay.open && event.key === 'Escape') closeRelayPopover();
+    });
+    if (bridge && bridge.relay) {
+      if (typeof bridge.relay.onState === 'function') bridge.relay.onState(function (snap) { applyRelaySnapshot(snap); });
+      if (typeof bridge.relay.onReceive === 'function') bridge.relay.onReceive(handleRelayReceive);
+      if (typeof bridge.relay.onToggle === 'function') bridge.relay.onToggle(function () { toggleRelayPopover(); });
+    }
+    var api = bridgeGroup('relay', ['getState']);
+    if (api) {
+      Promise.resolve(api.getState()).then(function (snap) {
+        if (snap) applyRelaySnapshot(snap);
+      }, function () { /* ignore */ });
+    }
+  }
+
   /* ---------- Browser lock ---------- */
 
   var settingsLockForm = '';
@@ -3967,6 +4274,7 @@
     safeRun('탭 스크롤', function () { initTabScrollWheel(); });
 
     safeRun('LK 프로필 버튼', function () { initProfileButton(); });
+    safeRun('Relay', function () { initRelay(); });
     safeRun('업데이트 배너', function () { initUpdateBanner(); });
     safeRun('받은 항목 배너', function () { initInboxBanner(); });
     safeRun('사이트 권한 배너', function () { initPermissions(); });
@@ -4056,6 +4364,7 @@
     safeRun('단축키', function () {
       document.addEventListener('keydown', function (e) {
         var ctrl = e.ctrlKey || e.metaKey;
+        if (ctrl && e.shiftKey && (e.key === 'R' || e.key === 'r')) { e.preventDefault(); toggleRelayPopover(); return; }
         if (ctrl && e.key === 't') { e.preventDefault(); createTab(startPageUrl()); }
         else if (ctrl && e.key === 'w') { e.preventDefault(); if (activeTab()) closeTab(activeTab().id); }
         else if (ctrl && e.key === 'l') { e.preventDefault(); var omni = document.querySelector('#omni-input'); if (omni) omni.focus(); }

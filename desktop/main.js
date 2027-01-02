@@ -8,10 +8,12 @@ const { execFile, spawn } = require('child_process');
 const { setupAdblock } = require('./adblock');
 const { translateTexts } = require('./translate');
 const { createSync, DEFAULT_AUTH_URL, DEFAULT_SUPABASE_URL, DEFAULT_SUPABASE_ANON } = require('./sync');
+const { createRelay } = require('./relay');
 
 let mainWindow = null;
 let shellContents = null;
 let sync = null;
+let relay = null;
 let inboxTimer = null;
 const INBOX_POLL_MS = 15000;
 let pendingAuthUrl = '';
@@ -808,6 +810,15 @@ function attachWindowPolicy(wc) {
     event.preventDefault();
     buildContextMenu(wc, params);
   });
+  /* 탭(webview·팝업)에 포커스가 있을 때 누른 Ctrl+Shift+R 도 Relay 팝오버를 연다.
+     셸 창에 포커스가 있을 때는 렌더러의 keydown 핸들러가 맡는다(중복 토글 방지). */
+  wc.on('before-input-event', function (event, input) {
+    if (!input || input.type !== 'keyDown') return;
+    if (input.control && input.shift && (input.key === 'R' || input.key === 'r')) {
+      event.preventDefault();
+      sendToRenderer('relay:toggle', {});
+    }
+  });
   wc.on('did-create-window', function (win) {
     if (win && win.webContents) attachWindowPolicy(win.webContents);
     if (win) {
@@ -1534,7 +1545,11 @@ function registerIpc() {
         mainWindow.show();
         mainWindow.focus();
       },
-      onUpdate: function (snapshot) { sendToRenderer('sync:updated', snapshot); },
+      onUpdate: function (snapshot) {
+        sendToRenderer('sync:updated', snapshot);
+        /* LK 로그인 · 토큰 갱신 · 로그아웃에 맞춰 Relay 연결을 따라가게 한다. */
+        if (relay) safeRead(function () { relay.syncChanged(); }, null);
+      },
       /* 다른 기기(모바일 v2.5.0)가 Send to Device 로 보낸 항목 — 인라인 배너로 띄운다. */
       onInbox: function (items) { sendToRenderer('sync:inbox', { items: items }); },
       apiBase: process.env.CREAMY_DRIVE_API_BASE || undefined,
@@ -1546,6 +1561,70 @@ function registerIpc() {
     });
     sync.load();
     startInboxPolling();
+    initRelay();
+  }
+
+  /* ---------- Relay (relay:v1) — 같은 LK 계정 기기와 탭 · 텍스트 주고받기 ---------- */
+
+  function initRelay() {
+    if (relay) return;
+    relay = createRelay({
+      supabaseUrl: process.env.CREAMY_SUPABASE_URL || DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: process.env.CREAMY_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON,
+      enabled: process.env.CREAMY_RELAY !== '0',
+      platform: 'windows',
+      /* LK 세션이 살아 있고 만료되지 않았을 때만 토큰과 사용자 id 를 넘긴다. */
+      getAuth: function () {
+        if (!sync) return null;
+        const snap = sync.state();
+        if (!snap || !snap.lkSignedIn || !snap.lkUser || !snap.lkUser.id) return null;
+        return Promise.resolve().then(function () { return sync.refreshToken(false); }).then(function (token) {
+          if (!token) return null;
+          return { userId: String(snap.lkUser.id), token: String(token) };
+        });
+      },
+      getDevice: function () {
+        if (!sync) return { deviceId: 'pc', deviceName: 'Windows PC' };
+        return sync.device();
+      },
+      onState: function (snap) { sendToRenderer('relay:state', snap); },
+      onReceive: function (payload) { handleRelayReceive(payload); },
+      /* 비공개 채널이 거부·만료를 알리면 LK 토큰을 강제로 한 번 갱신해 본다. */
+      onTokenExpired: function () {
+        if (!sync) return;
+        safeRead(function () { sync.refreshToken(true).then(function () { relay && relay.syncChanged(); }, function () { }); }, null);
+      }
+    });
+    relay.start();
+  }
+
+  /* 받은 Relay 항목 처리: URL 은 새 탭(렌더러), 텍스트는 클립보드 복사 + 글래스 토스트. */
+  function handleRelayReceive(p) {
+    if (!p) return;
+    if (p.kind === 'url') {
+      nudgeWindowForRelay();
+      sendToRenderer('relay:receive', { action: 'open', payload: p });
+      return;
+    }
+    if (p.kind === 'text' || p.kind === 'context') {
+      try { clipboard.writeText(String(p.body || '')); } catch (err) { /* ignore */ }
+      nudgeWindowForRelay();
+      sendToRenderer('relay:receive', { action: 'copied', payload: p });
+      return;
+    }
+    sendToRenderer('relay:receive', { action: 'unsupported', payload: p });
+  }
+
+  /* 받은 항목이 있으면 최소화된 창을 되살리고 작업 표시줄을 잠깐 깜빡여 조용히 알린다. */
+  function nudgeWindowForRelay() {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    safeRead(function () { if (mainWindow.isMinimized && mainWindow.isMinimized()) mainWindow.restore(); }, null);
+    safeRead(function () { mainWindow.show(); }, null);
+    safeRead(function () { mainWindow.focus(); }, null);
+    safeRead(function () {
+      if (mainWindow.flashFrame) mainWindow.flashFrame(true);
+      setTimeout(function () { safeRead(function () { if (mainWindow && mainWindow.flashFrame) mainWindow.flashFrame(false); }, null); }, 1200);
+    }, null);
   }
 
   /* LK 로그인이 살아 있는 동안 15초마다 creamy:inbox 행을 살펴 받은 항목을 알린다. */
@@ -1671,6 +1750,28 @@ function registerIpc() {
   ipcMain.handle('sync:get-pair-payload', function (event, force) {
     if (!sync) return { ok: false, error: 'sync-unavailable' };
     return sync.getPairPayload(force === true);
+  });
+
+  /* ---------- Relay (relay:v1) IPC ---------- */
+
+  ipcMain.handle('relay:get-state', function () {
+    if (!relay) {
+      return {
+        enabled: false, status: 'disabled', connected: false, signedIn: false,
+        channel: '', mode: '', devices: [], self: { deviceId: '', name: '' }, error: '', updatedAt: Date.now()
+      };
+    }
+    return relay.state();
+  });
+
+  ipcMain.handle('relay:send', function (event, input) {
+    if (!relay) return { ok: false, error: 'unavailable' };
+    return relay.send(input || {});
+  });
+
+  ipcMain.handle('relay:refresh', function () {
+    if (relay) return relay.syncChanged().then(function () { return relay.state(); }, function () { return relay.state(); });
+    return null;
   });
 
   ipcMain.handle('pass:get-vault', function () {

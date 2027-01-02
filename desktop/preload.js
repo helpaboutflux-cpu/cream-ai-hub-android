@@ -105,6 +105,14 @@ const fullBridge = {
     onAuthUrl: function (cb) { on('sync:auth-url', cb); },
     onInbox: function (cb) { on('sync:inbox', cb); }
   },
+  relay: {
+    getState: function () { return ipcRenderer.invoke('relay:get-state'); },
+    send: function (input) { return ipcRenderer.invoke('relay:send', input || {}); },
+    refresh: function () { return ipcRenderer.invoke('relay:refresh'); },
+    onState: function (cb) { on('relay:state', cb); },
+    onReceive: function (cb) { on('relay:receive', cb); },
+    onToggle: function (cb) { on('relay:toggle', cb); }
+  },
   pass: {
     getVault: function () { return ipcRenderer.invoke('pass:get-vault'); },
     saveVault: function (raw) { return ipcRenderer.invoke('pass:save-vault', raw); }

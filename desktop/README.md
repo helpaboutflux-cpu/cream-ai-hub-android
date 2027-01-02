@@ -27,7 +27,8 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 - `main.js`: 메인 프로세스. 프레임리스 창, 세션(광고 차단, 다운로드), IPC, 미디어 추출(yt-dlp), RSS/환율/증시/날씨 프록시, PDF 저장, 브라우저 잠금(scrypt 해시 저장·검증)
 - `sync.js`: LK 계정 · 클라우드 동기화 엔진. lkSession 토큰 자동 갱신(만료 5분 전·401 single-flight), LK(soft-hub Supabase `user_sync_data`) `creamy:*` 기본 동기화(북마크·방문기록·Bag·열린 탭·설정·Send to Device·Lemon Pass 금고 암호문), 127.0.0.1 1회성 인증 브리지(랜덤 포트·1회성 state·5분 제한), Google Drive REST v3(drive.file) 선택 백업, 상태 파일 `userData/creamy-sync.json`(0600)
 - `sync-merge.js`: 북마크·방문기록·Bag·설정·Lemon Pass 금고 병합 규칙(네트워크 없는 순수 함수)
-- `tests/`: `node --test tests/*.test.js` (가짜 Supabase·Drive 서버로 sync.js·main.js 검증), `tests/renderer/run_renderer_v132.py` (headless Chromium 렌더러 QA)
+- `relay.js`: Relay(relay:v1) 클라이언트. 같은 LK 계정의 Supabase Realtime 계정 토픽 `realtime:relay:v1:<사용자 id>` 에 Presence·Broadcast 로 붙어 온라인 기기를 찾고, 현재 탭 주소·제목을 보내고 받는다(Relay 앱과 같은 토픽·프레임, 거부 시 같은 토픽을 private + access_token 으로 한 번 더 시도, 외부 라이브러리 없이 내장 WebSocket만 사용).
+- `tests/`: `node --test tests/*.test.js` (가짜 Supabase·Drive 서버로 sync.js·main.js 검증, FakeWebSocket 으로 relay.js 검증), `tests/renderer/run_renderer_v132.py` · `run_renderer_v140.py` (headless Chromium 렌더러 QA)
 - `adblock.js`: 광고/트래커 도메인 차단 목록과 onBeforeRequest 필터
 - `translate.js`: 구글 gtx 번역 엔진 클라이언트(동시 8건, 캐시 포함)
 - `preload.js`: 컨텍스트 브리지. 셸 페이지와 시작 페이지(file://)에만 노출 (잠금 API는 셸 페이지에서만)
@@ -35,6 +36,13 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 - `renderer/pass-vault.js`: pass.html 과 같은 금고 암호화(PBKDF2-SHA256 250,000회 · AES-256-GCM)
 - `assets/start_page.html`: 시작 페이지 대시보드(시계, 날씨, 뉴스, 환율, 증시, 바로가기, 커스텀 배경)
 - `build/icon.ico`: 행성 로고 아이콘
+
+## v1.4.0 변경 내역
+
+- **Liquid Glass 리디자인**: Relay 와 같은 `backdrop-filter: blur(22px) saturate(150%)` 반투명 유리 표면을 제목표시줄·탭 스트립·툴바·레일·사이드바·설정 카드·메뉴·토스트에 적용했습니다. 깊고 고요한 소프트 메시 백드롭(다크·라이트·핑크 4대 테마), 1px 빛나는 헤어라인과 안쪽 하이라이트, 둥근 유리 알약 탭, `cubic-bezier(0.22, 1, 0.36, 1)` 모션으로 다듬었습니다.
+- **새 탭 홈 재디자인**: `assets/start_page.html` 에 메시 백드롭 · 유리 검색창 · 유리 카드 4장 · 유리 바로가기 타일 · 유리 도시 변경 시트를 적용하고, 커스텀 포인트 컬러(`accent` 파라미터)를 홈에도 반영합니다.
+- **Relay (relay:v1) 내장**: 주소창 Relay 아이콘 또는 **Ctrl+Shift+R** 로 온라인 기기 팝오버를 열어 현재 탭을 보내면 나가는 유리 물결이 퍼집니다. 받은 URL 은 새 탭으로 열리고 들어오는 물결이 내려오며, 받은 텍스트는 클립보드에 복사되고 글래스 토스트로 알립니다. 규약은 Relay 앱과 같은 `{ v:1, id, fromDeviceId, fromName, toDeviceId, kind, title, body, url, app:"creamy-pc", ts }` 이고 채널은 `relay:v1:<LK user uuid>`(Relay 앱과 같이 계정 토픽에 public join, 거부 시 같은 토픽을 private + access_token 으로 폴백)입니다.
+- 자세한 내역은 `release-notes/v1.4.0.md`.
 
 ## v1.3.3 변경 내역
 

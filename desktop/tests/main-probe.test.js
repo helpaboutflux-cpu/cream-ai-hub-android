@@ -36,6 +36,7 @@ test('main.js: sync IPC wiring (state · run via LK · pairing · send-to-device
   process.env.CREAMY_DRIVE_API_BASE = base;
   process.env.CREAMY_AUTO_REFRESH = '0';
   process.env.CREAMY_INBOX_POLL = '0';
+  process.env.CREAMY_RELAY = '0';
 
   const origResolve = Module._resolveFilename;
   Module._resolveFilename = function (request) {
@@ -59,7 +60,14 @@ test('main.js: sync IPC wiring (state · run via LK · pairing · send-to-device
     assert.equal(typeof handlers[ch], 'function', 'v1.3.2 IPC missing: ' + ch);
   }
   assert.equal(handlers['sync:open-auth-external'], undefined, 'v1.3.1 에서 지운 외부 브라우저 경로는 다시 생기지 않는다');
-  assert.equal(require('../package.json').version, '1.3.3');
+  assert.equal(require('../package.json').version, '1.4.0');
+  for (const ch of ['relay:get-state', 'relay:send', 'relay:refresh']) {
+    assert.equal(typeof handlers[ch], 'function', 'v1.4.0 Relay IPC missing: ' + ch);
+  }
+  const relayState = await call('relay:get-state');
+  assert.equal(relayState.enabled, false, 'CREAMY_RELAY=0 이면 소켓을 열지 않고 꺼진 상태를 알린다');
+  assert.equal(relayState.connected, false);
+  assert.equal((await call('relay:send', { toDeviceId: 'phone', kind: 'url', url: 'https://a.com/' })).ok, false);
 
   const st = await call('sync:get-state');
   assert.equal(st.linked, true);
