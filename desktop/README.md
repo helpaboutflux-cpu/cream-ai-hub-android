@@ -36,6 +36,11 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 - `assets/start_page.html`: 시작 페이지 대시보드(시계, 날씨, 뉴스, 환율, 증시, 바로가기, 커스텀 배경)
 - `build/icon.ico`: 행성 로고 아이콘
 
+## v1.3.3 변경 내역
+
+- **자동 업데이트가 새 버전을 못 찾던 문제 수정**: GitHub Releases `releases/latest` 는 같은 저장소에 올라온 다른 앱 릴리즈(`lk-account-v1.0.2` 등)를 돌려줄 수 있어 `creamy-v1.3.2` 가 있어도 "최신 버전"으로 잘못 표시됐습니다. 이제 `releases?per_page=30` 목록에서 초안·사전 릴리즈를 빼고 `creamy-vX.Y.Z` 태그만 골라 가장 높은 버전을 비교합니다. `creamy-mobile-*` · `lk-account-*` · `velostore-*` · `test-*` 는 후보에서 제외되고, PC 릴리즈가 하나도 없으면 다른 앱을 새 버전으로 오인하지 않고 현재 버전으로 표시합니다. 에셋 선택(`creamy-browser-setup.exe`/`creamy-browser-portable.exe`)과 SHA-256 검증, 폴백, 오류 처리는 그대로입니다.
+- 자세한 내역은 `release-notes/v1.3.3.md`.
+
 ## v1.3.2 변경 내역
 
 - **로그인 끊김 근본 수정**: `lkSession` 토큰을 만료 5분 전과 HTTP 401 때 single-flight 로 자동 갱신하고 회전된 `refresh_token` 까지 저장합니다.
@@ -80,7 +85,7 @@ windows-latest에서 NSIS와 포터블 타깃을 빌드하고 아티팩트로 �
 - 다운로드 목록 오류 수정: 존재하지 않는 `session.getAllDownloads()`·`getUniqueId()` 호출을 걷어내고
   앱이 직접 다운로드 기록(`dl_...` id)을 들고 있도록 바꿨습니다. 다운로드 도중·완료·취소·중단
   상태가 모두 표시되고, 진행 중 항목은 `중지`, 완료 항목은 `열기`·`폴더`를 쓸 수 있습니다.
-- 자동 업데이트: GitHub Releases(`releases/latest`)의 `creamy-vX.Y.Z` 태그를 앱 버전과 비교합니다.
+- 자동 업데이트: GitHub Releases 목록에서 초안·사전 릴리즈를 뺀 `creamy-vX.Y.Z` 태그 중 가장 높은 버전을 골라 앱 버전과 비교합니다(v1.3.3부터).
   설정 > 업데이트에서 `자동 업데이트 확인`(기본 켜짐), `지금 확인`, 진행률, `지금 업데이트 설치`를 제공하고,
   새 버전이 있으면 화면 오른쪽 위에 인라인 배너를 띄웁니다. 설치판은 `creamy-browser-setup.exe`,
   무설치판(`PORTABLE_EXECUTABLE_FILE`)은 `creamy-browser-portable.exe`를 받아 SHA-256을 릴리즈 digest와

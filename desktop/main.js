@@ -979,6 +979,36 @@ function isNewerVersion(candidate, current) {
   return false;
 }
 
+function compareVersionParts(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+/* 같은 저장소에 lk-account-v… · velostore-v… · creamy-mobile-v… 같은 다른 앱 릴리즈가 함께 있어
+   /releases/latest 는 엉뚱한 앱을 돌려줄 수 있다. PC 크리미 브라우저 태그(creamy-vX.Y.Z)만,
+   초안·사전 릴리즈는 빼고, 그중 가장 높은 버전을 고른다. */
+const UPDATE_RELEASE_TAG_RE = /^creamy-v(\d+\.\d+\.\d+)$/i;
+const UPDATE_RELEASES_PER_PAGE = 30;
+
+function pickLatestCreamyRelease(releases) {
+  if (!Array.isArray(releases)) return null;
+  let picked = null;
+  for (let i = 0; i < releases.length; i++) {
+    const release = releases[i];
+    if (!release || release.draft || release.prerelease) continue;
+    const tag = String(release.tag_name || '').trim();
+    const match = UPDATE_RELEASE_TAG_RE.exec(tag);
+    if (!match) continue;
+    const version = match[1];
+    if (!picked || compareVersionParts(versionParts(version), versionParts(picked.version)) > 0) {
+      picked = { release: release, tag: tag, version: version };
+    }
+  }
+  return picked;
+}
+
 function isPortableBuild() {
   const portablePath = process.env.PORTABLE_EXECUTABLE_FILE;
   return !!(portablePath && safeRead(function () { return fs.existsSync(portablePath); }, false));
@@ -1037,13 +1067,35 @@ function checkForUpdate(options) {
     percent: 0,
     downloadedPath: ''
   });
-  const url = UPDATE_API_BASE + '/repos/' + UPDATE_REPO + '/releases/latest';
-  updateCheckPromise = fetchJson(url).then(function (release) {
-    const tag = String((release && release.tag_name) || '');
-    const latest = tag.replace(/^creamy-/i, '').replace(/^v/i, '');
-    const assets = Array.isArray(release && release.assets) ? release.assets : [];
+  const url = UPDATE_API_BASE + '/repos/' + UPDATE_REPO + '/releases?per_page=' + UPDATE_RELEASES_PER_PAGE;
+  updateCheckPromise = fetchJson(url).then(function (releases) {
+    if (!Array.isArray(releases)) throw new Error('invalid-response');
     const portable = isPortableBuild();
     const wanted = portable ? UPDATE_ASSET_PORTABLE : UPDATE_ASSET_SETUP;
+    const picked = pickLatestCreamyRelease(releases);
+    if (!picked) {
+      /* PC 크리미 브라우저 릴리즈가 없으면 다른 앱 릴리즈를 새 버전으로 착각하지 않고
+         현재 버전을 최신으로 둔다. */
+      return patchUpdateState({
+        status: 'current',
+        error: '',
+        currentVersion: current,
+        latestVersion: current,
+        tag: '',
+        releaseName: '',
+        releaseUrl: '',
+        publishedAt: '',
+        assetName: '',
+        assetSize: 0,
+        assetUrl: '',
+        assetSha256: '',
+        portable: portable
+      });
+    }
+    const release = picked.release;
+    const tag = picked.tag;
+    const latest = picked.version;
+    const assets = Array.isArray(release.assets) ? release.assets : [];
     let asset = null;
     for (let i = 0; i < assets.length; i++) {
       if (assets[i] && assets[i].name === wanted) { asset = assets[i]; break; }

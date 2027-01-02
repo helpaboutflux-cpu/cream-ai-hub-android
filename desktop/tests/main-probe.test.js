@@ -59,7 +59,7 @@ test('main.js: sync IPC wiring (state · run via LK · pairing · send-to-device
     assert.equal(typeof handlers[ch], 'function', 'v1.3.2 IPC missing: ' + ch);
   }
   assert.equal(handlers['sync:open-auth-external'], undefined, 'v1.3.1 에서 지운 외부 브라우저 경로는 다시 생기지 않는다');
-  assert.equal(require('../package.json').version, '1.3.2');
+  assert.equal(require('../package.json').version, '1.3.3');
 
   const st = await call('sync:get-state');
   assert.equal(st.linked, true);
